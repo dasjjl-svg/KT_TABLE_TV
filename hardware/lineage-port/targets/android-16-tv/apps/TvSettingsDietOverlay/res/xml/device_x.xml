@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="시스템">
+    <Preference
+        android:fragment="com.android.tv.settings.about.AboutFragment"
+        android:icon="@drawable/ic_info_outline"
+        android:key="about_device"
+        android:title="정보" />
+    <Preference
+        android:fragment="com.android.tv.settings.device.display.daydream.DaydreamFragment"
+        android:icon="@drawable/ic_settings_system_daydream"
+        android:key="daydream"
+        android:title="화면 보호기" />
+    <Preference
+        android:fragment="com.android.tv.settings.device.eco.PowerAndEnergyFragment"
+        android:icon="@drawable/ic_settings_power_and_energy"
+        android:key="power_and_energy"
+        android:title="전원 및 에너지" />
+    <Preference
+        android:fragment="com.android.tv.settings.system.DateTimeFragment"
+        android:icon="@drawable/ic_access_time"
+        android:key="date_time"
+        android:title="날짜 및 시간" />
+    <Preference
+        android:fragment="com.android.tv.settings.system.locale.LanguagePickerFragment"
+        android:icon="@drawable/ic_language"
+        android:key="language"
+        android:title="언어" />
+    <Preference
+        android:fragment="com.android.tv.settings.inputmethod.KeyboardFragment"
+        android:icon="@drawable/ic_keyboard"
+        android:key="keyboard"
+        android:title="키보드" />
+    <Preference
+        android:fragment="com.android.tv.settings.device.StorageSummaryFragmentX"
+        android:icon="@drawable/ic_storage"
+        android:key="storage"
+        android:title="저장소" />
+    <Preference
+        android:fragment="com.android.tv.settings.device.display.daydream.EnergySaverFragment"
+        android:icon="@drawable/ic_settings_energy_saver"
+        android:key="energysaver"
+        android:title="절전 모드" />
+    <Preference
+        android:fragment="com.android.tv.settings.system.development.DevelopmentFragment"
+        android:icon="@drawable/ic_developer_mode"
+        android:key="developer"
+        android:title="개발자 옵션" />
+    <com.android.tv.settings.LongClickPreference
+        android:icon="@drawable/ic_restart_alt"
+        android:key="reboot"
+        android:title="다시 시작" />
+</PreferenceScreen>

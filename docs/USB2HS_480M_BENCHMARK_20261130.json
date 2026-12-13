@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "verified_date": "2026-11-30",
+  "timezone": "Asia/Seoul",
+  "candidate": {
+    "dir": "runtime/lineage-23.2/boot-ct1105-sb-bringup/candidate-20261130-bootopt-v3",
+    "image": "ct1105-lineage-23.2-candidate.img",
+    "image_bytes": 3188719616,
+    "image_sha256": "5c994347ea633de33bb6cf5954122e48861c2485151afa1cf407fe4f2492ce0f",
+    "mbr_disk_id": "0xc1105a16",
+    "usb2hs_launcher": "runtime/lineage-23.2/boot-ct1105-sb-bringup/usb2hs-20261130-test/uart_usb_coldboot_usb2hs.py",
+    "kernel_driver_reference": "hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/drivers/hisi_ct1105_usb_init.c"
+  },
+  "logs": {
+    "uboot_and_usb2hs_calibration": "runtime/lineage-23.2/boot-ct1105-sb-bringup/usb2hs-20261130-test/logs/uart-coldboot-20261130-064220.log",
+    "kernel_boot_and_sysfs_verification": "runtime/lineage-23.2/boot-ct1105-sb-bringup/usb2hs-20261130-test/logs/uart-coldboot-20261130-064220-handoff.log"
+  },
+  "condition": "Warm CT1105_DATA_V6 userdata on external 31.5 GB USB stick (346d:5678 Disk 2.0) with stock Hi3798CV200 28nm InnoPHY High-Speed (480 Mbps) calibration + PERI_USB3 Host mux + DWC3 GCTL=HOST, default console loglevel=5",
+  "uboot_readback_verification": {
+    "crg46_0xf8a220b8": "0x0000003f",
+    "crg47_0xf8a220bc": "0x00000005",
+    "peri_usb3_0xf8a2012c": "0x000001a8",
+    "ehci_usbcmd_0xf9890010": "0x00080b00",
+    "xhci0_dwc3_gctl_0xf98ac110": "0x30c01004",
+    "xhci1_dwc3_gctl_0xf98bc110": "0x30c01004",
+    "fdt_mmc_9830000_status": "disabled",
+    "internal_flash_bytes_written": 0
+  },
+  "usb_enumeration_verified": {
+    "external_boot_usb_bus_port": "1-1",
+    "controller": "ehci-platform (f9890000.usb, usb1)",
+    "dmesg_line": "[    1.461766] usb 1-1: new high-speed USB device number 2 using ehci-platform",
+    "sysfs_1_1_speed_mbps": 480,
+    "previous_fallback_speed_mbps": 12,
+    "speed_multiplier": 40.0,
+    "active_usb_buses": {
+      "usb1_ehci": 480,
+      "usb2_ohci": 12,
+      "usb3_xhci0_hs": 480,
+      "usb4_xhci0_ss": 5000,
+      "usb5_xhci1_hs": 480,
+      "usb6_xhci1_ss": 5000
+    }
+  },
+  "kernel_monotonic_milestones_s": {
+    "kernel_start": 0.0,
+    "usb_1_1_high_speed_ehci": 1.462,
+    "scsi_sda_attached": 2.632,
+    "android_first_stage_init": 5.122,
+    "console_shell_ready": 7.21,
+    "vold_post_fs_data": 7.519,
+    "apexd_activated_bounds": [10.728, 13.4],
+    "ct1105_display_bind_ro_start": 13.88,
+    "ct1105_display_crtc_fb37_ready": 13.992,
+    "graphics_allocator_registered": 18.509,
+    "graphics_composer3_registered": 18.894,
+    "bootanim_running_first_sample": 23.35,
+    "activity_service_registered": 37.099,
+    "platform_app_launcher_started": 50.783,
+    "bootanim_stopped_bounds": [63.48, 68.4],
+    "sys_boot_completed_1_bounds": [63.48, 68.4],
+    "sustained_stability_verified_through": 128.65,
+    "zygote_restart_count": 0
+  },
+  "speedup_comparison": {
+    "nov27_first_boot_12mbps_s": ">1200",
+    "nov27_warm_boot_12mbps_s": 514.61,
+    "nov30_bootopt_v3_fresh_12mbps_s": 734.29,
+    "nov30_bootopt_v3_warm_480mbps_s": 68.4,
+    "speedup_vs_nov27_warm_x": 7.52,
+    "time_saved_vs_nov27_warm_s": 446.21,
+    "measurement_scope": "kernel_start_to_sys_boot_completed_warm_userdata_only"
+  },
+  "wireless_and_bluetooth_hardware_findings": {
+    "stock_wireless_bt_power_gpios": {
+      "source": "hiclk_enable_pcie @ 0xa053ae98..0xa053b02c in mmcblk0p18.analysis.elf",
+      "sequence": [
+        "GPIO6_4 (0xf8b26040) = 1",
+        "GPIO7_3 (0xf8b27020) = 1",
+        "GPIO7_0 (0xf8b27004) = 1",
+        "GPIO3_0 (0xf8b23004) = 1",
+        "GPIO3_4 (0xf8b23040) = 0 -> 1 (PERST# release)"
+      ],
+      "observed_without_sequence": "histb-pcie f9860000.pcie: Phy link never came up (wireless/BT module rails unpowered)"
+    },
+    "stock_bluetooth_paths": {
+      "usb_bt_driver_in_stock": "system/lib/modules/btusb.ko (matches 0a5c:21ff Broadcom; reset in bin/init.resume.sh via CRG47 0xf8a220bc bit 8 = xHCI0 USB2 port0) + system/lib/firmware/btfw32.tlv & btnv32.bin (Qualcomm QCA6174A Rome 3.2)",
+      "uart2_ble_beacon_mcu": "lib/libkt_bleserver_api.so opens /dev/ttyAMA1 (uart@f8b02000) for AT-command BLE iBeacon advertising (AT+START, AT+STOP, AT+UUID, AT+MAJOR, AT+MINOR)",
+      "upstream_xhci_histb_bug": "drivers/usb/host/xhci-histb.c line 53 checks 'phys-names' instead of 'phy-names', skipping REG_GUSB2PHYCFG0 (0xc200) UTMI+ 8-bit configuration after xHCI reset",
+      "remaining_for_android16_bt_pairing": [
+        "Compile hisi_ct1105_usb_init.c (including ct1105_power_on_wireless_module) into kernel and fix xhci-histb.c 'phys-names' -> 'phy-names' (or set phys-names in DTB)",
+        "Enable CONFIG_BT_QCA=y, CONFIG_BT_BCM=y, CONFIG_BT_HIDP=y, CONFIG_BT_RFCOMM=y built-in in kernel config",
+        "Include android.hardware.bluetooth-service.btlinux (IBluetoothHci AIDL) + VINTF entry in vendor"
+      ]
+    }
+  }
+}

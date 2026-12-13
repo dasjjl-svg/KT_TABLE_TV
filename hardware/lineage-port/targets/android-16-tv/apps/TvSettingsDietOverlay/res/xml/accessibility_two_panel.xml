@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:key="accessibility_preference_screen"
+    android:title="접근성">
+
+    <PreferenceCategory
+        android:key="accessibility_display_category"
+        android:title="디스플레이">
+        <Preference
+            android:key="font_scale"
+            android:title="텍스트 크기 조정"
+            android:fragment="com.android.tv.settings.device.displaysound.FontScalePreferenceFragment" />
+        <com.android.tv.settings.widget.SwitchWithSoundPreference
+            android:key="toggle_bold_text"
+            android:persistent="true"
+            android:title="텍스트 굵게 표시" />
+        <Preference
+            android:key="color_correction_only_twopanel"
+            android:title="색상 보정"
+            android:fragment="com.android.tv.settings.accessibility.AccessibilityColorCorrectionPreferenceFragment" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="accessibility_interaction_controls_category"
+        android:title="상호작용 관리 기능">
+        <Preference
+            android:key="accessibility_timeout"
+            android:title="행동을 취할 시간(접근성 기능 시간 제한)"
+            android:summary="조치가 필요한 메시지의 지속 시간 조정"
+            android:fragment="com.android.tv.settings.accessibility.AccessibilityTimeoutFragment" />
+        <Preference
+            android:key="accessibility_key_repeat"
+            android:title="키 반복 지연"
+            android:summary="키 반복 전 지연 시간 조정"
+            android:fragment="com.android.tv.settings.accessibility.AccessibilityKeyRepeatFragment" />
+        <com.android.tv.settings.widget.SwitchWithSoundPreference
+            android:key="toggle_bounce_key"
+            android:persistent="true"
+            android:title="바운스 키"
+            android:summary="반복된 키누르기를 무시합니다" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="accessibility_audio_and_onscreen_text_category"
+        android:title="오디오 및 화면에 있는 텍스트">
+        <com.android.tv.settings.widget.SwitchWithSoundPreference
+            android:key="toggle_audio_description"
+            android:persistent="true"
+            android:title="오디오 설명"
+            android:summary="지원되는 영화 및 TV 프로그램에서 상황에 대한 설명을 음성으로 들으세요." />
+        <Preference
+            android:key="captions"
+            android:title="자막">
+            <intent
+                android:action="android.intent.action.MAIN"
+                android:targetClass="com.android.tv.settings.system.CaptionSetupActivity"
+                android:targetPackage="com.android.tv.settings" />
+        </Preference>
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="accessibility_experimental_category"
+        android:title="실험실">
+        <com.android.tv.settings.widget.SwitchWithSoundPreference
+            android:key="toggle_high_text_contrast"
+            android:persistent="true"
+            android:title="고대비 텍스트"
+            android:summary="(실험용)" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="accessibility_services_category"
+        android:title="서비스" />
+</PreferenceScreen>

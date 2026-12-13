@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="config_hide_channels_and_inputs">true</bool>
+    <bool name="config_find_my_remote_integration_enabled">false</bool>
+    <bool name="config_additional_system_update_setting_enable">false</bool>
+    <bool name="config_quick_settings_show_take_bugreport">false</bool>
+    <bool name="config_show_manual">false</bool>
+    <bool name="config_show_regulatory_info">false</bool>
+    <bool name="config_easyconnect_enabled">false</bool>
+    <bool name="config_share_thread_network_enabled">false</bool>
+    <bool name="enable_framerate_config">false</bool>
+    <integer-array name="config_deviceSupportedHdrFormats" />
+    <string-array name="config_preinstalled_screen_reader_services" translatable="false" />
+    <string-array name="config_preinstalled_interaction_control_services" translatable="false" />
+</resources>

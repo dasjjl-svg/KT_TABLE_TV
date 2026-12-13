@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CT1105-SB (Kaonmedia / KT, HiSilicon Hi3798CV200) real-hardware bring-up DTS
+ * for Android 16 / LineageOS 23.2 (ACK android16-6.12, ARM64 EL1 under stock BL31).
+ *
+ * Every enabled register window, IRQ, memory extent, reservation, PHY address,
+ * I2C bus controller, and PL061 GPIO bank is cross-checked against:
+ *   - runtime/bootloader-analysis/kernel/mmcblk0p18-007fb738.dtb (stock DTB)
+ *   - runtime/bootloader-analysis/kernel/mmcblk0p18.analysis.elf (g_I2cPhyAddr / g_GpioPhyAddr)
+ *   - runtime/system-backup/captures/de9024607faf4a8d84115ea818225ded/files/proc_iomem.bin
+ *   - arch/arm64/boot/dts/hisilicon/hi3798cv200.dtsi (ACK android16-6.12)
+ *   - Hi3798CV200 VDP G0 (0xf8cc7000) -> RTD2313E -> 1920x1080p60 internal LCD path
+ *
+ * No unverified Poplar board GPIO consumers, LEDs, or board regulators are imported.
+ */
+
+/dts-v1/;
+
+/* Preserve exact stock firmware / ATF / secure reservations (must precede first root node). */
+/memreserve/ 0x0000000000000000 0x0000000000010000;
+/memreserve/ 0x000000000fff0000 0x0000000000100000;
+
+#include "hi3798cv200.dtsi"
+
+/ {
+	model = "Kaonmedia CT1105-SB (Hi3798CV200)";
+	compatible = "kaonmedia,ct1105-sb", "hisilicon,hi3798cv200";
+
+	aliases {
+		serial0 = &uart0;
+		serial2 = &uart2;
+		ethernet0 = &gmac1;
+		mmc0 = &emmc;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+		i2c3 = &i2c3;
+		i2c4 = &i2c4;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		stdout-path = "serial0:115200n8";
+
+		/*
+		 * Built-in 1920x1080p60 LCD scanout aperture (VDP G0 @ 0xf8cc7000 ->
+		 * internal HDMI TX -> Realtek RTD2313E scaler -> 15.6" FHD panel).
+		 * Early subsys_initcall (hisi_ct1105_vdp_handoff) repoints VDP G0_ADDR
+		 * (uncompressed ARGB8888, SMMU bypassed, 1:1 GP0) to 0x3e000000 before
+		 * simpledrm binds to this node and exposes /dev/dri/card0 to Android HWC3.
+		 */
+		framebuffer@3e000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x3e000000 0x0 0x007e9000>;
+			width = <1920>;
+			height = <1080>;
+			stride = <7680>;
+			format = "a8r8g8b8";
+			memory-region = <&vdp_fb_reserved>;
+			status = "okay";
+		};
+	};
+
+	/*
+	 * Matches stock proc_iomem.bin (00000000-7befffff) and mem=1983M.
+	 * Keeps BL31 (0x7ca00000) and upper secure/TEE memory untouched.
+	 */
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x7bf00000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/*
+		 * 16 MiB non-cacheable scanout region inside < 0x40000000 SoC DMA range.
+		 * Marked no-map so ARM64 ioremap_wc() succeeds with MT_NORMAL_NC.
+		 */
+		vdp_fb_reserved: framebuffer@3e000000 {
+			reg = <0x0 0x3e000000 0x0 0x01000000>;
+			no-map;
+		};
+	};
+
+	/* Stock fixed 75 MHz UART clock so early PL011 console never depends on MCU clock gating. */
+	uart_clk_75m: clock-uart {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <75000000>;
+		clock-output-names = "clk75M";
+	};
+};
+
+/*
+ * Fastboot warm-resets into stock BL31 (EL3) which enters BL33 (Linux) in AArch64 EL1h
+ * (bl33_ep->spsr = 0x3c5). Keep GIC to GICD+GICC only (no EL2 virtualization IRQ).
+ */
+&gic {
+	reg = <0x0 0xf1001000 0x0 0x1000>,
+	      <0x0 0xf1002000 0x0 0x2000>;
+	/delete-property/ interrupts;
+};
+
+/* Match stock EL1 physical timer PPIs (13, 14 level-high) and 24 MHz reference clock. */
+/ {
+	timer {
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_HIGH)>,
+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_HIGH)>;
+		clock-frequency = <24000000>;
+	};
+};
+
+&soc {
+	/*
+	 * USB 3.0 / xHCI host controllers verified in stock DTB & proc_iomem.bin:
+	 *   xhci0 @ 0xf98a0000 (SPI 69): USB2 PHY1 port1 + COMBPHY0 (fixed USB3)
+	 *   xhci1 @ 0xf98b0000 (SPI 85): USB2 PHY2 port0 only (COMBPHY1 belongs to PCIe)
+	 */
+	xhci0: usb@98a0000 {
+		compatible = "hisilicon,hi3798cv200-xhci";
+		reg = <0x98a0000 0x10000>;
+		interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&crg HISTB_USB3_BUS_CLK>,
+			 <&crg HISTB_USB3_UTMI_CLK>,
+			 <&crg HISTB_USB3_PIPE_CLK>,
+			 <&crg HISTB_USB3_SUSPEND_CLK>;
+		clock-names = "bus", "utmi", "pipe", "suspend";
+		resets = <&crg 0xb0 12>;
+		reset-names = "soft";
+		phys = <&usb2_phy1_port1>, <&combphy0 PHY_TYPE_USB3>;
+		phy-names = "inno", "combo";
+		status = "okay";
+	};
+
+	xhci1: usb@98b0000 {
+		compatible = "hisilicon,hi3798cv200-xhci";
+		reg = <0x98b0000 0x10000>;
+		interrupts = <GIC_SPI 85 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&crg HISTB_USB3_BUS_CLK1>,
+			 <&crg HISTB_USB3_UTMI_CLK1>,
+			 <&crg HISTB_USB3_PIPE_CLK1>,
+			 <&crg HISTB_USB3_SUSPEND_CLK1>;
+		clock-names = "bus", "utmi", "pipe", "suspend";
+		resets = <&crg 0xb0 28>;
+		reset-names = "soft";
+		phys = <&usb2_phy2_port0>;
+		phy-names = "inno";
+		status = "okay";
+	};
+
+	/*
+	 * Mali-T720 Midgard GPU verified at 0xf9200000 in stock DTB & proc_iomem.bin.
+	 * Kept disabled in primary bring-up DTB so simpledrm holds /dev/dri/card0;
+	 * enabled in companion hi3798cv200-ct1105-sb-panfrost.dtb.
+	 */
+	gpu: gpu@9200000 {
+		compatible = "arm,mali-t720";
+		reg = <0x9200000 0x4000>;
+		interrupts = <GIC_SPI 142 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 141 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "job", "mmu", "gpu";
+		status = "disabled";
+	};
+};
+
+&uart0 {
+	arm,primecell-periphid = <0x00241011>;
+	clocks = <&uart_clk_75m>, <&uart_clk_75m>;
+	clock-names = "uartclk", "apb_pclk";
+	status = "okay";
+};
+
+&uart2 {
+	arm,primecell-periphid = <0x00241011>;
+	clocks = <&uart_clk_75m>, <&uart_clk_75m>;
+	clock-names = "uartclk", "apb_pclk";
+	status = "okay";
+};
+
+/*
+ * On-SoC I2C controllers verified 1:1 against stock kernel g_I2cPhyAddr[0..4]
+ * (0xf8b10000..0xf8b14000). Conservative 100 kHz bus clock; zero unverified child
+ * devices attached so probing registers /dev/i2c-0..4 without spontaneous bus traffic.
+ * i2c3 (0xf8b13000) corresponds to stock vendor bus 3 (SMA1502 @ 0x3e, CS8422 @ 0x10).
+ */
+&i2c0 {
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&i2c1 {
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&i2c2 {
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&i2c3 {
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&i2c4 {
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+/*
+ * On-SoC PL061 GPIO banks verified 1:1 against stock kernel g_GpioPhyAddr[0..12]
+ * (0xf8b20000..0xf8b24000, 0xf8004000, 0xf8b26000..0xf8b2c000).
+ * Fixes two upstream hi3798cv200.dtsi gpio-ranges cell typos on gpio6 and gpio9.
+ * Zero GPIO hogs or consumers declared: all pin directions/levels remain untouched.
+ */
+&gpio0 { status = "okay"; };
+&gpio1 { status = "okay"; };
+&gpio2 { status = "okay"; };
+&gpio3 { status = "okay"; };
+&gpio4 { status = "okay"; };
+&gpio5 { status = "okay"; };
+&gpio6 {
+	gpio-ranges = <&pmx0 0 38 3 &pmx0 3 41 5>;
+	status = "okay";
+};
+&gpio7 { status = "okay"; };
+&gpio8 { status = "okay"; };
+&gpio9 {
+	gpio-ranges = <&pmx0 0 64 7 &pmx0 7 71 1>;
+	status = "okay";
+};
+&gpio10 { status = "okay"; };
+&gpio11 { status = "okay"; };
+&gpio12 { status = "okay"; };
+
+/*
+ * Samsung 8GTF4R 8 GiB eMMC @ 0xf9830000 (SPI 35).
+ * Conservative 100 MHz (stock max-frequency = 0x5f5e100) DDR52 without unverified
+ * Poplar pinconf drive-strength overrides; Fastboot leaves eMMC pads configured.
+ * Note: Live-USB mode never mounts or formats internal eMMC partitions.
+ */
+&emmc {
+	fifo-depth = <256>;
+	clock-frequency = <100000000>;
+	max-frequency = <100000000>;
+	cap-mmc-highspeed;
+	mmc-ddr-1_8v;
+	non-removable;
+	bus-width = <8>;
+	status = "okay";
+};
+
+/*
+ * Gigabit Ethernet @ 0xf9841000 (SPI 72, RGMII, MDIO PHY addr 3), matching
+ * stock DTB ethernet@f9841000 and proc_iomem.bin. gmac0 remains disabled.
+ */
+&gmac1 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	phy-handle = <&eth_phy1>;
+	phy-mode = "rgmii";
+	hisilicon,phy-reset-delays-us = <10000 10000 30000>;
+
+	eth_phy1: phy@3 {
+		reg = <3>;
+	};
+};
+
+/* USB 2.0 host controllers @ 0xf9880000 / 0xf9890000 (also host BT USB / USB_Mic / SelfBoot). */
+&ohci {
+	status = "okay";
+};
+
+&ehci {
+	status = "okay";
+};
+
+/*
+ * PCIe host bridge @ 0xf9860000 hosting Qualcomm Atheros QCA6174A Wi-Fi
+ * (observed in stock proc_iomem.bin at 0xf3000000-0xf31fffff : ath).
+ * No unverified Poplar reset-gpios or vpcie-supply imported (both optional in pcie-histb.c).
+ */
+&pcie {
+	status = "okay";
+};
+
+/* HiSilicon IR receiver @ 0xf8001000 (SPI 47, ir-hix5hd2, KT GiGA Genie NECX keymap). */
+&ir {
+	hisilicon,power-syscon = <&sysctrl>;
+	linux,rc-map-name = "rc-kt-ct1105";
+	status = "okay";
+};

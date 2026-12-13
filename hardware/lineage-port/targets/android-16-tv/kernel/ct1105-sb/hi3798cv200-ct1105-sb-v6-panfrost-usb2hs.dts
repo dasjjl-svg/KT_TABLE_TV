@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CT1105-SB (Kaonmedia / KT, HiSilicon Hi3798CV200) v6 companion Panfrost GPU DTS.
+ *
+ * Includes hi3798cv200-ct1105-sb-v6-usb2hs.dts (USB2HS + Wi-Fi/BT + Thermal + CPUFreq)
+ * and wires Mali-T720 MP3 (shader_present=0x7, Panfrost @ 0xf9200000) to the stock-verified Hi3798CV200
+ * GPU CRG clock provider (PERI_CRG53 @ 0xf8a220d4 + PERI_CRG73 @ 0xf8a22124) and
+ * nominal-voltage (880 mV) operating points (200..500 MHz).
+ */
+
+#include "hi3798cv200-ct1105-sb-v6-usb2hs.dts"
+
+/ {
+	gpu_clk: clock-gpu {
+		compatible = "hisilicon,hi3798cv200-gpu-clk";
+		#clock-cells = <0>;
+		clock-output-names = "clk_mali";
+	};
+
+	gpu_opp_table: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-200000000 {
+			opp-hz = /bits/ 64 <200000000>;
+		};
+
+		opp-300000000 {
+			opp-hz = /bits/ 64 <300000000>;
+		};
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+		};
+
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+		};
+	};
+};
+
+&gpu {
+	clocks = <&gpu_clk>;
+	operating-points-v2 = <&gpu_opp_table>;
+	#cooling-cells = <2>;
+	status = "okay";
+};

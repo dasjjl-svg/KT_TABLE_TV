@@ -1,0 +1,15 @@
+# CT1105-SB (HiSilicon Hi3798CV200) real-hardware bring-up fstab for Android 16 / LineageOS 23.2.
+#
+# Maps directly onto the stock eMMC cmdline partition layout (CONFIG_CMDLINE_PARTITION=y,
+# blkdevparts=mmcblk0:..., androidboot.boot_devices=soc@f0000000/f9830000.mmc) with ZERO
+# eMMC repartitioning required:
+#   mmcblk0p19 (800 MiB)  -> system   -> /system   (EROFS lz4hc,9, read-only, first_stage_mount)
+#   mmcblk0p21 ( 32 MiB)  -> tmpdata  -> /metadata (ext4, Android 16 aconfigd/apexd/vold metadata)
+#   mmcblk0p22 (~4.26 GiB)-> userdata -> /data     (ext4)
+#   mmcblk0p20 (800 MiB)  -> cache    -> /cache    (ext4)
+#
+#<src>                       <mnt_point> <type> <mnt_flags>                        <fs_mgr_flags>
+/dev/block/by-name/system    /system     erofs  ro                                 wait,first_stage_mount
+/dev/block/by-name/tmpdata   /metadata   ext4   noatime,nosuid,nodev               wait,check,formattable
+/dev/block/by-name/userdata  /data       ext4   noatime,nosuid,nodev,errors=panic  wait,check,formattable
+/dev/block/by-name/cache     /cache      ext4   noatime,nosuid,nodev               wait,check,formattable

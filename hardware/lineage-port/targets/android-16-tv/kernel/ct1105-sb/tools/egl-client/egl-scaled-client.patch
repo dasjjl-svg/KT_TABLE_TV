@@ -1,0 +1,480 @@
+--- a/ClientFrameComposer.cpp
++++ b/ClientFrameComposer.cpp
+@@ -108,6 +108,17 @@
+         it->second.clientTargetDrmBuffer.reset();
+         return HWC3::Error::None;
+     }
++    if (it->second.eglScale) {
++        // The EGL path imports only the current guarded handle at present.
++        it->second.clientTargetDrmBuffer.reset();
++        return HWC3::Error::None;
++    }
++    // Reject all late 720p client targets after EGL mode withdrawal; never
++    // submit a raw 720p target into a 1:1 native plane in the transition.
++    if (it->second.nativeRecovery && !ct1105::EglClientBlit::isNativeSize(buf)) {
++        it->second.clientTargetDrmBuffer.reset();
++        return HWC3::Error::BadParameter;
++    }
+     if (it->second.scaleClient && !DrmClient::isLinearNonsecureRgb(buf)) {
+         it->second.clientTargetDrmBuffer.reset();
+         return HWC3::Error::BadParameter;
+@@ -134,6 +145,8 @@
+     if (scale != it->second.scaleClient) {
+         it->second.clientTargetDrmBuffer.reset();
+         it->second.videoPlan.reset();
++        it->second.nativeRecovery = !scale && it->second.eglScale;
++        it->second.eglScale = scale && mDrmClient.usesEglScale();
+         it->second.scaleClient = scale;
+     }
+     return HWC3::Error::None;
+@@ -272,6 +285,20 @@
+     }
+     DisplayInfo& displayInfo = displayInfoIt->second;
+ 
++    if (displayInfo.eglScale) {
++        auto& target = display->getClientTarget();
++        if (display->isSdrClientTarget() && target.getBuffer()) {
++            auto [error, fence] = mDrmClient.presentEgl(target.getBuffer(), target.borrowedFence());
++            if (error == HWC3::Error::None) {
++                *outDisplayFence = std::move(fence);
++                return HWC3::Error::None;
++            }
++        }
++        mDrmClient.withdrawEglScale();
++        display->withdrawEglMode();
++        ALOGW("Withdrew 720p EGL config; refreshing native 1080p client target");
++        return HWC3::Error::NotValidated;
++    }
+     DrmVideoOverlay videoOverlay;
+     const DrmVideoOverlay* videoPtr = nullptr;
+     ::android::base::unique_fd videoWaitFence;
+@@ -312,7 +339,7 @@
+         if (!primaryBuf) {
+             if (videoPtr == nullptr) {
+                 ALOGW("%s: display:%" PRId64 " no client target set yet", __FUNCTION__, displayId);
+-                return HWC3::Error::None;
++                return displayInfo.nativeRecovery ? HWC3::Error::NotValidated : HWC3::Error::None;
+             }
+         } else {
+             primaryFence = display->getClientTarget().getFence();
+--- a/ClientFrameComposer.h
++++ b/ClientFrameComposer.h
+@@ -68,6 +68,8 @@
+         std::deque<CachedFbEntry> fbCache;
+         std::optional<StagedVideoPlan> videoPlan;
+         bool scaleClient = false;
++        bool eglScale = false;
++        bool nativeRecovery = false;
+     };
+ 
+     std::shared_ptr<DrmBuffer> getOrCreateDrmBuffer(DisplayInfo& info,
+--- a/ComposerClient.cpp
++++ b/ComposerClient.cpp
+@@ -466,7 +466,7 @@
+         for (auto displayId : displayIds) {
+             DEBUG_LOG("%s initial registration, hotplug connecting display:%" PRIu64, __FUNCTION__,
+                       displayId);
+-            mCallbacks->onHotplug(displayId, /*connected=*/true);
++            VsyncThread::notifyHotplug(mCallbacks, displayId, /*connected=*/true);
+         }
+     }
+ 
+@@ -1383,10 +1383,10 @@
+         ALOGI("Hotplug connecting display:%" PRIu32 " w:%" PRIu32 " h:%" PRIu32 " dpiX:%" PRIu32
+               " dpiY %" PRIu32 "fps %" PRIu32,
+               id, width, height, dpiX, dpiY, refreshRateHz);
+-        mCallbacks->onHotplug(displayId, /*connected=*/true);
++        VsyncThread::notifyHotplug(mCallbacks, displayId, /*connected=*/true);
+     } else {
+         ALOGI("Hotplug disconnecting display:%" PRIu64, displayId);
+-        mCallbacks->onHotplug(displayId, /*connected=*/false);
++        VsyncThread::notifyHotplug(mCallbacks, displayId, /*connected=*/false);
+ 
+         {
+             std::lock_guard<std::mutex> lock(mDisplaysMutex);
+--- a/Display.cpp
++++ b/Display.cpp
+@@ -762,12 +762,13 @@
+ }
+ 
+ HWC3::Error Display::setClientTarget(buffer_handle_t buffer, const ndk::ScopedFileDescriptor& fence,
+-                                     common::Dataspace /*dataspace*/,
++                                     common::Dataspace dataspace,
+                                      const std::vector<common::Rect>& /*damage*/) {
+     DEBUG_LOG("%s: display:%" PRId64, __FUNCTION__, mId);
+ 
+     std::unique_lock<std::recursive_mutex> lock(mStateMutex);
+ 
++    mTargetDataspace = dataspace;
+     mClientTarget.set(buffer, fence);
+ 
+     mComposer->onDisplayClientTargetSet(this);
+@@ -917,6 +918,17 @@
+     }
+ 
+     return mComposer->presentDisplay(this, outDisplayFence, outLayerFences);
++}
++
++void Display::withdrawEglMode() {
++    std::unique_lock<std::recursive_mutex> lock(mStateMutex);
++    if (mId != 0 || !mConfigs.erase(kCt1105ScaledConfig)) return;
++    mActiveConfigId = 0;
++    mPresentFlowState = PresentFlowState::WAITING_FOR_VALIDATE;
++    mComposer->onActiveConfigChange(this);
++    // Existing-display CONNECTED refreshes capabilities. SurfaceFlinger builds
++    // a new framebuffer surface from the native active mode on reconnection.
++    mVsyncThread.requestReconnect();
+ }
+ 
+ bool Display::hasConfig(int32_t configId) const {
+--- a/Display.h
++++ b/Display.h
+@@ -142,6 +142,11 @@
+     bool hasColorTransform() const { return mColorTransform.has_value(); }
+     std::array<float, 16> getColorTransform() const { return *mColorTransform; }
+ 
++    bool isSdrClientTarget() const {
++        return mTargetDataspace == common::Dataspace::UNKNOWN ||
++               mTargetDataspace == common::Dataspace::SRGB;
++    }
++    void withdrawEglMode();
+     FencedBuffer& getClientTarget() { return mClientTarget; }
+     buffer_handle_t waitAndGetClientTargetBuffer();
+ 
+@@ -167,6 +172,7 @@
+     PowerMode mPowerMode = PowerMode::OFF;
+     VsyncThread mVsyncThread;
+     FencedBuffer mClientTarget;
++    common::Dataspace mTargetDataspace = common::Dataspace::UNKNOWN;
+     FencedBuffer mReadbackBuffer;
+     // Will only be non-null after the Display has been validated and
+     // before it has been accepted.
+--- a/DrmClient.cpp
++++ b/DrmClient.cpp
+@@ -6,6 +6,8 @@
+ #include <hardware/gralloc.h>
+ #include <cros_gralloc_handle.h>
+ #include <drm_fourcc.h>
++#include <sync/sync.h>
++#include <chrono>
+ 
+ #ifndef DRM_FORMAT_YVU420_ANDROID
+ #define DRM_FORMAT_YVU420_ANDROID fourcc_code('9', '9', '9', '7')
+@@ -19,6 +21,10 @@
+ namespace aidl::android::hardware::graphics::composer3::impl {
+ 
+ DrmClient::~DrmClient() {
++    // The ring belongs to the singleton composer. Keep an unreplaced KMS
++    // front pinned through device teardown, until DRM closes this process.
++    if (mBlit && mBlit->enter() == 0 && ct1105::EglClientBlit::destroy(&mBlit) && mBlit)
++        mBlit->leave();
+     if (mFd > 0) {
+         drmDropMaster(mFd.get());
+     }
+@@ -239,9 +245,27 @@
+     return true;
+ }
+ 
++namespace {
++bool requestEgl720() {
++    if (::android::base::GetProperty("ro.product.vendor.device", "") != "ct1105_sb_android16")
++        return false;
++    if (::android::base::GetBoolProperty("ro.debuggable", false)) {
++        // Only an explicit, exact value overrides the product profile. Absence
++        // or invalid input leaves the build-selected default in control.
++        const auto value = ::android::base::GetProperty("persist.ct1105.egl_720p", "");
++        if (value == "true") return true;
++        if (value == "false") return false;
++#ifdef CT1105_EGL_720P_ENGINEERING
++        if (value.empty() && ::android::base::GetProperty("ro.build.type", "") == "userdebug") return true;
++#endif
++    }
++    return ::android::base::GetBoolProperty("ro.vendor.ct1105.egl_720p", false);
++}
++}
+ void DrmClient::probeScaledClient(DrmDisplay& display) {
+     if (display.getId() != 0 || display.getWidth() != 1920 || display.getHeight() != 1080 ||
+-        !::android::base::GetBoolProperty("ro.vendor.ct1105.gp0_720p", false) ||
++        (!::android::base::GetBoolProperty("ro.vendor.ct1105.gp0_720p", false) &&
++         !requestEgl720()) ||
+         ::android::base::GetProperty("ro.product.vendor.device", "") != "ct1105_sb_android16") return;
+     auto version = drmGetVersion(mFd.get());
+     if (!version) return;
+@@ -249,6 +273,34 @@
+     drmFreeVersion(version);
+     if (!nativeVdp) return;
+ 
++    if (requestEgl720()) {
++        // No framework/allocator calls on the startup thread. A slow vendor EGL init
++        // only withholds the extra mode; the primary 1080p connector is always usable.
++        if (!mEglTested) {
++            mEglTested = true;
++            mBlit = ct1105::EglClientBlit::probe();
++            if (mBlit) {
++                mEglEnabled = true;
++                for (unsigned i = 0; i < mBlitBuffers.size(); ++i) {
++                    auto [error, fb] = create(AHardwareBuffer_getNativeHandle(mBlit->outputAt(i)));
++                    if (error != HWC3::Error::None || !fb) { mEglEnabled = false; break; }
++                    mBlitBuffers[i] = std::move(fb);
++                }
++            }
++        }
++        if (mEglEnabled) {
++            for (const auto& fb : mBlitBuffers) {
++                display.probeScaledClient(mFd, *fb, true);
++                if (!display.supportsScaledClient()) { mEglEnabled = false; break; }
++            }
++        }
++        if (!mEglEnabled && mBlit && !mEglFront && mBlit->enter() == 0) {
++            if (ct1105::EglClientBlit::destroy(&mBlit) == 0) mBlitBuffers = {};
++            else { mDrainEgl = true; mBlit->leave(); }
++        }
++        ALOGI("G0 EGL client target 1:1 TEST_ONLY %s", mEglEnabled ? "accepted" : "unavailable");
++        return;
++    }
+     // Match FramebufferSurface::initializeConsumer, including the COMPOSER_CLIENT_TARGET usage.
+     AHardwareBuffer_Desc desc = {};
+     desc.width = 1280;
+@@ -402,11 +454,80 @@
+     uint32_t displayId, const std::shared_ptr<DrmBuffer>& buffer,
+     ::android::base::borrowed_fd inSyncFd, const DrmVideoOverlay* videoOverlay, bool scaleClient) {
+     ATRACE_CALL();
+-    AutoReadLock lock(mDisplaysMutex);
++    AutoWriteLock lock(mDisplaysMutex);
+     if (displayId >= mDisplays.size()) {
+         return std::make_tuple(HWC3::Error::BadDisplay, ::android::base::unique_fd());
+     }
+-    return mDisplays[displayId]->flush(mFd, inSyncFd, buffer, videoOverlay, scaleClient);
++    auto result = mDisplays[displayId]->flush(mFd, inSyncFd, buffer, videoOverlay, scaleClient);
++    // The replacement commit's fence retires the last EGL scanout. A failed
++    // native commit leaves it pinned until a later successful replacement.
++    if (displayId == 0 && (mEglFront || mDrainEgl) && std::get<0>(result) == HWC3::Error::None &&
++        std::get<1>(result).ok() && mBlit->enter() == 0) {
++        if (mEglFront || !mDrainEgl) {
++            int copy = fcntl(std::get<1>(result).get(), F_DUPFD_CLOEXEC, 0);
++            if (copy >= 0 && mBlit->detached(copy) == 0) {
++                mEglFront = false;
++                mDrainEgl = true;
++            }
++        }
++        mBlit->collect();
++        if (!mEglEnabled && !mEglFront && ct1105::EglClientBlit::destroy(&mBlit) == 0) {
++            mBlitBuffers = {};
++            mDrainEgl = false;
++        } else {
++            mBlit->leave();
++            if (mEglEnabled && !mEglFront) mDrainEgl = false;
++        }
++    }
++    return result;
++}
++
++bool DrmClient::usesEglScale() const {
++    AutoReadLock lock(mDisplaysMutex);
++    return mEglEnabled;
++}
++void DrmClient::withdrawEglScale() {
++    AutoWriteLock lock(mDisplaysMutex);
++    mEglEnabled = false;
++    mDrainEgl = mBlit != nullptr;
++    if (!mDisplays.empty()) mDisplays[0]->withdrawScaledClient();
++}
++std::tuple<HWC3::Error, ::android::base::unique_fd> DrmClient::presentEgl(
++        const native_handle_t* target, int acquireFd) {
++    using ::android::base::unique_fd;
++    AutoWriteLock lock(mDisplaysMutex);
++    if (!mEglEnabled || mDisplays.empty() || !mDisplays[0]->supportsScaledClient() ||
++        !mBlit || mBlit->enter() != 0) return {HWC3::Error::NoResources, unique_fd{}};
++    struct Unbind { ct1105::EglClientBlit* engine; ~Unbind() { engine->leave(); } } unbind{mBlit};
++    // The legacy atomic ioctl is blocking. Never feed a delayed producer
++    // or GPU fence into it. One monotonic deadline covers both waits.
++    constexpr auto budget = std::chrono::milliseconds(90);
++    const auto deadline = std::chrono::steady_clock::now() + budget;
++    if (acquireFd >= 0 && !ct1105::EglClientBlit::waitReady(acquireFd, budget.count()))
++        return {HWC3::Error::NoResources, unique_fd{}};
++    ct1105::EglClientBlit::Frame frame;
++    if (mBlit->render(target, acquireFd, &frame))
++        return {HWC3::Error::NoResources, unique_fd{}};
++    unique_fd ready(frame.readyFd);
++    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
++            deadline - std::chrono::steady_clock::now()).count();
++    if (remaining < 0 || !ct1105::EglClientBlit::waitReady(ready.get(), static_cast<int>(remaining))) {
++        mBlit->cancel(frame.token);
++        return {HWC3::Error::NoResources, unique_fd{}};
++    }
++    for (unsigned i = 0; i < mBlitBuffers.size(); ++i) {
++        if (mBlit->outputAt(i) != frame.output) continue;
++        auto result = mDisplays[0]->flush(mFd, ready, mBlitBuffers[i], nullptr, false);
++        if (std::get<0>(result) != HWC3::Error::None) break;
++        const int fd = std::get<1>(result).get();
++        const int copy = fd < 0 ? -1 : fcntl(fd, F_DUPFD_CLOEXEC, 0);
++        mEglFront = true;
++        const int retired = mBlit->presented(frame.token, copy);
++        if (fd < 0 || copy < 0 || retired) return {HWC3::Error::NoResources, unique_fd{}};
++        return result;
++    }
++    mBlit->cancel(frame.token);
++    return {HWC3::Error::NoResources, unique_fd{}};
+ }
+ 
+ std::optional<std::vector<uint8_t>> DrmClient::getEdid(uint32_t displayId) {
+--- a/DrmClient.h
++++ b/DrmClient.h
+@@ -24,6 +24,7 @@
+ #include <vector>
+ 
+ #include "Common.h"
++#include "EglClientBlit.h"
+ #include "DrmAtomicRequest.h"
+ #include "DrmBuffer.h"
+ #include "DrmConnector.h"
+@@ -85,6 +86,10 @@
+         ::android::base::borrowed_fd inWaitSyncFd,
+         const DrmVideoOverlay* videoOverlay = nullptr, bool scaleClient = false);
+ 
++    bool usesEglScale() const;
++    void withdrawEglScale();
++    std::tuple<HWC3::Error, ::android::base::unique_fd> presentEgl(
++        const native_handle_t* target, int acquireFd);
+     static bool isLinearNonsecureRgb(const native_handle_t* handle);
+     bool supportsScaledClient(uint32_t displayId) const;
+     bool hasVideoOverlay(uint32_t displayId) const;
+@@ -111,6 +116,13 @@
+     mutable ::gfxstream::guest::ReadWriteLock mDisplaysMutex;
+     std::vector<std::unique_ptr<DrmDisplay>> mDisplays;
+ 
++    // Owned by the process-wide Device composer. The display lock serializes context transfer.
++    ct1105::EglClientBlit* mBlit = nullptr;
++    std::array<std::shared_ptr<DrmBuffer>, 3> mBlitBuffers;
++    bool mEglEnabled = false;
++    bool mEglTested = false;
++    bool mEglFront = false;
++    bool mDrainEgl = false;
+     std::optional<HotplugCallback> mHotplugCallback;
+ 
+     std::unique_ptr<DrmEventListener> mDrmEventListener;
+--- a/DrmDisplay.cpp
++++ b/DrmDisplay.cpp
+@@ -78,10 +78,12 @@
+     return crtc->mode;
+ }
+ 
+-void DrmDisplay::probeScaledClient(::android::base::borrowed_fd drmFd, const DrmBuffer& buffer) {
++void DrmDisplay::probeScaledClient(::android::base::borrowed_fd drmFd, const DrmBuffer& buffer, bool nativeOutput) {
+     mSupportsScaledClient = false;
++    if (nativeOutput) mRejectRaw720 = true;
+     if (!isConnected() || !mPlane->isPrimary() || !buffer.mDrmFramebuffer || !buffer.mLinearNonsecureRgb ||
+-        buffer.mWidth != 1280 || buffer.mHeight != 720) return;
++        buffer.mWidth != (nativeOutput ? 1920u : 1280u) ||
++        buffer.mHeight != (nativeOutput ? 1080u : 720u)) return;
+ 
+     const auto mode = scaledOutputMode(drmFd);
+     if (!mode) return;
+@@ -133,7 +135,7 @@
+             if (!mode) return {HWC3::Error::BadConfig, ::android::base::unique_fd()};
+             dstW = mode->hdisplay;
+             dstH = mode->vdisplay;
+-        } else if (mSupportsScaledClient && dstW == 1280 && dstH == 720) {
++        } else if ((mSupportsScaledClient || mRejectRaw720) && dstW == 1280 && dstH == 720) {
+             // Old target queued during a change back to native resolution.
+             return {HWC3::Error::BadParameter, ::android::base::unique_fd()};
+         }
+--- a/DrmDisplay.h
++++ b/DrmDisplay.h
+@@ -61,8 +61,9 @@
+ 
+     bool isConnected() const { return mConnector->isConnected(); }
+ 
++    void withdrawScaledClient() { mSupportsScaledClient = false; }
+     bool supportsScaledClient() const { return mSupportsScaledClient; }
+-    void probeScaledClient(::android::base::borrowed_fd drmFd, const DrmBuffer& buffer);
++    void probeScaledClient(::android::base::borrowed_fd drmFd, const DrmBuffer& buffer, bool nativeOutput = false);
+ 
+     bool hasVideoPlane() const { return mVideoPlane != nullptr; }
+ 
+@@ -93,6 +94,7 @@
+                     uint32_t dstW, uint32_t dstH) const;
+     bool setVideoOff(class DrmAtomicRequest& request) const;
+ 
++    bool mRejectRaw720 = false;
+     bool mSupportsScaledClient = false;
+     const uint32_t mId;
+     std::unique_ptr<DrmConnector> mConnector;
+--- a/FencedBuffer.h
++++ b/FencedBuffer.h
+@@ -32,6 +32,7 @@
+         mFence = GetUniqueFd(fence);
+     }
+ 
++    int borrowedFence() const { return mFence.get(); }
+     buffer_handle_t getBuffer() const { return mBuffer; }
+ 
+     ::android::base::unique_fd getFence() const {
+--- a/VsyncThread.cpp
++++ b/VsyncThread.cpp
+@@ -77,6 +77,14 @@
+     return HWC3::Error::None;
+ }
+ 
++bool VsyncThread::notifyHotplug(const std::shared_ptr<IComposerCallback>& callback,
++                                int64_t display, bool connected) {
++    // onHotplug is synchronous and reentrant. No display/composer state lock
++    // is held here. Serialize capability refresh with real and initial hotplugs.
++    static std::mutex serialize;
++    std::lock_guard lock(serialize);
++    return callback && callback->onHotplug(display, connected).isOk();
++}
+ HWC3::Error VsyncThread::setCallbacks(const std::shared_ptr<IComposerCallback>& callback) {
+     DEBUG_LOG("%s for display:%" PRIu64, __FUNCTION__, mDisplayId);
+ 
+@@ -157,10 +165,26 @@
+             vsyncPeriod = updateVsyncPeriodLocked(mPreviousVsync);
+         }
+ 
+-        if (mVsyncEnabled) {
+-            if (mCallbacks) {
++        std::shared_ptr<IComposerCallback> callback;
++        bool vsyncEnabled;
++        {
++            std::unique_lock<std::mutex> lock(mStateMutex);
++            callback = mCallbacks;
++            vsyncEnabled = mVsyncEnabled;
++        }
++        if (callback && mReconnect.exchange(false)) {
++            // The synchronous binder callback can re-enter the HAL. Its owner
++            // carries only a strong callback and the ID: destroying a Display,
++            // including joining its vsync thread, can never wait on this callback.
++            std::thread([callback, id = mDisplayId] {
++                if (!notifyHotplug(callback, id, true))
++                    ALOGE("Failed to notify SF about native display recovery");
++            }).detach();
++        }
++        if (vsyncEnabled) {
++            if (callback) {
+                 DEBUG_LOG("%s: for display:%" PRIu64 " calling vsync", __FUNCTION__, mDisplayId);
+-                mCallbacks->onVsync(mDisplayId, asNanosTimePoint(nextVsync),
++                callback->onVsync(mDisplayId, asNanosTimePoint(nextVsync),
+                                     static_cast<int32_t>(asNanosDuration(vsyncPeriod)));
+             }
+         }
+--- a/VsyncThread.h
++++ b/VsyncThread.h
+@@ -46,6 +46,10 @@
+ 
+     HWC3::Error setCallbacks(const std::shared_ptr<IComposerCallback>& callback);
+ 
++    static bool notifyHotplug(const std::shared_ptr<IComposerCallback>& callback,
++                              int64_t display, bool connected);
++    void requestReconnect() { mReconnect.store(true); }
++
+     HWC3::Error setVsyncEnabled(bool enabled);
+ 
+     HWC3::Error scheduleVsyncUpdate(
+@@ -66,6 +70,7 @@
+ 
+     std::mutex mStateMutex;
+ 
++    std::atomic<bool> mReconnect{false};
+     std::atomic<bool> mShuttingDown{false};
+ 
+     std::shared_ptr<IComposerCallback> mCallbacks;

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     CT1105-SB Android 16 Audio Policy Configuration (v6):
+     Enables Primary (ALSA Card 0 AIAO), USB Audio (Card 1+ USB DAC/Headset/Mic),
+     Bluetooth Audio (A2DP + LE Audio), and Remote Submix.
+     Note: Internal I2C speaker amplifier 0x3e is NEVER auto-unmuted at boot.
+-->
+<audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+    <globalConfiguration speaker_drc_enabled="false"/>
+
+    <modules>
+        <!-- Primary Audio HAL (Card 0 snd_ct1105_aiao) -->
+        <xi:include href="primary_audio_policy_configuration.xml"/>
+
+        <!-- USB Audio HAL (USB DACs, headsets, USB microphones) -->
+        <xi:include href="usb_audio_policy_configuration.xml"/>
+
+        <!-- Remote Submix Audio HAL -->
+        <xi:include href="r_submix_audio_policy_configuration.xml"/>
+
+        <!-- Bluetooth Audio HAL (A2DP + BLE Audio) -->
+        <xi:include href="bluetooth_with_le_audio_policy_configuration_7_0.xml"/>
+    </modules>
+
+    <xi:include href="audio_policy_volumes.xml"/>
+    <xi:include href="default_volume_tables.xml"/>
+</audioPolicyConfiguration>

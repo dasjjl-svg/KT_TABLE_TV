@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CT1105-SB (Kaonmedia / KT, HiSilicon Hi3798CV200) real-hardware bring-up DTS
+ * with native in-kernel USB 2.0 High-Speed (480 Mbps) + USB 3.0 xHCI Host calibration.
+ *
+ * Includes unmodified hi3798cv200-ct1105-sb-bringup.dts and removes generic
+ * hisi-inno-usb2 PHY consumer phandles from USB HCD nodes so phy-hisi-inno-usb2
+ * does not overwrite reg 0x06 (0x07 -> 0x04) calibrated by hisi_ct1105_usb_init.c.
+ */
+
+#include "hi3798cv200-ct1105-sb-bringup.dts"
+
+&ohci {
+	/delete-property/ phys;
+	/delete-property/ phy-names;
+};
+
+&ehci {
+	/delete-property/ phys;
+	/delete-property/ phy-names;
+};
+
+&xhci0 {
+	/delete-property/ phys;
+	phy-names = "inno", "combo";
+};
+
+&xhci1 {
+	/delete-property/ phys;
+	phy-names = "inno";
+};

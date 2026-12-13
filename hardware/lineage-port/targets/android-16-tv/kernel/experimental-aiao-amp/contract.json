@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "scope": "Selected archived CT amplifier/receiver register tables and route requests, with fail-closed muted-only preparation and explicit off commands. Portable core plus borrowed Linux I2C-client adapter; no registered board driver, physical GPIO mapping or isolation provider.",
+  "profiles": {
+    "analog": {
+      "route_request": 0,
+      "stock_amplifier_writes": 17,
+      "added_final_mute_writes": 1
+    },
+    "digital": {
+      "route_request": 1,
+      "receiver_status_register": "0x01",
+      "ready_mask": "0x10",
+      "ready_expected": "0x10",
+      "max_status_reads": 11,
+      "max_delay_calls": 10,
+      "delay_ms": 100,
+      "stock_receiver_writes": 17,
+      "stock_amplifier_writes": 17,
+      "added_final_mute_writes": 1
+    },
+    "power_off": {
+      "route_request": 0,
+      "stock_amplifier_writes": 4
+    }
+  },
+  "addressing": {
+    "vendor_api_bus_argument": 3,
+    "vendor_address_bytes": {
+      "amplifier": "0x7c",
+      "receiver": "0x20"
+    },
+    "derived_Linux_7bit_addresses": {
+      "amplifier": "0x3e",
+      "receiver": "0x10"
+    },
+    "Linux_bus_number_inferred": false,
+    "vendor_GPIO_62_is_route_not_mute": true,
+    "physical_GPIO_descriptor_inferred": false
+  },
+  "prepare": "Fresh OWNED object only. Validate lease, assert independent external isolation, validate quiescence, then request the selected route. Digital readiness reads precede receiver writes and amplifier writes. Stop immediately on any callback failure, invalid byte, or final readiness timeout. Apply exact ordered selected tables without coalescing writes, then add amplifier register0e=0f soft-mute command. MUTED_READY means the sequence and mute write returned success, not proven electrical isolation or silence.",
+  "explicit_off": "From OWNED/MUTED_READY/FAULT only, revalidate owner/isolation/quiescence, request route0 and send the four archived amplifier off commands. OFF means those commands returned success; it does not establish physical power-down or revert every register. Repeated OFF performs no IO. Destroy releases private state only from OFF and never invokes implicit shutdown.",
+  "differences_from_stock": [
+    "Stock digital path retries failed reads and continues after eleven unsuccessful attempts with a warning; this component fails on the first read error or on the final not-ready sample and does not write the tables.",
+    "Stock GPIO route return values and CLI operation/close failure propagation are insufficient; new callback failures latch FAULT and prevent later steps.",
+    "An independent isolation callback precedes route changes and tables because table reset/configuration may alter the earlier soft-mute state.",
+    "An additional final soft-mute write follows each initialization table; it is not part of the archived input-mode function.",
+    "No unmute API, no boot-complete automatic unmute, no readback of undocumented registers, no automatic saved-state rollback or power1/input0 recovery is provided."
+  ],
+  "transport": {
+    "write": "One raw I2C message, flags0, two bytes [register,value]; exact return1 is success.",
+    "read": "Two combined raw I2C messages to the receiver: flags0 one-byte register, then I2C_M_RD one-byte data; exact return2 is success. A short/error return never publishes the received byte.",
+    "retry": "Segment trylock must succeed. Validate stable clients/adapter and retries==0 again under that lock, then call __i2c_transfer once and always unlock. Do not modify shared adapter->retries or call master_xfer directly. Kernel bus recovery, mux/controller-internal replay and electrical transaction behavior still require independent owner qualification.",
+    "failures": "All negative transfer errors propagate; zero/short/oversized positive transfer counts become EIO. A write may have partially or fully reached hardware even on failure. No automatic retry is performed by this component.",
+    "timeout": "The digital loop bounds callback count and requests at most ten sleeps. I2C controller/transport timeout and scheduler delays are separate; no one-second wall-clock guarantee is made."
+  },
+  "status": "Counters and error fields describe the latest operation; explicit off replaces previous diagnostics. Preserve history externally if needed. receiver_reads includes failed attempts; unready_reads includes successful byte reads with bit4 clear. isolation_callback_completed and route_command_completed record callback success only. soft_mute_write_completed records final I2C command success, not silence. Faults retain the object and its ownership requirements.",
+  "owner_contract": [
+    "Use zeroed fresh core storage once; never overwrite/reinitialize a live, failed or OFF instance. Serialize core calls externally; busy rejects synchronous reentry only. Adapter calls are sleepable and use mutex_trylock, rejecting contention/reentry.",
+    "A stable nonzero lease covers both amplifier and receiver clients, their register states, route controls, power/reset, clock dependencies, all audio consumers and every firmware/driver writer. Maintain exclusion throughout a sequence, all sleeps, and failure recovery.",
+    "Both borrowed clients must remain registered, powered and bound to the qualified physical chips, with stable address/flags/adapter/algorithm/lock operations for the full object lifetime. Their common adapter must support raw I2C and have retries0 without temporary mutation. No scanning, probing, registering devices, adapter-number inference or address guessing occurs here.",
+    "All client flags are unsupported in this narrow profile and must be0, including TEN/PEC/SCCB. Per-transaction bus locking alone does not establish whole-sequence ownership or protect borrowed pointers from unbind/suspend.",
+    "The transport and every mux/controller parent must be qualified for the single-attempt contract. Checking adapter.retries0 suppresses only the pinned I2C core retry loop; software flags do not prove absence of hidden controller retries or safe physical operation.",
+    "force_isolation must establish and retain an independent board/speaker isolation mechanism before route/configuration/off, through all failures, and after private-object destruction as needed. It must not recursively call this adapter or rely solely on the same I2C soft-mute register. A failed isolation callback prevents GPIO/I2C commands; the component cannot guarantee silence if isolation itself fails.",
+    "validate_quiescent validates stable power, clock/receiver prerequisites, stopped producers, completed DMA/IRQ/workers and safe routing/off without performing reconfiguration. It may have distinct PREPARE/OFF policies. Do not drain work while holding locks required by that work.",
+    "set_route uses an independently verified board mapping for the vendor-requested mode0/mode1. VendorGPIO62 is not a Linux GPIO descriptor or chip offset and is not speaker mute. An owner using a void GPIO API can assert only that it issued a command unless it has independent feedback; no physical state is proven here.",
+    "Owner callbacks run under the private adapter mutex but never under its I2C segment lock. Do not recursively acquire this adapter. Under the bus lock only pure stable metadata/functionality checks and __i2c_transfer execute. No owner callback may race changes to those objects or require work blocked on the current operation.",
+    "The independent isolation/lease must remain valid across resets and the digital poll delay. Changing or releasing them asynchronously invalidates the contract; this component does not supply that global lifetime manager.",
+    "No readback is attempted for the initialization/off/soft-mute register writes because register readability and safe readback semantics were not established. An I2C ACK or readiness bit alone does not prove speaker wiring, effective mute or physical power-down.",
+    "Explicit off after FAULT requires newly established owner quiescence and isolation; any failure retains FAULT. Stop and join all future adapter callers before destroy; a private trylock cannot prevent use-after-free by an external stale pointer.",
+    "This component is not yet connected to common AIAO power, clock, PCM, DMA, IRQ or an ASoC machine driver. It does not implement the independent hard-mute providers required by the earlier power/clock components."
+  ],
+  "implemented": {
+    "analog_muted_preparation": true,
+    "digital_muted_preparation": true,
+    "explicit_off_sequence": true,
+    "borrowed_I2C_adapter": true
+  },
+  "runtime_claims": {
+    "device": false,
+    "I2C_bus_transaction": false,
+    "GPIO": false,
+    "physical_chip_identification": false,
+    "physical_route_verified": false,
+    "physical_silence_verified": false,
+    "physical_power_verified": false,
+    "kernel_execution": false,
+    "module_load": false,
+    "product_registration": false,
+    "independent_isolation_provider": false,
+    "global_owner_implemented": false,
+    "sound": false,
+    "complete_driver": false,
+    "hardware_PCM_backend": false
+  }
+}

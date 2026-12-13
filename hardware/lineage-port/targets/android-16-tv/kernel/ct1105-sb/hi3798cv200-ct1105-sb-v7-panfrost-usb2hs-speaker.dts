@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "hi3798cv200-ct1105-sb-v7-panfrost-usb2hs.dts"
+#include "ct1105-sb-analog-speaker.dtsi"

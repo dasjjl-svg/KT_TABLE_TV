@@ -1,0 +1,10 @@
+# QEMU virt bring-up only. Imported by /system/etc/init/hw/init.rc:10 when androidboot.hardware=ct1105qemu.
+on fs
+    mount_all /vendor/etc/fstab.ct1105qemu
+
+on early-boot
+    # HIDL-only HALs from base_vendor.mk (PRODUCT_SHIPPING_API_LEVEL 22). hwservicemanager exits on this
+    # 202504 vendor (HIDL is not supported), so both abort about every 5 s and, being updatable processes,
+    # make init run the synchronous 'flags_health_check UPDATABLE_CRASHING' exec after each crash.
+    stop vendor.configstore-hal
+    stop vendor.cas-hal-1-2

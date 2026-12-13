@@ -1,0 +1,71 @@
+# CT1105-SB real-hardware kernel: options that must be built in (=y) after olddefconfig.
+# Single source of truth, read by:
+#   - wsl/06k-kernel-ct1105.sh  fails the kernel build (and re-checks a cached build) if any line is
+#                               missing from the merged .config
+#   - targets/android-16-tv/kernel/ct1105-sb/prepare_hw_boot.py  refuses to assemble a boot image from
+#                               a kernel whose .config lacks any line
+# One exact .config line per entry; '#' comments and blank lines are ignored.
+
+# SoC, clocks, resets, console, PL061 GPIO banks, and hix5hd2 I2C controllers
+CONFIG_ARCH_HISI=y
+CONFIG_COMMON_CLK_HI3798CV200=y
+CONFIG_RESET_HISI=y
+CONFIG_RESET_TI_SYSCON=y
+CONFIG_SERIAL_AMBA_PL011=y
+CONFIG_SERIAL_AMBA_PL011_CONSOLE=y
+CONFIG_GPIO_PL061=y
+CONFIG_I2C=y
+CONFIG_I2C_CHARDEV=y
+CONFIG_I2C_HIX5HD2=y
+
+# eMMC, Live-USB storage, stock blkdevparts partitions, EROFS/ext4/FAT32 filesystems
+CONFIG_MMC_DW=y
+CONFIG_MMC_DW_PLTFM=y
+CONFIG_MMC_DW_HI3798CV200=y
+CONFIG_USB_STORAGE=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_CMDLINE_PARTITION=y
+CONFIG_EROFS_FS=y
+CONFIG_EROFS_FS_XATTR=y
+CONFIG_EROFS_FS_SECURITY=y
+CONFIG_EROFS_FS_ZIP=y
+CONFIG_EXT4_FS=y
+CONFIG_VFAT_FS=y
+
+# Ethernet + PHYs, USB PHYs and hosts, PCIe + QCA6174A Wi-Fi
+CONFIG_PTP_1588_CLOCK=y
+CONFIG_HIX5HD2_GMAC=y
+CONFIG_REALTEK_PHY=y
+CONFIG_MICREL_PHY=y
+CONFIG_PHY_HISI_INNO_USB2=y
+CONFIG_PHY_HISTB_COMBPHY=y
+CONFIG_USB_OHCI_HCD_PLATFORM=y
+CONFIG_USB_EHCI_HCD=y
+CONFIG_USB_EHCI_HCD_PLATFORM=y
+CONFIG_USB_XHCI_HISTB=y
+CONFIG_PCIE_HISI_STB=y
+CONFIG_ATH10K=y
+CONFIG_ATH10K_PCI=y
+
+# Touch/Input (USB & I2C-HID multitouch + uinput), Audio (AIAO ADAC + USB Audio)
+CONFIG_HID_MULTITOUCH=y
+CONFIG_I2C_HID_OF=y
+CONFIG_INPUT_UINPUT=y
+CONFIG_SND_CT1105_AIAO=y
+CONFIG_SND_USB_AUDIO=y
+
+# Bluetooth, IR remote + KT TableTV NECX keymap
+CONFIG_BT=y
+CONFIG_BT_HCIBTUSB=y
+CONFIG_IR_HIX5HD2=y
+CONFIG_RC_MAP=y
+CONFIG_RC_MAP_KT_CT1105=y
+CONFIG_IR_NEC_DECODER=y
+
+# Android 16 VDP G0 -> simpledrm LCD handoff, Mali-T720 Panfrost DRM, and boot arguments
+CONFIG_HISI_CT1105_VDP_HANDOFF=y
+CONFIG_DMABUF_HEAPS_SYSTEM=y
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_DRM_PANFROST=y
+CONFIG_BOOT_CONFIG=y
+CONFIG_CMDLINE_EXTEND=y

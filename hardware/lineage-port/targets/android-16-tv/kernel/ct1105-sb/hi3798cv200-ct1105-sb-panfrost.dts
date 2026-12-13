@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Companion CT1105-SB DTB enabling the Mali-T720 Midgard GPU (0xf9200000) via
+ * mainline Panfrost DRM driver (CONFIG_DRM_PANFROST=y) after Stage HW-1 bring-up.
+ *
+ * Stock DTB (mmcblk0p18-007fb738.dtb) defines gpu@0xf9200000 with IRQs SPI 142/141/143
+ * ("job", "mmu", "gpu"), always-on vdd-gpu supply, and OPPs 200..675 MHz while
+ * clk_ignore_unused preserves Fastboot clock state.
+ */
+
+#include "hi3798cv200-ct1105-sb-bringup.dts"
+
+/ {
+	mali_clk_400m: clock-mali {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <400000000>;
+		clock-output-names = "clk_mali";
+	};
+
+	vdd_gpu_reg: regulator-vdd-gpu {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd-gpu";
+		regulator-min-microvolt = <900000>;
+		regulator-max-microvolt = <900000>;
+		regulator-always-on;
+	};
+};
+
+&gpu {
+	clocks = <&mali_clk_400m>;
+	mali-supply = <&vdd_gpu_reg>;
+	status = "okay";
+};

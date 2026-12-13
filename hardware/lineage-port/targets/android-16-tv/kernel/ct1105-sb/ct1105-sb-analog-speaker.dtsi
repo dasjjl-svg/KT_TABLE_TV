@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0
+#include <dt-bindings/gpio/gpio.h>
+
+&i2c3 {
+	speaker-amplifier@3e {
+		compatible = "kaonmedia,ct1105-sb-analog-speaker";
+		reg = <0x3e>;
+		digital-input-select-gpios = <&gpio7 6 GPIO_ACTIVE_HIGH>;
+	};
+};

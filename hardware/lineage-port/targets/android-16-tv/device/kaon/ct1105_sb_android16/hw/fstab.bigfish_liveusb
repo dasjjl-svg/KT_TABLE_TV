@@ -1,0 +1,14 @@
+# CT1105-SB (HiSilicon Hi3798CV200) write-free Live-USB fstab for Android 16 / LineageOS 23.2.
+#
+# Selected automatically by first_stage_init and second-stage mount_all when
+# androidboot.fstab_suffix=bigfish_liveusb is set in ramdisk bootconfig.
+# Backed by liveusb_preinit (/init -> /init.real), which binds loop12..14 from EITHER:
+#   - Single-partition FAT32 USB: /lineage/system.img, /lineage/metadata.img, /lineage/userdata.img
+#   - 4-partition MBR Live-USB:   /dev/sda2, /dev/sda3, /dev/sda4
+#
+# Internal SPI NOR (mtd0..1) and internal eMMC (mmcblk0p1..p22) are NEVER mounted or formatted.
+#
+#<src>              <mnt_point> <type> <mnt_flags>                             <fs_mgr_flags>
+/dev/block/loop12   /system     erofs  ro                                      wait,first_stage_mount,readahead_size_kb=1024
+/dev/block/loop13   /metadata   ext4   noatime,nosuid,nodev,errors=remount-ro  wait,check,readahead_size_kb=512
+/dev/block/loop14   /data       ext4   noatime,nosuid,nodev,errors=remount-ro  wait,check,readahead_size_kb=1024

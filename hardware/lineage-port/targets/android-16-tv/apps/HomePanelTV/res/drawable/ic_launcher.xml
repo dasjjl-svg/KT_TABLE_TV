@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M20,4L76,4A16,16 0 0,1 92,20L92,76A16,16 0 0,1 76,92L20,92A16,16 0 0,1 4,76L4,20A16,16 0 0,1 20,4Z" />
+    <path
+        android:strokeColor="#2A3B59"
+        android:strokeWidth="2.5"
+        android:pathData="M20,5.5L76,5.5A14.5,14.5 0 0,1 90.5,20L90.5,76A14.5,14.5 0 0,1 76,90.5L20,90.5A14.5,14.5 0 0,1 5.5,76L5.5,20A14.5,14.5 0 0,1 20,5.5Z" />
+    <!-- Smart home roof + walls -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="4.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,46L48,20L78,46" />
+    <path
+        android:strokeColor="#E2E8F0"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M26,42L26,74L41,74L41,56L55,56L55,74L70,74L70,42" />
+</vector>

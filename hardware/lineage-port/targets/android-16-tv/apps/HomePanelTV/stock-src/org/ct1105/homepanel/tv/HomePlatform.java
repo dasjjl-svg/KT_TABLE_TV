@@ -1,0 +1,93 @@
+package org.ct1105.homepanel.tv;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+
+abstract class HomePlatform extends Activity {
+    static final boolean SHOW_LAUNCHER_TOOLS = false;
+
+    @Override protected void attachBaseContext(Context base) {
+        Configuration display = new Configuration(base.getResources().getConfiguration());
+        display.fontScale *= 1.25f;
+        super.attachBaseContext(base.createConfigurationContext(display));
+    }
+
+    final boolean openStockBrowserTile(int id) {
+        if (id != 0 && id != 2 && id != 4) return false;
+        Uri url = Uri.parse(GenieCommandPolicy.TILE_FALLBACK_URLS[id]);
+        Intent open = new Intent(Intent.ACTION_VIEW, url)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .setPackage("com.android.browser");
+        try {
+            startActivity(open);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            new AlertDialog.Builder(this).setTitle("내장 브라우저")
+                    .setMessage("Android 설정에서 브라우저 앱의 사용 여부를 확인해 주세요.")
+                    .setPositiveButton(android.R.string.ok, null).show();
+        }
+        return true;
+    }
+
+    static final int[] MEDIA_TILES = {0, 2, 4};
+
+    final Drawable normalizeAppIconToRoundedSquare(Drawable src, int sizePx) {
+        if (src == null || sizePx <= 0) return src;
+        int dim = Math.max(48, sizePx);
+        Bitmap raw = Bitmap.createBitmap(dim, dim, Bitmap.Config.ARGB_8888);
+        src.setBounds(0, 0, dim, dim);
+        src.draw(new Canvas(raw));
+        Bitmap out = Bitmap.createBitmap(dim, dim, Bitmap.Config.ARGB_8888);
+        Paint mask = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        mask.setShader(new BitmapShader(raw, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        float r = dim * 0.22f;
+        new Canvas(out).drawRoundRect(new RectF(0f, 0f, dim, dim), r, r, mask);
+        raw.recycle();
+        return new BitmapDrawable(getResources(), out);
+    }
+
+    static String mediaLabel(int id) {
+        return GenieCommandPolicy.TILE_LABELS[id];
+    }
+
+    final void registerHomeBack(Runnable action) {}
+    final void unregisterHomeBack() {}
+
+    final void registerPackageEvents(BroadcastReceiver receiver, IntentFilter filter) {
+        registerReceiver(receiver, filter);
+    }
+
+    final boolean matchesSigningCertificate(String pkg, byte[] fingerprint) {
+        return false;
+    }
+
+    final SharedPreferences panelStoragePreferences() {
+        return getPreferences(MODE_PRIVATE);
+    }
+
+    // Android 5.1 has no direct boot: the user is always unlocked while this activity runs.
+    final boolean userUnlocked() {
+        return true;
+    }
+
+    final void recordIdlePowerState(boolean idleActive) {}
+
+    final boolean handleMuteKey(int repeat) {
+        return false;
+    }
+}

@@ -1,0 +1,2 @@
+<recognition-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="org.ct1105.voice.tv.VoiceSettingsActivity" />

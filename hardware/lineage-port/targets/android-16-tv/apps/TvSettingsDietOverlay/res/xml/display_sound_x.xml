@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="화면 및 소리">
+    <PreferenceCategory
+        android:key="display_category"
+        android:title="화면" />
+    <Preference
+        android:fragment="com.android.tv.settings.device.displaysound.ResolutionSelectionFragment"
+        android:key="resolution_selection"
+        android:persistent="true"
+        android:title="해상도" />
+    <Preference
+        android:key="font_scale"
+        android:title="텍스트 크기 조정"
+        android:fragment="com.android.tv.settings.device.displaysound.FontScalePreferenceFragment" />
+    <Preference
+        android:key="advanced_display_settings"
+        android:title="고급 화면 설정"
+        android:fragment="com.android.tv.settings.device.displaysound.AdvancedDisplayFragment" />
+    <PreferenceCategory
+        android:key="sound_category"
+        android:title="소리" />
+    <com.android.tv.settings.widget.SwitchWithSoundPreference
+        android:key="sound_effects"
+        android:persistent="true"
+        android:title="시스템 사운드" />
+</PreferenceScreen>

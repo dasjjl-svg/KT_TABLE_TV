@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CT1105-SB (Kaonmedia / KT, HiSilicon Hi3798CV200) v6 full bring-up DTS:
+ *   - Includes unmodified hi3798cv200-ct1105-sb-bringup-usb2hs.dts
+ *   - Wires Hi3798CV200 PMC thermal sensor (0xf8a23000) + stock thermal-zones
+ *     (95 C passive, 105 C CPU cooling, 120 C critical from mmcblk0p18-007fb738.dtb)
+ *   - Wires safe glitchless Hi3798CV200 CPUFreq DVFS + thermal cooling consumer
+ */
+
+#include "hi3798cv200-ct1105-sb-bringup-usb2hs.dts"
+#include <dt-bindings/thermal/thermal.h>
+
+/ {
+	cpus {
+		cpu0: cpu@0 {
+			#cooling-cells = <2>;
+		};
+	};
+
+	cpufreq-ct1105 {
+		compatible = "hisilicon,hi3798cv200-cpufreq";
+		status = "okay";
+	};
+
+	reserved-memory {
+		/*
+		 * 16 MiB < 1 GiB restricted DMA + SWIOTLB pool for 30-bit hisi-gmac
+		 * (0xf9841000), allowing /soc@f0000000 to run without a 1 GiB cap so
+		 * Mali-T720 Panfrost maps all 2 GiB DDR4 1:1 while eth0 bounces > 1 GiB
+		 * skbs and allocates coherent descriptor rings inside 0x37000000..0x37ffffff.
+		 */
+		eth_dma_pool: restricted-dma@37000000 {
+			compatible = "restricted-dma-pool";
+			reg = <0x0 0x37000000 0x0 0x01000000>;
+		};
+	};
+
+	thermal-zones {
+		soc_thermal: soc-thermal {
+			polling-delay-passive = <100>;
+			polling-delay = <1000>;
+			sustainable-power = <2500>;
+			thermal-sensors = <&tsensor 0>;
+
+			trips {
+				soc_alert0: trip-point-0 {
+					temperature = <95000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+
+				soc_alert1: trip-point-1 {
+					temperature = <105000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+
+				soc_crit: trip-point-2 {
+					temperature = <120000>;
+					hysteresis = <5000>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&soc_alert1>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+					contribution = <1024>;
+				};
+			};
+		};
+	};
+};
+
+&soc {
+	/*
+	 * Upstream hi3798cv200.dtsi restricts soc@f0000000 to a 1 GiB dma-ranges
+	 * (<0x0 0x0 0x0 0x40000000>) from the 1 GiB reference board. CT1105-SB has
+	 * 2 GiB DDR4 (0x0..0x7befffff) on a 1:1 32-bit/LPAE AXI bus; removing the
+	 * artificial 1 GiB cap avoids SWIOTLB bounce above 1 GiB and allows Mali-T720
+	 * Panfrost io-pgtable-arm 1:1 physical==DMA page-table mappings.
+	 */
+	/delete-property/ dma-ranges;
+
+	tsensor: tsensor@8a23000 {
+		compatible = "hisilicon,hi3798cv200-tsensor";
+		reg = <0x8a23000 0x100>;
+		#thermal-sensor-cells = <1>;
+		status = "okay";
+	};
+};
+
+&gmac1 {
+	memory-region = <&eth_dma_pool>;
+};

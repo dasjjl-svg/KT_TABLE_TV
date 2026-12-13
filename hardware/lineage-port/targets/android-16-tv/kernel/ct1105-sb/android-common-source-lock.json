@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "linux_commit": "793c58ba801e0ec6ed0c3b71d1a1f091a42d299c",
+  "sources": {
+    "stock_dtb": {
+      "path": "runtime/bootloader-analysis/kernel/mmcblk0p18-007fb738.dtb",
+      "sha256": "664fea1d6020dd513f9c0bbbbfdbf0b1831fd5b07e3a18274ad2836473288c94",
+      "bytes": 8382
+    },
+    "stock_iomem": {
+      "path": "runtime/system-backup/captures/de9024607faf4a8d84115ea818225ded/files/proc_iomem.bin",
+      "sha256": "efc386909bd6b095b7e8184a59fbb959cbc984f8959845824b4a1647709db92a",
+      "bytes": 938
+    },
+    "stock_cmdline": {
+      "path": "runtime/system-backup/captures/de9024607faf4a8d84115ea818225ded/files/cmdline.bin",
+      "sha256": "9ac4294c51e7631326f82f65bf06ff7f7ed8b1410779dc0d84628ed69d05f9ed",
+      "bytes": 546
+    },
+    "stock_cpuinfo": {
+      "path": "runtime/system-backup/captures/de9024607faf4a8d84115ea818225ded/files/cpuinfo.bin",
+      "sha256": "ad80dcc8f8b7f6fe5e464b058462652963275550e4b4ff1585c80d151e015aa9",
+      "bytes": 1106
+    },
+    "linux_soc_dtsi": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/arch/arm64/boot/dts/hisilicon/hi3798cv200.dtsi",
+      "sha256": "75dc5cd150d4b0481eaf0a078607813fd2d421e5d4cc403d39601c7d907ad433",
+      "bytes": 17527
+    },
+    "linux_timer_driver": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/drivers/clocksource/arm_arch_timer.c",
+      "sha256": "1afd6aff5cca9e0b2d7bb27ce0861e1cd52c66c137508082f1cfcf6dbd34b9e8",
+      "bytes": 48477
+    },
+    "linux_timer_binding": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/Documentation/devicetree/bindings/timer/arm,arch_timer.yaml",
+      "sha256": "871cee8c7251869661fdb0c0fea1aff3e33087c69625ab672c00515a90ca50d4",
+      "bytes": 4072
+    },
+    "linux_gic_binding": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/Documentation/devicetree/bindings/interrupt-controller/arm,gic.yaml",
+      "sha256": "9d61305a9dc96a1129924ed228ff8b8fd80ab28bcc0cefd99196ba0a5f634e24",
+      "bytes": 7025
+    },
+    "linux_clock_driver": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/drivers/clk/hisilicon/crg-hi3798cv200.c",
+      "sha256": "c9ccf75f59fd0bcbb2d690dc9986c4c0d95a24170e3b47a358b79f198315c86f",
+      "bytes": 12748
+    },
+    "compiled_dtc": {
+      "path": "runtime/lineage-23.2/kernel/build-run03/scripts/dtc/dtc",
+      "sha256": "9e824b6f7a6f6bf1e8efa8cbd84558b69ee3b389bb776827dd5f088aded4377d",
+      "bytes": 233496
+    },
+    "dt_binding_clock/histb-clock.h": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/include/dt-bindings/clock/histb-clock.h",
+      "sha256": "764e6e6168a360ca3a27257f30e0b15ae4cbd35f9f96264ca66b082c0966b9a1",
+      "bytes": 1994
+    },
+    "dt_binding_gpio/gpio.h": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/include/dt-bindings/gpio/gpio.h",
+      "sha256": "5423b3866877ead0920ec978b5b072f06087443033a72445b39faed8f288ddc1",
+      "bytes": 1251
+    },
+    "dt_binding_interrupt-controller/arm-gic.h": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/include/dt-bindings/interrupt-controller/arm-gic.h",
+      "sha256": "80dc56e8aa61b3681ee42fb0bfd34bf35ea2578ac6d82f1fa972b963667e8ff7",
+      "bytes": 574
+    },
+    "dt_binding_interrupt-controller/irq.h": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/include/dt-bindings/interrupt-controller/irq.h",
+      "sha256": "392400a309a54ea5b1a2ac2e52773d3ab68e07323109b9aed88a69fedc74e082",
+      "bytes": 611
+    },
+    "dt_binding_phy/phy.h": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/include/dt-bindings/phy/phy.h",
+      "sha256": "f4221e68541c911f2d24a16473ac48530152e1956a90ba25ca232055cea1bde7",
+      "bytes": 618
+    },
+    "dt_binding_reset/ti-syscon.h": {
+      "path": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c/include/dt-bindings/reset/ti-syscon.h",
+      "sha256": "de4c3e0b0f7aac5166643a5e0a6b77345136c58d500886612202d5ff45ef3b93",
+      "bytes": 777
+    }
+  }
+}

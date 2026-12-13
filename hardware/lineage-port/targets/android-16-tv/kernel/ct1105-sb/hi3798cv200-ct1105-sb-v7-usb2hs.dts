@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CT1105-SB (Kaonmedia / KT, HiSilicon Hi3798CV200) v7 Native VDP KMS bring-up DTS:
+ *   - Includes unmodified hi3798cv200-ct1105-sb-v6-usb2hs.dts (USB2HS 480M + Wi-Fi/BT +
+ *     PMC tsensor thermal zones + safe glitchless CPUFreq DVFS + AIAO + IR)
+ *   - Removes /chosen/framebuffer@3e000000 so CPU-memcpy simpledrm does NOT claim card0
+ *   - Adds 96 MiB reusable CMA pool below 0x3e000000 (0x38000000..0x3dffffff, < 1 GiB)
+ *     for zero-copy VDP G0 multi-buffer UI page-flipping & V0 NV12/NV21 video DMA-BUFs
+ *     (marked reusable + linux,cma-default so idle pages remain available to Linux!)
+ *   - Enables native Hi3798CV200 VDP atomic KMS controller at 0xf8cc0000 (GIC SPI 90)
+ */
+
+#include "hi3798cv200-ct1105-sb-v6-usb2hs.dts"
+
+/ {
+	chosen {
+		/delete-node/ framebuffer@3e000000;
+	};
+
+	/*
+	 * 224 MiB reusable < 1 GiB CMA pool (0x28000000..0x35ffffff, 128 MiB aligned,
+	 * disjoint from eth_dma_pool at 0x37000000..0x37ffffff and 0x3e000000) for
+	 * zero-copy VDP G0 multi-window UI page-flipping & V0 NV12/NV21 video DMA-BUFs.
+	 */
+	reserved-memory {
+		vdp_cma: linux,cma@28000000 {
+			compatible = "shared-dma-pool";
+			reg = <0x0 0x28000000 0x0 0x0e000000>;
+			reusable;
+			linux,cma-default;
+		};
+	};
+};
+
+&soc {
+	vdp: display@8cc0000 {
+		compatible = "hisilicon,hi3798cv200-vdp";
+		reg = <0x8cc0000 0x10000>;
+		interrupts = <GIC_SPI 90 IRQ_TYPE_LEVEL_HIGH>;
+		memory-region = <&vdp_cma>;
+		status = "okay";
+	};
+
+	vdec: video-codec@8c30000 {
+		compatible = "hisilicon,hi3798cv200-vdec";
+		reg = <0x8c30000 0x10000>;
+		interrupts = <GIC_SPI 95 IRQ_TYPE_LEVEL_HIGH>;
+		memory-region = <&vdp_cma>;
+		status = "okay";
+	};
+};
+
+&soc_thermal {
+	trips {
+		soc_warm: trip-point-warm {
+			temperature = <80000>;
+			hysteresis = <4000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map-cpu-warm {
+			trip = <&soc_warm>;
+			cooling-device = <&cpu0 0 1>;
+			contribution = <512>;
+		};
+
+		map-cpu-alert0 {
+			trip = <&soc_alert0>;
+			cooling-device = <&cpu0 1 3>;
+			contribution = <1024>;
+		};
+	};
+};

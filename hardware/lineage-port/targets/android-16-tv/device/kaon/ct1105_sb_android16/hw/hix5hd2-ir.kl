@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Key layout for KT GiGA Genie TableTV / Kaonmedia CT1105-SB IR Receiver
+# Matches ir-hix5hd2 (Vendor 0x0001, Product 0x0001, Version 0x0100, name "hix5hd2-ir")
+# and all 62 NECX scancodes in drivers/rc-kt-ct1105.c.
+
+# The product maps MACRO_4 to the Genie shortcut after a wake key has been consumed.
+
+# Power & Core Navigation
+key 116   POWER               WAKE
+key 142   POWER               WAKE
+key 103   DPAD_UP             WAKE
+key 108   DPAD_DOWN           WAKE
+key 105   DPAD_LEFT           WAKE
+key 106   DPAD_RIGHT          WAKE
+key 352   DPAD_CENTER         WAKE
+key 28    DPAD_CENTER         WAKE
+key 158   BACK                WAKE
+key 174   BACK                WAKE
+key 102   MACRO_4             WAKE
+key 172   HOME                WAKE
+key 139   MENU                WAKE
+
+# Volume & Channel / Page Scroll
+key 113   VOLUME_MUTE         WAKE
+key 115   VOLUME_UP           WAKE
+key 114   VOLUME_DOWN         WAKE
+key 402   PAGE_UP             WAKE
+key 403   PAGE_DOWN           WAKE
+
+# Numeric Pad & Text Input (RemoteHangulIME Chunjiin / HomeBrowserTV / HomePanelTV)
+key 2     1                   WAKE
+key 3     2                   WAKE
+key 4     3                   WAKE
+key 5     4                   WAKE
+key 6     5                   WAKE
+key 7     6                   WAKE
+key 8     7                   WAKE
+key 9     8                   WAKE
+key 10    9                   WAKE
+key 11    0                   WAKE
+key 522   STAR                WAKE
+key 523   POUND               WAKE
+key 14    DEL                 WAKE
+key 122   LANGUAGE_SWITCH     WAKE
+
+# Media Transport
+key 164   MEDIA_PLAY_PAUSE    WAKE
+key 166   MEDIA_STOP          WAKE
+key 208   MEDIA_FAST_FORWARD  WAKE
+key 168   MEDIA_REWIND        WAKE
+
+# Color, Voice, Pairing & Shortcut Keys
+key 398   PROG_RED            WAKE
+key 399   PROG_GREEN          WAKE
+key 400   PROG_YELLOW         WAKE
+key 401   PROG_BLUE           WAKE
+key 365   GUIDE               WAKE
+key 362   GUIDE               WAKE
+key 217   SEARCH              WAKE
+key 582   MACRO_4             WAKE
+key 428   MACRO_4             WAKE
+key 388   VOICE_ASSIST        WAKE
+key 237   PAIRING             WAKE
+key 60    F2                  WAKE
+key 61    HOME                WAKE
+key 62    F4                  WAKE
+key 63    F5                  WAKE
+key 64    F6                  WAKE
+key 65    F7                  WAKE
+key 66    F8                  WAKE
+key 87    F11                 WAKE
+key 150   EXPLORER            WAKE
+key 169   CALL                WAKE
+key 226   MUSIC               WAKE
+
+# Kids Remote Keys
+key 256   BUTTON_1            WAKE
+key 257   BUTTON_2            WAKE
+key 258   BUTTON_3            WAKE
+key 259   BUTTON_4            WAKE
+key 260   BUTTON_5            WAKE
+key 265   POWER               WAKE
+key 311   PAGE_UP             WAKE
+key 313   PAGE_DOWN           WAKE

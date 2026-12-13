@@ -1,0 +1,27 @@
+--- display_prepare.sh
++++ display_prepare.sh
+@@ -260,7 +260,7 @@
+     fi
+ done
+ 
+-[ -r "$patches/m.so" ] && [ -x "$patches/hwc3" ] &&
++[ -r "$patches/m.so" ] &&
+     [ -x "$patches/drm_prime_crtc" ] && [ -x "$patches/bind_ro" ] || fail "display payload missing"
+ [ -n "$found_conn" ] && [ -f "$gralloc" ] && [ -f "$composer" ] ||
+     fail "display targets unavailable"
+@@ -320,8 +320,13 @@
+     fi
+ fi
+ 
+-chcon u:object_r:hal_graphics_composer_default_exec:s0 "$patches/hwc3" 2>/dev/null || true
+-"$patches/bind_ro" "$patches/hwc3" "$composer" "$patches" > "$kmsg" 2>&1 || fail "read-only composer bind"
++# The EGL720 product carries its composer in the read-only vendor image. Older
++# products still select their seeded userdata HAL when this marker is absent.
++if [ "$(getprop ro.vendor.ct1105.system_hwc)" != 1 ]; then
++    [ -x "$patches/hwc3" ] || fail "userdata composer missing"
++    chcon u:object_r:hal_graphics_composer_default_exec:s0 "$patches/hwc3" 2>/dev/null || true
++    "$patches/bind_ro" "$patches/hwc3" "$composer" "$patches" > "$kmsg" 2>&1 || fail "read-only composer bind"
++fi
+ case "$found_conn" in
+     *HDMI-A-1*)
+         # Native hisi-vdp atomic KMS: HWC3 DrmClient sets mode & owns DRM Master directly

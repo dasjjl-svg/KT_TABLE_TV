@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CT1105-SB (Kaonmedia / KT, HiSilicon Hi3798CV200) v7 companion DTS:
+ * Native Hi3798CV200 VDP Atomic KMS (/dev/dri/card1 when Panfrost is active, 96 MiB CMA) +
+ * Mali-T720 MP3 (shader_present=0x7) Panfrost GPU (/dev/dri/renderD128) wired to the stock-verified
+ * Hi3798CV200 GPU CRG clock provider (PERI_CRG53 @ 0xf8a220d4 + PERI_CRG73 @ 0xf8a22124)
+ * and nominal-voltage (880 mV) operating points (200..500 MHz).
+ */
+
+#include "hi3798cv200-ct1105-sb-v7-usb2hs.dts"
+
+/ {
+	reg_mali_fixed: regulator-mali-fixed {
+		compatible = "regulator-fixed";
+		regulator-name = "mali-vdd";
+		regulator-min-microvolt = <880000>;
+		regulator-max-microvolt = <880000>;
+		regulator-always-on;
+	};
+
+	gpu_clk: clock-gpu {
+		compatible = "hisilicon,hi3798cv200-gpu-clk";
+		#clock-cells = <0>;
+		clock-output-names = "clk_mali";
+	};
+
+	gpu_opp_table: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-200000000 {
+			opp-hz = /bits/ 64 <200000000>;
+			opp-microvolt = <880000>;
+		};
+
+		opp-300000000 {
+			opp-hz = /bits/ 64 <300000000>;
+			opp-microvolt = <880000>;
+		};
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <880000>;
+		};
+
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+			opp-microvolt = <880000>;
+		};
+	};
+};
+
+&gpu {
+	clocks = <&gpu_clk>;
+	mali-supply = <&reg_mali_fixed>;
+	operating-points-v2 = <&gpu_opp_table>;
+	#cooling-cells = <2>;
+	status = "okay";
+};
+
+&soc_thermal {
+	cooling-maps {
+		map-gpu-warm {
+			trip = <&soc_warm>;
+			cooling-device = <&gpu 0 1>;
+			contribution = <512>;
+		};
+
+		map-gpu-alert0 {
+			trip = <&soc_alert0>;
+			cooling-device = <&gpu 1 2>;
+			contribution = <1024>;
+		};
+
+		map-gpu-alert1 {
+			trip = <&soc_alert1>;
+			cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			contribution = <1024>;
+		};
+	};
+};

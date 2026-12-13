@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+     CT1105-SB CPU video decoders served by the vendor Codec2 AIDL store.
+     Prefer vendor decoders for their display-compatible output buffers.
+-->
+<MediaCodecs>
+    <Settings>
+        <Setting name="max-video-encoder-input-buffers" value="8" />
+    </Settings>
+    <Decoders>
+        <MediaCodec name="c2.ct1105.avc.decoder" type="video/avc" rank="8">
+            <Attribute name="software-codec" />
+            <Alias name="OMX.ct1105.avc.decoder" />
+            <Limit name="size" min="2x2" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-8160" />
+            <Limit name="blocks-per-second" range="1-244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="8" />
+            <Feature name="adaptive-playback" />
+            <Feature name="can-swap-width-height" value="1" />
+        </MediaCodec>
+
+        <MediaCodec name="c2.ct1105.hevc.decoder" type="video/hevc" rank="8">
+            <Attribute name="software-codec" />
+            <Alias name="OMX.ct1105.hevc.decoder" />
+            <Limit name="size" min="2x2" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="8x8" />
+            <Limit name="block-count" range="1-32640" />
+            <Limit name="blocks-per-second" range="1-979200" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="8" />
+            <Feature name="adaptive-playback" />
+            <Feature name="can-swap-width-height" value="1" />
+        </MediaCodec>
+
+        <MediaCodec name="c2.ct1105.vp9.decoder" type="video/x-vnd.on2.vp9" rank="8">
+            <Attribute name="software-codec" />
+            <Alias name="OMX.ct1105.vp9.decoder" />
+            <Limit name="size" min="2x2" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-8160" />
+            <Limit name="blocks-per-second" range="1-244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="8" />
+            <Feature name="adaptive-playback" />
+            <Feature name="can-swap-width-height" value="1" />
+        </MediaCodec>
+
+        <MediaCodec name="c2.ct1105.av1.decoder" type="video/av01" rank="8">
+            <Attribute name="software-codec" />
+            <Alias name="OMX.ct1105.av1.decoder" />
+            <Limit name="size" min="2x2" max="1280x720" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-3600" />
+            <Limit name="blocks-per-second" range="1-108000" />
+            <Limit name="bitrate" range="1-12000000" />
+            <Limit name="concurrent-instances" max="8" />
+            <Feature name="adaptive-playback" />
+            <Feature name="can-swap-width-height" value="1" />
+        </MediaCodec>
+    </Decoders>
+</MediaCodecs>

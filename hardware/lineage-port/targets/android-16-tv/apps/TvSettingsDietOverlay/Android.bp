@@ -1,0 +1,6 @@
+runtime_resource_overlay {
+    name: "Ct1105TvSettingsOverlay",
+    product_specific: true,
+    sdk_version: "current",
+    min_sdk_version: "28",
+}

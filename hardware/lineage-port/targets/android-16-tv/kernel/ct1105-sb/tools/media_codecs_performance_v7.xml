@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Populate measured-frame-rate limits from device CTS video performance runs. -->
+<MediaCodecs>
+    <Decoders />
+</MediaCodecs>

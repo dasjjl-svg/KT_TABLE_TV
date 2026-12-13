@@ -1,0 +1,399 @@
+{
+  "schema": 1,
+  "device": "CT1105-SB",
+  "android_version": "16",
+  "lineage_branch_candidate": "lineage-23.2",
+  "aosp_manifest_tag": "android-16.0.0_r4",
+  "status": "offline_components_verified_platform_graph_memory_limited",
+  "source_references": "runtime/lineage-23.2/slim-profile/references/index.json",
+  "full_source_synced": true,
+  "product_dependency_closure_verified": false,
+  "android16_build_started": true,
+  "runtime_verified": false,
+  "firmware_written": false,
+  "flash_ready": false,
+  "image_budget_bytes": 838860800,
+  "image_fits_existing_partition": null,
+  "user_required_experiences": [
+    {
+      "id": "home_panel",
+      "name": "Home Assistant 홈 패널",
+      "status": "retain_existing_project_requirement"
+    },
+    {
+      "id": "laftel",
+      "name": "라프텔",
+      "status": "required_not_yet_verified_on_Android16"
+    },
+    {
+      "id": "coupang_play",
+      "name": "쿠팡플레이",
+      "status": "required_not_yet_verified_on_Android16"
+    },
+    {
+      "id": "netflix",
+      "name": "넷플릭스",
+      "status": "required_not_yet_verified_on_Android16"
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "status": "required_not_yet_verified_on_Android16"
+    },
+    {
+      "id": "youtube_music",
+      "name": "YouTube Music",
+      "status": "required_not_yet_verified_on_Android16"
+    },
+    {
+      "id": "web_browser",
+      "name": "인터넷 브라우저",
+      "status": "HomeBrowserTV_standalone_built_product_selected_runtime_unverified"
+    },
+    {
+      "id": "speech_recognition",
+      "name": "한국어 음성인식",
+      "status": "required_provider_not_yet_selected"
+    }
+  ],
+  "application_policy": {
+    "prefer_remote_compatible_official_TV_clients": true,
+    "mobile_client_install_is_not_TV_compatibility_evidence": true,
+    "youtube_music_candidate": "official TV package com.google.android.youtube.tvmusic; runtime account library and remote navigation pending",
+    "browser": "dedicated_remote_operable_browser_with_address_entry_tabs_back_navigation_and_Korean_input; WebView_alone_is_not_the_browser_UI",
+    "distribution": "keep_optional_third_party_clients_out_of_base_system_image; install_from_supported_official_channels_after_boot_validation",
+    "package_preflight": [
+      "available_TV_build",
+      "ARM32_or_selected_userspace_ABI",
+      "minimum_SDK",
+      "native_libraries",
+      "login_services",
+      "remote_navigation",
+      "required_DRM_and_device_support"
+    ],
+    "storage_budget": "measure_base_image_and_installed_apps_plus_updates_cache_and_free_space; data_capacity_is_finite",
+    "google_services": "evaluate_TV_and_ABI_compatible_login_and_service_dependencies; no_blanket_removal_and_no_assumed_certification",
+    "voice": {
+      "language": "ko-KR",
+      "preserve": [
+        "microphone_input_HAL",
+        "audio_routing",
+        "RECORD_AUDIO_permission_flow",
+        "RecognitionService_integration",
+        "remote_voice_trigger"
+      ],
+      "provider": "select_and_validate_an_actual_Korean_recognition_service; framework_API_alone_is_insufficient",
+      "local_or_server_processing": "not_yet_selected",
+      "wake_word": "separate_capability_to_validate; no_continuous_SpeechRecognizer_loop",
+      "assistant_and_KT_voice_service": "not_assumed_to_transfer_from_stock_firmware"
+    },
+    "verification": {
+      "all_requested_apps_runtime_verified": false,
+      "certification_and_DRM_verified": false,
+      "korean_voice_recognition_verified": false
+    }
+  },
+  "configuration": {
+    "form_factor": "television",
+    "userspace_candidate": "arm32",
+    "default_home": "home_panel_with_tv_launcher_fallback_until_verified",
+    "primary_locales": [
+      "ko_KR",
+      "en_US"
+    ],
+    "font_policy": "retain_Korean_Latin_emoji_and_subtitle_fallbacks_until_glyph_tests",
+    "tv_ime": "LeanbackIME_plus_verified_Korean_input_path",
+    "google_apps": "upstream_Lineage_does_not_bundle_GApps; evaluate_TV_ABI_compatible_dependencies_for_requested_apps_and_voice_before_exclusion",
+    "low_ram_property": "benchmark_before_selecting; do_not_inherit_handheld_Go_product",
+    "zram": "requires_new_kernel_support_and_measurements; no_guessed_size",
+    "dexpreopt": "measure_image_size_against_startup_latency; no_blanket_disable",
+    "arch_variant": "armv8-a"
+  },
+  "supported_opt_out_candidates": [
+    {
+      "variable": "PRODUCT_SUPPORTS_TUNER",
+      "value": "false",
+      "source": "atv_system.mk",
+      "effect": "exclude_hardware_tv_tuner_support",
+      "condition": "no_RF_tuner_use_in_this_panel_profile",
+      "upstream_comment_approx_ram_saving_mib": 4,
+      "measured_on_CT1105_SB": false
+    },
+    {
+      "variable": "PRODUCT_SUPPORTS_CAMERA",
+      "value": "false",
+      "source": "atv_system.mk",
+      "effect": "exclude_cameraserver_and_CameraExtensionsProxy_and_set_config.disable_cameraservice",
+      "condition": "only_for_profile_without_builtin_or_USB_camera_use",
+      "upstream_comment_approx_ram_saving_mib": 3,
+      "measured_on_CT1105_SB": false
+    }
+  ],
+  "package_exclusion_candidates_pending_dependency_review": [
+    {
+      "modules": [
+        "PrintSpooler"
+      ],
+      "reason": "no_printing_requirement"
+    },
+    {
+      "modules": [
+        "BasicDreams"
+      ],
+      "reason": "panel_already_provides_black_clock_idle_screen"
+    },
+    {
+      "modules": [
+        "CalendarProvider"
+      ],
+      "reason": "no_calendar_requirement; verify_provider_consumers_first"
+    },
+    {
+      "modules": [
+        "nano",
+        "vim",
+        "htop"
+      ],
+      "reason": "interactive_developer_utilities_not_needed_for_panel_runtime"
+    },
+    {
+      "modules": [
+        "sshd",
+        "sshd_config",
+        "start-ssh"
+      ],
+      "reason": "no_SSH_daemon_requirement; remove_paired_init_entry_only_after_closure_check"
+    }
+  ],
+  "do_not_add_unused_features": [
+    "cellular_product_and_dialer_SMS_apps",
+    "demo_and_sample_apps",
+    "additional_live_wallpaper_apps",
+    "phone_launcher",
+    "unrequested_games_and_recommendation_clients"
+  ],
+  "already_excluded_or_optimized_upstream_not_new_savings": [
+    "Jelly_and_ExactCalculator_are_not_added_by_common.mk_when_PRODUCT_IS_ATV_is_set",
+    "PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD=false",
+    "PRODUCT_MINIMIZE_JAVA_DEBUG_INFO=true",
+    "SYSTEM_OPTIMIZE_JAVA_and_SYSTEMUI_OPTIMIZE_JAVA_default_true"
+  ],
+  "preserve": [
+    "WebView_and_home_panel",
+    "dedicated_remote_operable_web_browser_and_its_engine_dependencies",
+    "TV_SystemUI_Settings_PermissionController_and_PackageInstaller_tv",
+    "Wi-Fi_Bluetooth_Ethernet_DNS_TLS_certificates_and_captive_portal_handling",
+    "IR_Dpad_Enter_Back_Home_volume_and_keyboard_input",
+    "Korean_input_fonts_and_remote_text_commands",
+    "microphone_audio_input_and_existing_voice_command_requirements",
+    "Korean_speech_recognition_provider_and_RecognitionService_integration",
+    "graphics_composition_GPU_gralloc_buffer_management_and_video_decoders",
+    "audio_outputs_audio_focus_media_session_and_DRM_frameworks",
+    "media_service_account_login_dependencies_pending_actual_app_tests",
+    "KeyChain_Keystore_SELinux_sandbox_and_ADB_authentication",
+    "DocumentsUI_and_USB_storage_access",
+    "VpnDialogs_and_connectivity_APIs",
+    "bounded_diagnostic_logs_and_authenticated_app_maintenance_path",
+    "working_settings_network_setup_and_a_recovery_path"
+  ],
+  "required_before_app_integration": [
+    "review_local_HTTP_network_security_config_for_panel_server",
+    "validate_modern_WebView_lifecycle_remote_keys_boot_start_and_background_management",
+    "retain_current_stock-compatible_APK_until_modern_build_is_tested",
+    "integrate_standalone_SDK36_app_into_full_Soong_graph_and_verify_on_Android16_TV"
+  ],
+  "independent_blockers_not_solved_by_trimming": [
+    "manufacturer_signed_boot_and_independent_restore_not_verified",
+    "stock_kernel_3.18_Binder_and_newer_platform_kernel_feature_gaps",
+    "exact_board_kernel_source_and_defconfig_not_available",
+    "GPU_audio_codec_and_DRM_vendor_ABIs_not_ported_to_Android16",
+    "800MiB_system_image_fit_and_partition_layout_not_verified",
+    "commercial_streaming_certification_and_playback_not_verified"
+  ],
+  "acceptance": {
+    "required_workloads": [
+      "home_panel",
+      "laftel",
+      "coupang_play",
+      "netflix",
+      "youtube",
+      "youtube_music",
+      "web_browser",
+      "speech_recognition",
+      "remote_input",
+      "network_reconnect",
+      "idle_clock"
+    ],
+    "media_app_checks": [
+      "install_and_update",
+      "account_login",
+      "actual_playback_and_audio",
+      "seek_pause_resume",
+      "Korean_subtitles_where_available",
+      "Dpad_Enter_Back_navigation",
+      "measured_resolution_and_DRM",
+      "return_to_home_panel"
+    ],
+    "browser_checks": [
+      "address_entry",
+      "Korean_keyboard",
+      "HTTPS_and_site_login",
+      "tabs_and_back_navigation",
+      "remote_focus_or_pointer",
+      "memory_under_real_pages"
+    ],
+    "voice_checks": [
+      "microphone_capture",
+      "Korean_recognition",
+      "remote_trigger",
+      "denied_permission_behavior",
+      "audio_focus_during_media",
+      "recognition_service_availability",
+      "network_failure_behavior"
+    ],
+    "measure": [
+      "image_size",
+      "idle_and_active_memory",
+      "reclaim_and_process_restarts",
+      "input_latency",
+      "hardware_decoding",
+      "sustained_thermal_behavior"
+    ],
+    "performance_claims_require_device_measurements": true,
+    "minimum_hardware_requirements_are_not_performance_guarantees": true
+  },
+  "product_configuration": {
+    "directory": "hardware/lineage-port/targets/android-16-tv/device/kaon/ct1105_sb_android16",
+    "product": "lineage_ct1105_sb_tv",
+    "release": "bp4a",
+    "configuration_only": "default; explicit offline mode permits HomePanelTV and systemimage candidates only",
+    "direct_package_entries_removed": [
+      "BasicDreams",
+      "CalendarProvider",
+      "PrintSpooler"
+    ],
+    "full_dependency_closure_verified": false,
+    "local_validation": "hardware/lineage-port/targets/android-16-tv/device/kaon/ct1105_sb_android16/validation-result.json",
+    "actual_configuration_evidence": "runtime/lineage-23.2/host/dumpvars-20261114T045618Z-a1d774/result.json",
+    "actual_configuration_evaluated": true
+  },
+  "kernel_requirements": {
+    "stock_version": "3.18.24_hi3798cv2x",
+    "stock_bits": 32,
+    "stock_kernel_reusable_unchanged": false,
+    "selected_Android16_connectivity_minimum_version": "5.4",
+    "selected_Android16_connectivity_requires_64bit_kernel": true,
+    "passing_these_guards_does_not_prove_complete_kernel_compatibility": true,
+    "evidence": "runtime/lineage-23.2/compatibility/run01/analysis.json"
+  },
+  "kernel_candidate": {
+    "version": "Linux 6.12",
+    "commit": "adc218676eef25575469234709c2d87185ca223a",
+    "architecture": "arm64",
+    "reference_soc": "Hi3798CV200",
+    "reference_board": "Poplar",
+    "CT1105_SB_board_port_complete": false,
+    "device_boot_verified": false,
+    "evidence": "runtime/lineage-23.2/compatibility/kernel-candidates/run01/analysis.json",
+    "Android16_reference_config_comparison": "runtime/lineage-23.2/kernel/config-review/comparison.json",
+    "all_Android16_kernel_requirements_verified": false,
+    "baseline_build_started": true,
+    "baseline_compiled": true,
+    "baseline_build_evidence": "runtime/lineage-23.2/kernel/build-run03/build-result.json",
+    "baseline_independent_check": "runtime/lineage-23.2/kernel/build-run03/independent-check.json",
+    "upstream_reference_only": true
+  },
+  "modern_home_panel": {
+    "source": "hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV",
+    "package": "org.ct1105.homepanel.tv",
+    "compile_sdk": 36,
+    "target_sdk": 36,
+    "minimum_sdk": 28,
+    "standalone_build_evidence": "runtime/lineage-23.2/apps/HomePanelTV-build.json",
+    "stock_app_modified": false,
+    "runtime_verified": false,
+    "bundled_media_apps": false,
+    "bundled_speech_provider": false,
+    "bundled_browser": false,
+    "voice_scope": "recognition result display; voice command routing not implemented",
+    "back_navigation": "API33+ OnBackInvokedCallback; legacy key callback only on older systems"
+  },
+  "android_common_kernel_next_candidate": {
+    "repository": "https://android.googlesource.com/kernel/common",
+    "branch": "refs/heads/android16-6.12",
+    "commit": "793c58ba801e0ec6ed0c3b71d1a1f091a42d299c",
+    "version": "6.12.96",
+    "selected_files_evidence": "runtime/lineage-23.2/kernel/android-common-review/source-index.json",
+    "full_source_synced": true,
+    "built": true,
+    "CT1105_board_port_complete": false,
+    "legacy_build_config_clang_reference": "r536225",
+    "actual_Kleaf_toolchain_revision_verified": true,
+    "official_common_kernel_TV_target": "kernel_aarch64_tv",
+    "common_source_archive_complete": true,
+    "common_source_directory": "${LINEAGE_SOURCE_ROOT}/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c",
+    "common_source_archive_sha256": "91d702a5e71e8ca87768bd566e47b57cde65eb0d52a61a2747fe15c2d638c32d",
+    "archive_evidence": "runtime/lineage-23.2/kernel/android-common-full/source-archive.json",
+    "source_review": "runtime/lineage-23.2/kernel/android-common-full/source-review.json",
+    "full_Kleaf_build_workspace_prepared": true,
+    "bazel_runtime_toolchain_analysis_verified": true,
+    "toolchain_resolution_evidence": "runtime/lineage-23.2/kernel/android-common-workspace/toolchain-resolution.json",
+    "compiler_smoke_evidence": "runtime/lineage-23.2/kernel/android-common-workspace/compiler-smoke-20261114T023257Z.json",
+    "actual_TV_Kconfig_verified": true,
+    "tv_configuration_evidence": "runtime/lineage-23.2/kernel/android-common-workspace/tv-config-20261114T023721Z/result.json",
+    "make_kernel_build_started": true,
+    "official_Kleaf_target_completed": false,
+    "official_Kleaf_TV_configuration_verified": true,
+    "official_Kleaf_TV_configuration_evidence": "runtime/lineage-23.2/kernel/android-common-workspace/kleaf-build-20261114T032250Z.json",
+    "make_kernel_build_completed": true,
+    "build_evidence": "runtime/lineage-23.2/kernel/android-common-workspace/tv-build-20261114T033251Z/result.json",
+    "artifact_verification": "runtime/lineage-23.2/kernel/android-common-workspace/tv-build-20261114T033251Z/artifact-verification.json",
+    "raw_image_bytes": 28299776,
+    "runtime_image_size_bytes": 29032448,
+    "compressed_image_bytes": 12308167,
+    "image_smaller_than_p18": true,
+    "device_boot_verified": false
+  },
+  "modern_browser": {
+    "source": "hardware/lineage-port/targets/android-16-tv/apps/HomeBrowserTV",
+    "package": "org.ct1105.homebrowser.tv",
+    "standalone_build_evidence": "runtime/lineage-23.2/apps/HomeBrowserTV/build-result.json",
+    "apk_sha256": "e9ef696d878907a4d37c5908597e70c0431a9120e62ebfdbc1128db293d46a7a",
+    "URL_policy_checks_passed": 58,
+    "product_package_selected": true,
+    "full_soong_module_build_verified": false,
+    "runtime_verified": false,
+    "korean_IME_bundled": false,
+    "max_logical_tabs": 4,
+    "max_live_WebViews": 1
+  },
+  "korean_input_prototype": {
+    "receipt": "hardware/lineage-port/targets/android-16-tv/experimental-input/RemoteHangulIME/out/build-result.json",
+    "status": "standalone_SDK36_signed_APK_verified",
+    "composition_and_navigation_assertions": 12245,
+    "product_integrated": false,
+    "device_runtime_verified": false,
+    "requested_permissions": []
+  },
+  "voice_prototype": {
+    "status": "standalone_prototype_verified_with_Korean_recognition_errors",
+    "evidence": "hardware/lineage-port/targets/android-16-tv/experimental-voice/evidence/status.json",
+    "android_min_sdk": 28,
+    "android_target_sdk": 36,
+    "android_assertions": 574,
+    "backend_tests": 28,
+    "microphone_runtime_verified": false,
+    "product_integrated": false,
+    "persistent_server": false,
+    "automatic_command_execution": false,
+    "korean_accuracy_verified": false
+  },
+  "experimental_emmc_kernel": "runtime/lineage-23.2/compatibility/emmc-path/kernel-20261114T055859Z-215331/result.json",
+  "full_platform_build_blocker": {
+    "kind": "measured_build_host_memory_pressure",
+    "receipt": "runtime/lineage-23.2/platform/run-20261114T061627Z-5a4f00/result.json",
+    "capacity_review": "runtime/lineage-23.2/host/memory-capacity-review-20261114.json",
+    "native_frontend_runtime_verified": true,
+    "full_graph_verified": false
+  }
+}

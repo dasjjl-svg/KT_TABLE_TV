@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- KT remote: HOME (1), BACK (2), MENU (4), ASSIST (8) and volume (64). -->
+    <integer name="config_deviceHardwareWakeKeys">79</integer>
+</resources>

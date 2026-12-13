@@ -1,0 +1,329 @@
+{
+  "schema": 1,
+  "status": "configuration_default_with_explicit_offline_platform_build_mode",
+  "android_version": 16,
+  "platform_sdk": 36,
+  "lineage_branch": "lineage-23.2",
+  "product": "lineage_ct1105_sb_tv",
+  "product_device": "ct1105_sb_android16",
+  "install_into_source": "device/kaon/ct1105_sb_android16",
+  "source_commits": {
+    "LineageOS/android_build": "e5aaa62172df0f321e68133fa30f42316376bfe8",
+    "LineageOS/android_device_google_atv": "af681d4bc9ca7ed9660899df324129fb034cd951",
+    "LineageOS/android_vendor_lineage": "1a4ed79aae70c4ac5ef21c17c27c98f2f651e16a",
+    "LineageOS/android_device_lineage_atv": "32c40894271f41483075e9e1215c2734c3dc9abe"
+  },
+  "system_product_derivation": {
+    "source_path": "products/atv_system.mk",
+    "source_repo": "LineageOS/android_device_google_atv",
+    "source_sha256": "01f3bfa547a57b5587ef50707463e1ab2713c264ab284706dfaf836c465bb3fa",
+    "derived_file": "atv_system_slim.mk",
+    "removed_direct_package_entries": [
+      "BasicDreams",
+      "CalendarProvider",
+      "PrintSpooler"
+    ],
+    "derived_sha256": "c20083c0e7ab7ff729153817bea3b566602a964d18fbdd9431da11c6f60e0422",
+    "dependency_closure_verified": false
+  },
+  "layout": {
+    "system_partition_bytes": 838860800,
+    "vendor_output": "system/vendor",
+    "product_output": "system/product",
+    "system_ext_output": "system/system_ext",
+    "separate_partitions_assumed": false,
+    "dynamic_partitions_assumed": false,
+    "boot_layout_defined": false,
+    "existing_partition_fit_verified": false,
+    "system_filesystem": {
+      "type": "erofs",
+      "compressor": "lz4hc,9",
+      "pcluster_bytes": 4096,
+      "compress_hints": "device/kaon/ct1105_sb_android16/erofs_compress_hints.txt (0 .*\\.apex$, same as device/google/cuttlefish/shared)",
+      "reason": "staged system tree 841,928,704 B does not fit the fixed 838,860,800 B partition as ext4 (user decision 2026-11-22)",
+      "kernel_requirements": [
+        "CONFIG_EROFS_FS",
+        "CONFIG_EROFS_FS_XATTR",
+        "CONFIG_EROFS_FS_SECURITY",
+        "CONFIG_EROFS_FS_ZIP"
+      ],
+      "fstab_type": "erofs",
+      "read_only": true,
+      "raw_size_gate": "build_image does not compare the EROFS size with the partition; the WSL build step and the Mac import check the image size <= 838860800"
+    }
+  },
+  "shipping_api_level": {
+    "value": 22,
+    "meaning": "observed_original_Android5.1.1_launch_API_not_current_platform_API"
+  },
+  "architecture": {
+    "userspace": "arm32",
+    "board_kernel_selected": false,
+    "stock_kernel_reusable_for_Android16": false,
+    "reason": "stock_3.18_32bit_kernel_fails_Android16_Connectivity_kernel_requirements; modern_kernel_and_Binder_transport_required",
+    "binder_transport": {
+      "bits": 64,
+      "selection": "upstream_default_no_deprecated_board_flag",
+      "deprecated_flag": "TARGET_USES_64_BIT_BINDER",
+      "deprecated_flag_set": false,
+      "source": "https://github.com/LineageOS/android_build/blob/e5aaa62172df0f321e68133fa30f42316376bfe8/core/config.mk",
+      "source_sha256": "99af9aab451fc8e35efdd6efbdcece34b3efab677bf0dba687863e2e7856378e"
+    },
+    "android16_kernel_requirement_review": "runtime/lineage-23.2/compatibility/run01/analysis.json",
+    "arch_variant": "armv8-a",
+    "cpu_variant": "cortex-a53",
+    "arch_variant_basis": "Pinned Android16 build/make/core/combo/TARGET_linux-arm.mk requires armv8-a for cortex-a53; TARGET_ARCH=arm and armeabi-v7a remain AArch32."
+  },
+  "applied_configuration_choices": {
+    "tuner_support": false,
+    "camera_support": "retained_unless_CT1105_SB_ANDROID16_WITHOUT_CAMERA=true",
+    "locales": [
+      "ko_KR",
+      "en_US"
+    ],
+    "TV_IME": "RemoteHangulIME selected alongside inherited LeanbackIME; device activation and WebView InputConnection not verified",
+    "launcher": "HomePanelTV module plus inherited Catapult fallback; device runtime not verified"
+  },
+  "full_product_configuration_evaluated": false,
+  "full_dependency_closure_verified": false,
+  "firmware_build_enabled": false,
+  "device_runtime_verified": false,
+  "flash_ready": false,
+  "pending": [
+    "exact_board_modern_kernel_source_and_drivers",
+    "64bit_Binder_transport_and_Android16_kernel_features",
+    "GPU_audio_codec_microphone_network_HAL_integration",
+    "manufacturer_boot_acceptance_and_independent_restore",
+    "800MiB_image_fit",
+    "modern_home_panel_browser_and_speech_service_packages",
+    "requested_media_client_ABI_login_DRM_and_playback_validation",
+    "source_pinned_full_build_graph_evaluation"
+  ],
+  "notes": [
+    "Local Android.mk rejects full module builds unless the offline platform flag is explicitly enabled.",
+    "PRODUCT_BUILD_* flags disable image generation by default; explicit offline mode permits only a system image candidate, with all boot/recovery/OTA outputs disabled.",
+    "Generic ATV vendor modules are placeholders; they do not establish functional CT1105-SB hardware drivers.",
+    "No stock vendor blobs, partition writer, key material, or proprietary media apps are included."
+  ],
+  "target_release_candidate": "bp4a",
+  "configuration_command_candidate": "CT1105_SB_ANDROID16_CONFIG_ONLY=true TARGET_PRODUCT=lineage_ct1105_sb_tv TARGET_RELEASE=bp4a TARGET_BUILD_VARIANT=userdebug build/soong/soong_ui.bash --dumpvars-mode --vars=\"TARGET_ARCH PRODUCT_NAME PLATFORM_SDK_VERSION\"",
+  "configuration_command_verified_in_full_source_tree": false,
+  "core_product_inheritance_review": {
+    "status": "direct_inheritance_edges_inspected_not_full_graph_evaluation",
+    "additional_full_base_inheritance_required": false,
+    "chains": [
+      [
+        "atv_system_slim.mk",
+        "media_system.mk",
+        "base_system.mk"
+      ],
+      [
+        "atv_system_ext.mk",
+        "media_system_ext.mk",
+        "base_system_ext.mk"
+      ],
+      [
+        "atv_product.mk",
+        "media_product.mk",
+        "base_product.mk"
+      ],
+      [
+        "atv_vendor.mk",
+        "media_vendor.mk",
+        "base_vendor.mk"
+      ]
+    ],
+    "system_base_includes": [
+      "runtime_libart.mk",
+      "build_variables.mk",
+      "updatable_apex.mk"
+    ],
+    "source_commit": "e5aaa62172df0f321e68133fa30f42316376bfe8",
+    "source_root": "https://github.com/LineageOS/android_build/tree/e5aaa62172df0f321e68133fa30f42316376bfe8/target/product",
+    "image_flags_and_nested_paths": "core/board_config.mk explicitly supports false PRODUCT_BUILD_*_IMAGE and system/vendor, system/product, system/system_ext; not evidence of bootable old-layout Android16"
+  },
+  "home_panel_module": {
+    "name": "HomePanelTV",
+    "source": "hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV",
+    "install_into_source": "packages/apps/HomePanelTV",
+    "standalone_sdk36_build_verified": true,
+    "full_soong_module_build_verified": false,
+    "runtime_verified": false
+  },
+  "offline_platform_build": {
+    "flag": "CT1105_SB_ANDROID16_OFFLINE_BUILD=true",
+    "goals": [
+      "systemimage",
+      "HomePanelTV"
+    ],
+    "runner": "hardware/lineage-port/targets/android-16-tv/host/offline_build.py",
+    "requires_verified_sources_compilers_and_exact_configuration": true,
+    "kernel_boot_recovery_OTA_flash_goals_permitted": false,
+    "device_access_permitted": false,
+    "execution_started": false,
+    "bootable_firmware_claimed": false,
+    "empty_goal_evaluations_permitted": [
+      "soong_ui Kati cleanspec pass (-f build/make/core/cleanbuild.mk; SOONG_MAKEVARS_MK set, SOONG_ANDROID_MK unset): evaluates the board, builds nothing",
+      "exact CALLED_FROM_SETUP=true DUMP_MANY_VARS=PRODUCT_RELEASE_CONFIG_MAPS release-config query"
+    ]
+  },
+  "lineage_product_derivations": [
+    {
+      "source_repo": "LineageOS/android_vendor_lineage",
+      "source_commit": "1a4ed79aae70c4ac5ef21c17c27c98f2f651e16a",
+      "source_path": "config/common.mk",
+      "source_reference": "runtime/lineage-23.2/slim-profile/references/lineage_common.mk",
+      "source_sha256": "04451003d2c2c471d4dfd7ac1bae93ec4b1a284c79ccb1e585ff30d262c82fed",
+      "derived_file": "lineage_common_slim.mk",
+      "derived_sha256": "f4128cac0c337bf966db826aaabf56eed728ff72cd599655b208fd40bb1bd043",
+      "removed_exact_lines": [
+        "    Updater\n",
+        "    htop \\\n",
+        "    nano \\\n",
+        "    vim\n",
+        "    nano_recovery\n",
+        "    sshd \\\n",
+        "    sshd_config \\\n",
+        "    start-ssh\n",
+        "    vendor/lineage/prebuilt/common/etc/init/init.lineage-updater.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.lineage-updater.rc\n",
+        "    vendor/lineage/prebuilt/common/etc/init/init.openssh.rc:$(TARGET_COPY_OUT_PRODUCT)/etc/init/init.openssh.rc\n"
+      ],
+      "removed_direct_package_entries": [
+        "Updater",
+        "htop",
+        "nano",
+        "vim",
+        "nano_recovery",
+        "sshd",
+        "sshd_config",
+        "start-ssh"
+      ],
+      "removed_copy_file_entries": [
+        "vendor/lineage/prebuilt/common/etc/init/init.lineage-updater.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.lineage-updater.rc",
+        "vendor/lineage/prebuilt/common/etc/init/init.openssh.rc:$(TARGET_COPY_OUT_PRODUCT)/etc/init/init.openssh.rc"
+      ],
+      "replacements": [],
+      "reason": "No firmware OTA path is enabled; exclude updater and unused interactive editors, process viewer and SSH server while preserving clients, SDK and core Lineage configuration."
+    },
+    {
+      "source_repo": "LineageOS/android_vendor_lineage",
+      "source_commit": "1a4ed79aae70c4ac5ef21c17c27c98f2f651e16a",
+      "source_path": "config/common_tv.mk",
+      "source_reference": "runtime/lineage-23.2/slim-profile/references/lineage_common_tv.mk",
+      "source_sha256": "62cf9b77024eec70f5ec63a24b438417ee088caaf932f6078b56d1b890a25921",
+      "derived_file": "lineage_common_tv_slim.mk",
+      "derived_sha256": "a31cba66d109bc28cb5535baa843eb4b01dacadc27c6042d1afb81c7ae363546",
+      "removed_exact_lines": [],
+      "removed_direct_package_entries": [],
+      "removed_copy_file_entries": [],
+      "replacements": [
+        {
+          "old": "$(call inherit-product, vendor/lineage/config/common.mk)",
+          "new": "$(call inherit-product, device/kaon/ct1105_sb_android16/lineage_common_slim.mk)"
+        }
+      ]
+    }
+  ],
+  "known_product_function_gaps": {
+    "web_browser": {
+      "status": "HomeBrowserTV_module_selected_standalone_SDK36_build_verified_platform_and_runtime_checks_pending",
+      "evidence": "hardware/lineage-port/targets/android-16-tv/apps/HomeBrowserTV; runtime/lineage-23.2/apps/HomeBrowserTV/build-result.json",
+      "blocks_HomePanelTV_module_compilation": false
+    },
+    "korean_remote_IME": {
+      "status": "RemoteHangulIME_selected_standalone_SDK36_verified_platform_and_runtime_pending",
+      "evidence": "experimental-input/RemoteHangulIME/out/build-result.json; apps/RemoteHangulIME source export",
+      "default_activation_verified": false,
+      "TV_dispatch_and_WebView_InputConnection_verified": false,
+      "blocks_HomePanelTV_module_compilation": false
+    },
+    "speech_recognition_provider": {
+      "status": "not_selected",
+      "evidence": "HomePanelTV uses SpeechRecognizer and reports installation needed; product does not select a RecognitionService provider.",
+      "blocks_HomePanelTV_module_compilation": false
+    }
+  },
+  "browser_module": {
+    "name": "HomeBrowserTV",
+    "source": "hardware/lineage-port/targets/android-16-tv/apps/HomeBrowserTV",
+    "install_into_source": "packages/apps/HomeBrowserTV",
+    "standalone_sdk36_build_verified": true,
+    "full_soong_module_build_verified": false,
+    "runtime_verified": false,
+    "max_tabs": 4,
+    "max_live_webviews": 1,
+    "Korean_IME_bundled": false,
+    "Korean_IME_product_selected": true
+  },
+  "lineage_soong_exports": {
+    "include": "vendor/lineage/config/BoardConfigSoong.mk",
+    "source_repo": "LineageOS/android_vendor_lineage",
+    "source_commit": "1a4ed79aae70c4ac5ef21c17c27c98f2f651e16a",
+    "namespace": "lineageVarsPlugin",
+    "required_names": [
+      "KERNEL_ARCH",
+      "KERNEL_BUILD_OUT_PREFIX",
+      "KERNEL_CROSS_COMPILE",
+      "KERNEL_MAKE_CMD",
+      "KERNEL_MAKE_FLAGS",
+      "KERNEL_PATH",
+      "PATH_OVERRIDE_SOONG",
+      "TARGET_KERNEL_CONFIG",
+      "TARGET_KERNEL_SOURCE",
+      "TARGET_KERNEL_PLATFORM_TARGET",
+      "TARGET_MAX_PAGE_SIZE_SUPPORTED",
+      "TARGET_PREBUILT_KERNEL_HEADERS"
+    ],
+    "pinned_sources": {
+      "vendor/lineage/config/BoardConfigSoong.mk": {
+        "sha256": "8c3f0d1117d7b7fb717b42fae63eede85012c253c9fe096a51360476398fb9ff"
+      },
+      "vendor/lineage/build/soong/Android.bp": {
+        "sha256": "f7da41a5c5f31873305207e4c8d5cc7d4998ed43471f143743df0a063611bee2"
+      },
+      "build/make/core/config.mk": {
+        "sha256": "99af9aab451fc8e35efdd6efbdcece34b3efab677bf0dba687863e2e7856378e"
+      },
+      "build/make/core/soong_config.mk": {
+        "sha256": "7d333ed88412e94d77ab367d4f2eb883fd2795b3bec841a88f4bba476987580b"
+      },
+      "build/make/common/json.mk": {
+        "sha256": "c20c3ee5fafa458cd3de8e1d5b167efb20930eda2fbfe93cdc50ef2b05d1bf05"
+      }
+    },
+    "purpose": "Declare upstream generator variable names including empty values; no kernel source, headers or build target is selected.",
+    "kernel_header_generation_configured": false,
+    "kernel_header_generation_validated": false,
+    "actual_full_Soong_graph_recheck_pending": true
+  },
+  "korean_remote_IME_module": {
+    "name": "RemoteHangulIME",
+    "source": "hardware/lineage-port/targets/android-16-tv/apps/RemoteHangulIME",
+    "install_into_source": "packages/apps/RemoteHangulIME",
+    "product_package_selected": true,
+    "standalone_source_sdk36_build_verified": true,
+    "full_soong_module_build_verified": false,
+    "runtime_verified": false,
+    "automatically_selected_as_default": false,
+    "network_permission": false,
+    "source_origin": "hardware/lineage-port/targets/android-16-tv/experimental-input/RemoteHangulIME"
+  },
+  "qemu_bringup": {
+    "flag": "CT1105_SB_ANDROID16_QEMU_BRINGUP=true (unset for CT1105-SB hardware builds)",
+    "hardware_name": "ct1105qemu (androidboot.hardware); the CT1105-SB bootloader passes bigfish, so these files never load on the device",
+    "adds": [
+      "android.hardware.security.keymint-service (software KeyMint)",
+      "android.hardware.health-service.example",
+      "DEVICE_MANIFEST_FILE qemu/manifest.xml (vendor VINTF manifest, target-level 202504)",
+      "vendor/etc/fstab.ct1105qemu (/system erofs first_stage_mount, /data ext4 formattable, no FBE)",
+      "vendor/etc/init/hw/init.ct1105qemu.rc (mount_all; early-boot stop of the HIDL-only configstore and cas HALs, which abort because hwservicemanager exits on this 202504 vendor)",
+      "C2: android.hardware.graphics.composer3-service.ranchu (device/generic/goldfish namespace), android.hardware.graphics.allocator-service.minigbm, mapper.minigbm, vulkan.pastel; vendor props ro.hardware.egl=angle, ro.hardware.vulkan=pastel, ro.vendor.hwcomposer.display_finder_mode=drm, ro.opengles.version=196609, debug.renderengine.backend=skiaglthreaded, debug.sf.vsync_reactor_ignore_present_fences=true, ro.sf.lcd_density=213; system_ext service.sf.prime_shader_cache=0",
+      "C3: com.android.hardware.audio (AIDL example audio HAL vendor APEX), audio_effects.mk, audio_policy_config_vendor_1.mk, Cuttlefish audio policy XMLs and bluetooth_with_le_audio_policy_configuration_7_0.xml",
+      "C3: BOARD_USES_METADATA_PARTITION and /metadata in fstab.ct1105qemu",
+      "C3: android.hardware.power-service.example (HintManagerService requires IPower SupportInfo; system_server NPE without it)"
+    ],
+    "reason": "QEMU stages A1/A3 (2026-11-22): keystore2 needs a /default KeyMint, vold waits for android.security.maintenance, and no vendor manifest exists; QEMU stage C (2026-11-22): no composer/GLES, HIDL crash loops, audioserver crash loop, missing /metadata",
+    "device_runtime_meaning": "software-only keys; QEMU test board only",
+    "kernel": "QEMU-only kernel: tv_gki config + windows-wsl-graph/kernel/qemu_virt.fragment (VIRTIO_PCI, DRM_VIRTIO_GPU(_KMS), VIRTIO_INPUT, VIRTIO_BLK, VIRTIO_CONSOLE, DMABUF_HEAPS_SYSTEM built in); never for CT1105-SB hardware"
+  }
+}

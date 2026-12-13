@@ -1,0 +1,23 @@
+{
+  "project": "Hacker's Keyboard 2",
+  "source_repository": "https://github.com/jcb1ee/hackerskeyboard2",
+  "commit": "f6dc3f3c263091b788aa74e645d57a9def42bd8b",
+  "file": "app/src/main/java/kr/jcb1ee/hackerskeyboard2/HangulComposer.java",
+  "upstream_sha256": "9087a5bb2a38726bad5741a52c46a2ec8093e6f9b708f083dbdbe68f45a5011c",
+  "license": "Apache-2.0",
+  "license_sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+  "changes": [
+    "Package relocated",
+    "Standalone vowels remain compatibility jamo instead of implicitly adding ieung",
+    "Standalone vowels can combine and backspace",
+    "Non-jamo pass-through commits without stale composing text"
+  ],
+  "platform_source_investigation": {
+    "source_lock_sha256": "6fd2534dd95bafbe6c32c155fadc89ec74d69dee110cb7252ae942cd5b689313",
+    "searched": [
+      "packages/inputmethods/LatinIME/java/src/com/android/inputmethod/event",
+      "packages/inputmethods/LeanbackIME/src"
+    ],
+    "matching_hangul_composer_found": false
+  }
+}

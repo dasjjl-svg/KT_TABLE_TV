@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="개인 정보 보호">
+    <PreferenceCategory android:title="앱 설정" />
+    <Preference
+        android:key="permissions"
+        android:title="앱 권한">
+        <intent android:action="android.intent.action.MANAGE_PERMISSIONS" />
+    </Preference>
+    <Preference
+        android:key="specialAccess"
+        android:title="특수 앱 액세스"
+        android:fragment="com.android.tv.settings.device.apps.specialaccess.SpecialAppAccess" />
+    <Preference
+        android:key="security"
+        android:title="보안"
+        android:fragment="com.android.tv.settings.system.SecurityFragment" />
+</PreferenceScreen>

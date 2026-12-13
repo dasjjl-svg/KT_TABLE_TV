@@ -20,7 +20,17 @@ hardware/panel-app/build/
 *.pcapng
 *.img
 *.bin
+*.dex
+*.dtb
+*.dtbo
+*.elf
+*.so
+*.o
+*.a
+*.ko
+*.tlv
 *.log
+captures/
 .env
 .env.*
 .DS_Store

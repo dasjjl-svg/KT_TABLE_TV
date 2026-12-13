@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M20,4L76,4A16,16 0 0,1 92,20L92,76A16,16 0 0,1 76,92L20,92A16,16 0 0,1 4,76L4,20A16,16 0 0,1 20,4Z" />
+    <path
+        android:strokeColor="#2A3B59"
+        android:strokeWidth="2.5"
+        android:pathData="M20,5.5L76,5.5A14.5,14.5 0 0,1 90.5,20L90.5,76A14.5,14.5 0 0,1 76,90.5L20,90.5A14.5,14.5 0 0,1 5.5,76L5.5,20A14.5,14.5 0 0,1 20,5.5Z" />
+    <!-- Globe outer circle -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="4.2"
+        android:pathData="M48,18A30,30 0 1,1 47.99,18Z" />
+    <!-- Meridians -->
+    <path
+        android:strokeColor="#7DD3FC"
+        android:strokeWidth="3.2"
+        android:pathData="M48,18C34,27 34,69 48,78C62,69 62,27 48,18Z" />
+    <!-- Equator & parallels -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M18,48L78,48M23,34L73,34M23,62L73,62" />
+</vector>

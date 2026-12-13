@@ -1,58 +1,72 @@
-# KT_TABLE_TV · 홈 패널
+# KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) Live-USB 포팅
 
-KT 기가지니 테이블 TV **CT1105-SB**를 **macOS·Linux·Windows(WSL2) + Home Assistant**의 리모컨 조작용 화면으로 사용하는 프로젝트입니다. Android 5.1.1용 앱, 서버, 운영체제별 설치 도우미와 한국어 매뉴얼을 제공합니다.
+KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 15.6" FHD 터치 패널)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
 
-**처음 설치한다면 운영체제에 맞는 매뉴얼부터 읽어 주세요.**
+> **주의 (개인정보·바이너리 미포함)**: 이 저장소에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 APK·빌드된 `.img`/`.apk`/`.so` 파일이 일절 포함되어 있지 않습니다. 각 사용자가 본인 소유 기기 백업과 로컬 환경에서 직접 빌드하여 사용합니다.
 
-| 서버 환경 | 실행 방식 | 안내 |
-| --- | --- | --- |
-| macOS · Intel / Apple Silicon | 기존 `.command` 도우미 | [Mac 설치](docs/INSTALL_KO.md) |
-| Linux · Ubuntu x86_64 | `.sh` 도우미, 선택적 systemd 사용자 서비스 | [Linux 설치](docs/LINUX_KO.md) |
-| Windows 11 x64 · WSL2 Ubuntu x86_64 | WSL 미러 네트워크 + Linux 실행, PowerShell 도우미 | [Windows 설치](docs/WINDOWS_KO.md) |
+---
 
-Windows는 WSL2 환경에서 실행합니다. Windows 네이티브 서버, Windows 10/WSL1, Linux ARM64 Android 빌드는 지원 범위에 포함하지 않습니다.
+## 두 가지 구동 방식 안내
 
-## 사용할 수 있는 기능
+원하는 활용 범위에 따라 아래 두 가지 방식 중 하나를 선택해 설치할 수 있습니다.
 
-- Home Assistant 계정 연결과 사용자 집의 방·센서·장면 설정
-- 온도·습도·CO₂, 환경 이력, 날씨와 시간별 예보 표시
-- 등록한 에어컨 켜기·끄기 장면 실행, 세탁기 상태와 패널 내 완료 알림
-- 검정 계열 화면, 방향키·확인·뒤로 조작, 검은 시계 대기 화면
-- 최초 USB 설치 후 기본 홈·자동 시작 설정, 서명 검증을 거치는 원격 앱 업데이트
-- 다른 화면으로 나갔을 때 리모컨 `9999`, 음성 `"홈패널로 복귀"`, 웹·Home Assistant 원격 복귀 지원
-- 정상 동작을 확인한 앱 보관과 복구용 버전 준비
+### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.31`)
+내장 플래시(`SPI NOR`, `eMMC`, `OTP`)에 **단 1바이트도 쓰지 않고**, 메인보드 `3.3V UART0` 4핀 포트(`Pin 1 GND`, `Pin 2 RX`, `Pin 3 TX`, `Pin 4 3.3V 미연결`)와 외장 USB 메모리만으로 **64비트 Linux 6.12.96 + LineageOS 23.2 (Android 16 TV)** 를 구동합니다 (USB를 빼고 전원을 켜면 즉시 100% 순정 OS로 복귀).
 
-기기별 엔티티와 예보·이력 제공 여부는 Home Assistant 통합에 따라 다릅니다. 현재 설정 도우미는 이름을 직접 정하는 **두 개의 방**과 선택 사항인 **네 개의 HA 장면**을 지원합니다. 제조사 계정은 HA에서 연결합니다.
+- **처음부터 끝까지 따라 하기**: **[`docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md` — `UART0` 납땜부터 LineageOS 23.2 Live-USB 구동까지 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)**
+- **주요 실기 검증 기능 (`v0.31`)**:
+  - **1080p 하드웨어 GPU & 미디어**: `Mesa3D 25.3 Panfrost` (`Mali-T720 MP3` GLES 3.0) + 네이티브 `Hi3798CV200 VDP` Atomic KMS(`G0 1920×1080@60Hz` 무복사 플립, 비블로킹 VBlank 파이프라이닝 `HWC3 v2`) + 4코어 Direct-`NV12` Vendor `Codec2` HAL + 32비트 `Widevine L3` / `ClearKey` DRM으로 **유튜브 · 라프텔 · 치지직 · SOOP · 유튜브 뮤직 · 웹 브라우저** 무왜곡 재생
+  - **고속 부팅 & 저전력 대기**: USB 2.0 `480 Mbps` High-Speed InnoPHY 보정(`1분대` 부팅), `768 MiB` LZ4 `zram`, 대기 화면 진입 시 `CPU 400~800 MHz / GPU 200 MHz` 저전력 자동 전환, 순정 대비 가용 RAM `+111.1 MiB` 확장(`2,004,132 kB`)
+  - **입출력·네트워크·한글 키패드**: 15.6인치 멀티터치(`RTD2313E`), KT 적외선(IR) 리모컨 62키 + **천지인(`3×4`) 리모컨 한글 입력기(`RemoteHangulIME`)**, 기가비트 유선랜(`eth0`), 듀얼밴드 Wi-Fi(`QCA6174A`), USB 블루투스/오디오, 미지원 항목을 모두 정리한 TV 설정(`TvSettingsDietOverlay v1.4`), `HomePanelTV v0.31` Home Assistant 대시보드 연동
 
 ```mermaid
 flowchart LR
-    HA[Home Assistant] <--> MAC[서버 PC · 패널 서버]
-    MAC <--> TV[CT1105-SB · Android 5.1.1 앱]
-    REMOTE[리모컨] --> TV
+    HOST["호스트 PC (macOS / Linux / Windows)<br/>uart_usb_coldboot_usb2hs.py"] -->|"3.3V UART0 115200 8N1<br/>Pin 1 GND · Pin 2 RX · Pin 3 TX"| UBOOT["순정 Fastboot (RAM 전용)<br/>VDP 1080p + USB2 480Mbps + mmc@9830000 비활성"]
+    UBOOT -->|"Live-USB CT1105BOOT<br/>recovery-panfrost.img"| KERNEL["Linux 6.12.96 (ARM64)<br/>hisi-vdp KMS · Panfrost · AIAO · IR"]
+    KERNEL --> ANDROID["LineageOS 23.2 / Android 16 TV<br/>HomePanelTV v0.31 · 스트리밍 · Home Assistant"]
 ```
 
-## 문서
+### 방식 B · 무분해 순정 Android 5.1.1 홈 패널 + Home Assistant 서버
+본체 분해 없이 순정 Android 5.1.1 환경에서 **macOS · Linux · Windows(WSL2) + Home Assistant** 리모컨 조작용 스마트홈 대시보드로 사용하는 방식입니다.
+
+| 서버 환경 | 실행 방식 | 안내 |
+| --- | --- | --- |
+| macOS · Intel / Apple Silicon | `.command` 도우미 (`Setup.command`, `Start.command`) | [Mac 설치](docs/INSTALL_KO.md) |
+| Linux · Ubuntu x86_64 | `.sh` 도우미, 선택적 systemd 사용자 서비스 | [Linux 설치](docs/LINUX_KO.md) |
+| Windows 11 x64 · WSL2 Ubuntu x86_64 | WSL 미러 네트워크 + PowerShell 도우미(`Home-Panel.ps1`) | [Windows 설치](docs/WINDOWS_KO.md) |
+
+- Home Assistant 계정 연결, 두 개의 방 온도·습도·CO₂·환경 이력, 서울 기본 네이버 날씨/HA 시간별 예보, 에어컨 장면 제어, 세탁기 상태·완료 알림, 검은 시계 대기 화면, 리모컨 `9999`/웹/HA 원격 복귀 및 서명 검증 원격 업데이트를 지원합니다 (LineageOS 23.2의 `HomePanelTV`도 동일한 패널 서버와 연동됩니다).
+
+---
+
+## 문서 목차
 
 | 문서 | 내용 |
 | --- | --- |
-| [Mac·공통 기기 설치](docs/INSTALL_KO.md) | Mac 설정, 앱 빌드, USB 설치, 자동 시작 |
-| [Linux 설치](docs/LINUX_KO.md) | Ubuntu 도구, 서버·앱 빌드, systemd |
-| [Windows 설치](docs/WINDOWS_KO.md) | WSL2, LAN 연결, PowerShell 도우미 |
-| [Home Assistant 연결](docs/HOME_ASSISTANT_KO.md) | HA 설치, SmartThings·Tuya·Sonoff·LG ThinQ, 방·센서 지정 |
-| [업데이트와 문제 해결](docs/OPERATIONS_KO.md) | 실행 상태, 원격 업데이트, 기본 홈 복원, 복구 |
-| [개인정보와 재배포](docs/PRIVACY_KO.md) | 공개하면 안 되는 파일과 검사 방법 |
-| [외부 구성요소](THIRD_PARTY_NOTICES.md) | 사용 도구·통합의 출처와 서명 설명 |
+| **[UART0 납땜 & LineageOS 23.2 Live-USB 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)** | **`3.3V UART0` 4핀 납땜 핀맵·절연 안전 수칙, 순정 입력 추출, Android 16 TV Live-USB 빌드·플래싱·콜드부팅** |
+| [CT110X 파티션 구조 & 순정 입력 추출 가이드](docs/CT110X_PARTITION_AND_PORTING_GUIDE_KO.md) | `CT1100`~`CT1105_SB` 듀얼 슬롯(`bootid`) 구조 및 `extract_stock_inputs.py` 사용법 |
+| [v7 네이티브 VDP KMS & Codec2 아키텍처](docs/V7_NATIVE_VDP_KMS_AND_CODEC2_KO.md) | `Hi3798CV200 VDP` KMS, `minigbm`/`HWC3`, 4코어 Direct-`NV12` `Codec2` 설계 |
+| [v6 Panfrost GPU · 오디오 · 터치 · 온도/DVFS](docs/V6_GPU_AUDIO_INPUT_LIGHTS_THERMAL_KO.md) | `Mesa3D 25.3 Panfrost`, `AIAO` 오디오 HAL, `RTD2313E` 백라이트·터치, IR 키레이아웃 |
+| [v5 PCIe Wi-Fi · I2C 클럭 보정](docs/V5_WIFI_I2C_PANFROST_INTEGRATION_KO.md) | `QCA6174A` `ath10k_pci` + Android 16 `IWifi`/`ISupplicant`, `CRG27` I2C 클럭 복원 |
+| [v4 블루투스 AIDL HAL & 고속 부팅(`bootopt-v3`)](docs/BLUETOOTH_AND_V4_INTEGRATION_KO.md) | `IBluetoothHci` AIDL HAL 및 [`BOOTOPT_V3_FINDINGS_KO.md`](docs/BOOTOPT_V3_FINDINGS_KO.md) (`480 Mbps` 부팅 벤치마크) |
+| [Mac·공통 홈 패널 서버 설치](docs/INSTALL_KO.md) | 순정 Android 5.1.1 앱 빌드·USB 설치 및 패널 서버 구성 ([Linux](docs/LINUX_KO.md) · [Windows WSL2](docs/WINDOWS_KO.md)) |
+| [Home Assistant 연결](docs/HOME_ASSISTANT_KO.md) | HA 설치, SmartThings·Tuya·Sonoff·LG ThinQ 통합 및 방·센서 지정 |
+| [업데이트와 문제 해결](docs/OPERATIONS_KO.md) | 서버 실행 상태, 원격 업데이트, 기본 홈 복원, 복구 |
+| [개인정보와 재배포](docs/PRIVACY_KO.md) | 공개 금지 파일 목록 및 `scripts/privacy-audit.py` 자동 검사 방법 |
+| [외부 구성요소 및 라이선스](THIRD_PARTY_NOTICES.md) | 외부 오픈소스 구성요소 출처 및 라이선스 고지 |
 
-## 지원 범위와 검증
+---
 
-단말 대상은 CT1105-SB의 Android 5.1.1 / SDK 22 환경입니다. 서버 환경은 위 지원 표를 따릅니다. 기준 기기의 하드웨어 표기는 `bigfish`, 커널 표기는 `3.18.24_hi3798cv2x`였습니다. 다른 KT 모델·보드·펌웨어까지 호환된다고 보장하지 않습니다.
+## 검증 및 개인정보 감사
 
-기존 개인 설치에서는 USB 없는 부팅, 원격 업데이트, 대기 화면과 리모컨 복귀를 확인했습니다. 이 공개판은 개인 설정을 제거하고 별도 패키지 `dev.homepanel.community`로 분리했습니다. 새로운 임시 설정에서 Android 빌드·서명 검사, HA 모의 연결과 단위 테스트를 수행합니다. GitHub Actions에는 Linux·macOS 테스트, Linux Android 빌드, Windows PowerShell 구문·입력 검사도 포함됩니다. WSL의 실제 LAN 통신과 **제3자의 새 기기 전체 설치는 현장 확인이 필요합니다.**
+배포 전 아래 명령으로 개인정보·사설 IP·로컬 경로·바이너리 유출 차단 감사와 전체 단위 테스트를 실행할 수 있습니다:
 
-LineageOS 이미지나 순정 펌웨어를 배포하는 저장소가 아닙니다. 설치 과정에는 앱 설치와 기본 홈 변경이 포함되며 기존 홈 복원 메뉴를 제공합니다. USB 자동 설치 경로와 기기 서비스가 다른 펌웨어에서는 설치가 진행되지 않을 수 있습니다.
+```bash
+python3 -B scripts/privacy-audit.py . --ignore-git
+npm --prefix panel test
+python3 -B -m unittest discover -s tests
+python3 -B -m unittest discover -s hardware/tests
+python3 -B -m unittest discover -s hardware/lineage-port/tools -p "test_*.py"
+```
 
-## 소스 배포
-
-이 저장소에는 개인 IP·계정·토큰·서명 개인키·기기 덤프·제조사 APK를 포함하지 않습니다. 설치 시 각 사용자의 설정과 키를 새로 만듭니다. 생성된 앱에는 해당 설치자의 연결정보가 들어가므로 **APK와 `runtime/`를 다른 사람에게 전달하지 마세요.** 각자 이 소스로 빌드합니다.
-
-소스는 [MIT 라이선스](LICENSE)입니다. KT·Home Assistant의 공식 제품 또는 공식 지원 도구가 아닙니다.
+저장소 내 자체 작성 코드 및 스크립트는 [MIT 라이선스](LICENSE)를 따르며, Linux 커널 드라이버(`GPL-2.0`) 및 AOSP 파생 구성 파일(`Apache-2.0`)은 각 파일 헤더의 라이선스를 따릅니다. KT·가온미디어·Home Assistant의 공식 제품 또는 공식 지원 도구가 아닙니다.

@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.ct1105.tvsettings.diet"
+    android:versionCode="5"
+    android:versionName="1.4">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <application android:hasCode="false" android:label="CT1105 TV Settings Diet Overlay" />
+    <overlay android:targetPackage="com.android.tv.settings" android:isStatic="false" />
+</manifest>

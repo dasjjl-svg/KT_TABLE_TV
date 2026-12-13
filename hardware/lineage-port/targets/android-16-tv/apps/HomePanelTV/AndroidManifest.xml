@@ -1,0 +1,38 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="31" android:versionName="0.31">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="true" />
+    <queries>
+        <package android:name="org.smarttube.stable" />
+        <package android:name="com.teamsmart.videomanager.tv" />
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="net.laftel.tvapp.gts" />
+        <package android:name="laftel.net.laftel" />
+        <package android:name="com.navercorp.game.android.community" />
+        <package android:name="kr.co.afreecatv.atv" />
+        <package android:name="kr.co.nowcom.mobile.afreeca" />
+        <package android:name="me.knighthat.kreate" />
+        <package android:name="com.metrolist.music" />
+        <package android:name="com.google.android.youtube.tvmusic" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="org.ct1105.homebrowser.tv" />
+        <package android:name="org.ct1105.input.tv" />
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
+    </queries>
+    <application android:name=".HomePanelApp" android:icon="@drawable/ic_launcher" android:directBootAware="true" android:hardwareAccelerated="true" android:label="홈 패널" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".HomeActivity" android:directBootAware="true" android:exported="true" android:screenOrientation="landscape" android:launchMode="singleTask">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
+        </activity>
+        <activity android:name=".SystemNoticeActivity" android:exported="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar">
+            <intent-filter><action android:name="com.google.android.gms.settings.ADS_PRIVACY" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+            <intent-filter><action android:name="com.google.android.settings.USAGE_AND_DIAGNOSTICS_SETTING" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+        </activity>
+    </application>
+</manifest>

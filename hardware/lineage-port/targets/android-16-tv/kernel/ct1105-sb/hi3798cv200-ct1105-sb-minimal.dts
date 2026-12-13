@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+
+/memreserve/ 0x00000000 0x00010000;
+/memreserve/ 0x0fff0000 0x00100000;
+
+#include "hi3798cv200.dtsi"
+
+/ {
+	model = "Kaonmedia CT1105-SB minimal ARM64 candidate";
+	compatible = "kaonmedia,ct1105-sb", "hisilicon,hi3798cv200";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x7bf00000>;
+	};
+
+	uart_clk: clock-uart {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <75000000>;
+	};
+};
+
+&gic {
+	reg = <0x0 0xf1001000 0x0 0x1000>,
+	      <0x0 0xf1002000 0x0 0x2000>;
+	/delete-property/ interrupts;
+};
+
+&{/timer} {
+	interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_HIGH)>,
+	             <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(4) | IRQ_TYPE_LEVEL_HIGH)>;
+	clock-frequency = <24000000>;
+};
+
+&uart0 {
+	arm,primecell-periphid = <0x00241011>;
+	clocks = <&uart_clk>, <&uart_clk>;
+	clock-names = "uartclk", "apb_pclk";
+	status = "okay";
+};
+
+&crg {
+	status = "disabled";
+};
+
+&sysctrl {
+	status = "disabled";
+};
+
+&perictrl {
+	status = "disabled";
+};
+
+&pmx0 {
+	status = "disabled";
+};

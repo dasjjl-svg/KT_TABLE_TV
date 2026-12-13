@@ -1,0 +1,80 @@
+{
+  "status": "passed",
+  "scope": "local_Make_evaluation_upstream_derivation_and_build_guards_only",
+  "package_entries_removed": [
+    "BasicDreams",
+    "CalendarProvider",
+    "PrintSpooler"
+  ],
+  "lineage_package_entries_removed": [
+    "Updater",
+    "htop",
+    "nano",
+    "nano_recovery",
+    "sshd",
+    "sshd_config",
+    "start-ssh",
+    "vim"
+  ],
+  "lineage_exact_upstream_derivations_verified": true,
+  "lineage_make_package_and_copy_differences_verified": true,
+  "lineage_soong_exports": {
+    "namespace": "lineageVarsPlugin",
+    "exported_names": [
+      "KERNEL_ARCH",
+      "KERNEL_BUILD_OUT_PREFIX",
+      "KERNEL_CROSS_COMPILE",
+      "KERNEL_MAKE_CMD",
+      "KERNEL_MAKE_FLAGS",
+      "KERNEL_PATH",
+      "PATH_OVERRIDE_SOONG",
+      "TARGET_KERNEL_CONFIG",
+      "TARGET_KERNEL_PLATFORM_TARGET",
+      "TARGET_KERNEL_SOURCE",
+      "TARGET_MAX_PAGE_SIZE_SUPPORTED",
+      "TARGET_PREBUILT_KERNEL_HEADERS"
+    ],
+    "empty_values_retained": true,
+    "pinned_Make_export_macros_evaluated": true,
+    "full_Soong_variables_JSON_verified": false,
+    "kernel_header_generation_configured": false,
+    "kernel_header_generation_validated": false
+  },
+  "rejected_build_goals": [
+    "systemimage",
+    "bootimage",
+    "recoveryimage",
+    "vendorimage",
+    "target-files-package",
+    "otapackage",
+    "bacon",
+    "flash",
+    "update",
+    "userdataimage",
+    "superimage",
+    "droid"
+  ],
+  "mixed_goal_rejected": true,
+  "module_build_rejected": true,
+  "offline_build_requires_explicit_flag": true,
+  "offline_system_and_app_goals_allowed": true,
+  "offline_empty_goal_rejected": true,
+  "offline_exact_internal_release_map_empty_goal_allowed": true,
+  "offline_kati_cleanspec_pass_allowed": true,
+  "system_filesystem": "erofs lz4hc,9, .apex uncompressed (Cuttlefish hint file)",
+  "offline_main_pass_empty_goal_rejected": true,
+  "offline_other_internal_empty_goal_queries_rejected": true,
+  "offline_app_and_system_goals_survive_Kati_filter": true,
+  "offline_boot_recovery_OTA_flash_rejected": true,
+  "camera_opt_out_default_off": true,
+  "upstream_64bit_Binder_default_verified": true,
+  "deprecated_Binder_board_flag_absent": true,
+  "local_app_package_entries": [
+    "HomeBrowserTV",
+    "HomePanelTV",
+    "RemoteHangulIME"
+  ],
+  "full_Android_product_graph_evaluated": false,
+  "device_modified": false,
+  "flash_ready": false
+}

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="설정">
+    <PreferenceCategory
+        android:key="general_settings"
+        android:title="일반 설정"
+        android:order="2">
+        <Preference
+            android:icon="@drawable/ic_network"
+            android:key="network"
+            android:title="네트워크 및 인터넷"
+            android:fragment="com.android.tv.settings.connectivity.NetworkFragment" />
+        <Preference
+            android:icon="@drawable/ic_policy"
+            android:key="privacy"
+            android:title="개인 정보 보호"
+            android:summary="@string/privacy_category_summary"
+            android:fragment="com.android.tv.settings.privacy.PrivacyFragment" />
+        <Preference
+            android:icon="@drawable/ic_photo_size_select_actual"
+            android:key="display_and_sound"
+            android:title="화면 및 소리"
+            android:fragment="com.android.tv.settings.device.displaysound.DisplaySoundFragment" />
+        <Preference
+            android:icon="@drawable/ic_applications"
+            android:key="applications"
+            android:title="앱"
+            android:fragment="com.android.tv.settings.device.apps.AppsFragment" />
+        <Preference
+            android:icon="@drawable/ic_device_prefs"
+            android:key="device_pref"
+            android:title="시스템"
+            android:fragment="com.android.tv.settings.device.DevicePrefFragment" />
+        <Preference
+            android:icon="@drawable/ic_accessibility_new"
+            android:key="accessibility"
+            android:title="접근성"
+            android:fragment="com.android.tv.settings.accessibility.AccessibilityFragment" />
+        <Preference
+            android:icon="@drawable/ic_remotes_and_accessories"
+            android:key="remotes_and_accessories"
+            android:title="리모컨 및 액세서리"
+            android:fragment="com.android.tv.settings.accessories.AccessoriesFragment">
+            <intent
+                android:targetClass="com.android.tv.settings.accessories.AddAccessoryActivity"
+                android:targetPackage="com.android.tv.settings" />
+        </Preference>
+    </PreferenceCategory>
+</PreferenceScreen>
