@@ -46,7 +46,7 @@
 
 		/*
 		 * Built-in 1920x1080p60 LCD scanout aperture (VDP G0 @ 0xf8cc7000 ->
-		 * internal HDMI TX -> Realtek RTD2313E scaler -> 15.6" FHD panel).
+		 * internal HDMI TX -> Realtek RTD2313E scaler -> 11.6" FHD panel).
 		 * Early subsys_initcall (hisi_ct1105_vdp_handoff) repoints VDP G0_ADDR
 		 * (uncompressed ARGB8888, SMMU bypassed, 1:1 GP0) to 0x3e000000 before
 		 * simpledrm binds to this node and exposes /dev/dri/card0 to Android HWC3.

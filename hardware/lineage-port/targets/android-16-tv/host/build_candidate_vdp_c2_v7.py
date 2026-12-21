@@ -533,7 +533,7 @@ def assemble_candidate_with_amp_ctl(system_img: Path, system_receipt: dict, amp_
         "architecture": (
             "ARM64 v7 kernel (Native Hi3798CV200 VDP Atomic KMS G0+V0+ZME+CBM + 96 MiB <1GiB CMA + "
             "USB2HS + USB3 + PCIe/QCA6174A Wi-Fi + BT + AIAO/USB Audio + USB-Eth + "
-            "HID/I2C Touchscreen + Hi3798CV200 Thermal/CPUFreq DVFS + Panfrost Mali-T720), "
+            "USB/I2C HID Input + Hi3798CV200 Thermal/CPUFreq DVFS + Panfrost Mali-T720), "
             "ARM32 Android 16 TV userspace (v7 Multi-Plane Zero-Copy minigbm + VDP V0 Underlay HWC3 + "
             "4-Core Cortex-A53 Direct-NV12 Codec2 V1 HAL + Mesa3D 25.3 Panfrost / ANGLE + full v6 HALs)"
         ),

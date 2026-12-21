@@ -4,7 +4,7 @@
 # Prepares (v7):
 #   1. Wi-Fi directories + PCIe QCA6174A ath10k_pci firmware re-probe
 #   2. KT GiGA Genie IR remote keylayouts in /data/system/devices/keylayout/
-#   3. Realtek RTD2313E scaler power (lcdpower 1), 15.6" touchscreen power (tsppower 1),
+#   3. Realtek RTD2313E 11.6" FHD scaler power (lcdpower 1), stock sub-board init (tsppower 1),
 #      and safe initial LCD brightness (backlight 185) via DDC/CI on /dev/i2c-3 (0x37)
 #      [NOTE: internal speaker amp 0x3e is NEVER touched or unmuted!]
 #   4. Read-only /system/vendor/etc overlayfs exposing BOTH:
@@ -342,7 +342,7 @@ if [ -r "$patches/kt_ir.kl" ]; then
     echo "<6>[ct1105-input] Installed KT IR remote keylayouts in $kl_dir" > "$kmsg"
 fi
 
-# 4. Ensure /dev/i2c-3 permissions for Lights HAL and power on RTD2313E LCD + 15.6" USB Touch Panel
+# 4. Ensure /dev/i2c-3 permissions for Lights HAL and power on 11.6" FHD RTD2313E LCD
 if [ -e /dev/i2c-3 ]; then
     chmod 0660 /dev/i2c-3 2>/dev/null || true
     chown 0:1000 /dev/i2c-3 2>/dev/null || true

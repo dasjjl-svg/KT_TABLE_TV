@@ -3,7 +3,7 @@
  *
  * ct1105_light_service.cpp - Android 16 ILights V2 AIDL HAL for Kaonmedia CT1105-SB
  *
- * Controls the built-in 15.6" FHD panel backlight via Realtek RTD2313E DDC/CI VCP 0x10
+ * Controls the built-in 11.6" FHD panel backlight via Realtek RTD2313E DDC/CI VCP 0x10
  * on /dev/i2c-3 (7-bit 0x37), with fail-open guarantees:
  *   - Awake brightness (1..255) always maps to >= 34 PWM (>= 1% duty) so slider minimum
  *     never blacks out the screen.

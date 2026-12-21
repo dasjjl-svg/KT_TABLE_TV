@@ -115,7 +115,7 @@ USB_HS_STUB_03000100 = [
 
 # Secure U-Boot pre-bootm Realtek RTD2313E DDC/CI init on I2C3 (0xf8b13000 -> 0x37/0x6e):
 # Calls stock U-Boot HI_UNF_I2C_Init (0x00c3be74), sends lcdpower=1 (0xe1=1),
-# tsppower=1 (0xe0=1, powering the 15.6" USB touchscreen & front-panel USB sub-board
+# tsppower=1 (0xe0=1, matching stock RTD2313E sub-board init sequence on the 11.6" non-touch panel
 # before BL31 warm-reset gates I2C3 under TZPC), and backlight=185 (0x10=185) via
 # HI_UNF_I2C_Write (0x00c3bf68), then HI_UNF_I2C_DeInit (0x00c3be8c).
 RTK_TSP_STUB_03000600 = [

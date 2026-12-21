@@ -44,7 +44,7 @@ CONFIG_USB_EHCI_HCD=y
 CONFIG_USB_EHCI_HCD_PLATFORM=y
 CONFIG_USB_XHCI_HISTB=y
 
-# Capacitive multitouch (USB HID + I2C-HID) and uinput injection support.
+# External USB HID / I2C-HID input drivers and uinput injection support.
 CONFIG_HID_MULTITOUCH=y
 CONFIG_I2C_HID=y
 CONFIG_I2C_HID_OF=y

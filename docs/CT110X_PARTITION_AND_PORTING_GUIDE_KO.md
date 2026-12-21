@@ -11,8 +11,8 @@
 | `CT1100` | `G-BOX` | 8 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
 | `CT1101` | `CT1101` | 16 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
 | `CT1102` | `CT1102` | 8 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
-| `CT1105` | `CT1105` | 8 GB | 내장 패널 테이블TV | `CT1105/CT1105_SB` 공통 `logo` (`baseparam` 분리) | 패널 VDP 해상도 및 오디오 I2C 주소 확인 후 적용 가능 |
-| `CT1105_SB` | `CT1105_SB` | 8 GB | 15.6" `1920x1080@60Hz` 내장 패널 | `CT1105_SB` 전용 `baseparam` | **현재 실기 검증 완료 기준 타깃** |
+| `CT1105` | `CT1105` | 8 GB | 11.6" 내장 패널 테이블TV (비터치) | `CT1105/CT1105_SB` 공통 `logo` (`baseparam` 분리) | 패널 VDP 해상도 및 오디오 I2C 주소 확인 후 적용 가능 |
+| `CT1105_SB` | `CT1105_SB` | 8 GB | 11.6" `1920x1080@60Hz` 내장 패널 (비터치) | `CT1105_SB` 전용 `baseparam` | **현재 실기 검증 완료 기준 타깃** |
 
 ---
 

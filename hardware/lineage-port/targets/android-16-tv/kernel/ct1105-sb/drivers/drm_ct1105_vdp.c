@@ -19,7 +19,7 @@
  *       external DDR filter tables required) + native 10-bit YUV444 CBM mixing
  *       beneath GP0 (V0 HIPP CSC kept disabled so YUV mixes without double CSC).
  *
- *   CRTC 0: VDP DHD0 (0xf8ccc000) -> internal HDMI TX -> Realtek RTD2313E -> 15.6" FHD LCD
+ *   CRTC 0: VDP DHD0 (0xf8ccc000) -> internal HDMI TX -> Realtek RTD2313E -> 11.6" FHD LCD
  *     - Hardware VSync interrupt (GIC SPI 90 / VDP_INTSTA bit 4) with automatic
  *       60 Hz hrtimer fallback so VBlank / OUT_FENCE_PTR never stalls.
  *
@@ -1177,7 +1177,7 @@ static const struct drm_crtc_funcs ct1105_vdp_crtc_funcs = {
 	.disable_vblank		= ct1105_vdp_disable_vblank,
 };
 
-/* ---------- Connector (1920x1080p60 built-in 15.6" FHD LCD via RTD2313E) ---------- */
+/* ---------- Connector (1920x1080p60 built-in 11.6" FHD LCD via RTD2313E) ---------- */
 
 static int ct1105_vdp_connector_get_modes(struct drm_connector *connector)
 {

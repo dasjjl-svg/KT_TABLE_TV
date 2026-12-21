@@ -16,7 +16,7 @@ its stricter checks still require a separately authorized hardware rehearsal):
   2. Uploads untouched genuine RSA-signed `fastboot.bin` (300,032 B: `head` 0x3000 +
      `aux` 0x3400 -> `DDRS` + full `0x49400` image -> `download_process()` @ `0x00C0EEC4`).
   3. Unmutes U-Boot `printf` in RAM (`0x00C17664 -> b 0x00C17670` + D/I-cache sync),
-     initializes 1920x1080 VDP G0 + RTD2313E 15.6" FHD LCD + backlight (`Logo_Main`),
+     initializes 1920x1080 VDP G0 + RTD2313E 11.6" FHD LCD + backlight (`Logo_Main`),
      loads `recovery.img` (`30.7 MiB`) from `usb 0:1` to `0x01000000`, halts U-Boot EHCI
      (`usb stop`), patches in-RAM FDT (`0x02D3E2F0`) with `/chosen` (`bootargs`,
      `linux,initrd-start = 0x09800000`, `linux,initrd-end = 0x0996C308`) plus Live-USB
@@ -1187,7 +1187,7 @@ def main() -> int:
             require_xcmd(ser, fp, "md.l 0xf8001000 16")
 
             if not args.no_lcd_init:
-                log_msg(fp, "[*] 15.6인치 1920x1080 VDP G0 + RTD2313E 디스플레이 점등 중 (Logo_Main)...")
+                log_msg(fp, "[*] 11.6인치 1920x1080 VDP G0 + RTD2313E 디스플레이 점등 중 (Logo_Main)...")
                 require_xcmd(ser, fp, "go 0x02000100", timeout_s=12.0)
 
             prepare_usb_handoff(ser, fp, payload, args.bootargs, args.keep_ir, args.usb_device)

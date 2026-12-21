@@ -1,6 +1,6 @@
 # KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) Live-USB 포팅
 
-KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 15.6" FHD 터치 패널)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
+KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 11.6" FHD 비터치 IPS 패널 · 하만카돈 전면 스피커)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
 
 > **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)는 GitHub Releases에 사전 빌드본으로 제공**되며, 본인 기기 순정 부트파일 추출부터 합체·USB 굽기·부팅까지 **파이썬 원클릭('딸깍 3번') 도구**로 자동 처리됩니다.
 
@@ -21,7 +21,7 @@ KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 
 - **주요 실기 검증 기능 (`v0.31`)**:
   - **1080p 하드웨어 GPU & 미디어**: `Mesa3D 25.3 Panfrost` (`Mali-T720 MP3` GLES 3.0) + 네이티브 `Hi3798CV200 VDP` Atomic KMS(`G0 1920×1080@60Hz` 무복사 플립, 비블로킹 VBlank 파이프라이닝 `HWC3 v2`) + 4코어 Direct-`NV12` Vendor `Codec2` HAL + 32비트 `Widevine L3` / `ClearKey` DRM으로 **유튜브 · 라프텔 · 치지직 · SOOP · 유튜브 뮤직 · 웹 브라우저** 무왜곡 재생
   - **고속 부팅 & 저전력 대기**: USB 2.0 `480 Mbps` High-Speed InnoPHY 보정(`1분대` 부팅), `768 MiB` LZ4 `zram`, 대기 화면 진입 시 `CPU 400~800 MHz / GPU 200 MHz` 저전력 자동 전환, 순정 대비 가용 RAM `+111.1 MiB` 확장(`2,004,132 kB`)
-  - **입출력·네트워크·한글 키패드**: 15.6인치 멀티터치(`RTD2313E`), KT 적외선(IR) 리모컨 62키 + **천지인(`3×4`) 리모컨 한글 입력기(`RemoteHangulIME`)**, 기가비트 유선랜(`eth0`), 듀얼밴드 Wi-Fi(`QCA6174A`), USB 블루투스/오디오, 미지원 항목을 모두 정리한 TV 설정(`TvSettingsDietOverlay v1.4`), `HomePanelTV v0.31` Home Assistant 대시보드 연동
+  - **입출력·사운드·네트워크·한글 키패드**: 11.6인치 FHD 비터치 액정(`RTD2313E` 백라이트 제어) + 하만카돈(Harman/Kardon) 전면 스테레오 스피커(`AIAO`), 순정 KT 적외선(IR) 리모컨 62키 + **천지인(`3×4`) 리모컨 한글 입력기(`RemoteHangulIME`)**, 외장 USB 키보드·마우스/블루투스 입력·오디오 지원, 기가비트 유선랜(`eth0`), 듀얼밴드 Wi-Fi(`QCA6174A`), 미지원 항목을 모두 정리한 TV 설정(`TvSettingsDietOverlay v1.4`), `HomePanelTV v0.31` Home Assistant 대시보드 연동
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ flowchart LR
 | **[UART0 납땜 & LineageOS 23.2 Live-USB 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)** | **`3.3V UART0` 4핀 납땜 핀맵·절연 안전 수칙, 순정 입력 추출, Android 16 TV Live-USB 빌드·플래싱·콜드부팅** |
 | [CT110X 파티션 구조 & 순정 입력 추출 가이드](docs/CT110X_PARTITION_AND_PORTING_GUIDE_KO.md) | `CT1100`~`CT1105_SB` 듀얼 슬롯(`bootid`) 구조 및 `extract_stock_inputs.py` 사용법 |
 | [v7 네이티브 VDP KMS & Codec2 아키텍처](docs/V7_NATIVE_VDP_KMS_AND_CODEC2_KO.md) | `Hi3798CV200 VDP` KMS, `minigbm`/`HWC3`, 4코어 Direct-`NV12` `Codec2` 설계 |
-| [v6 Panfrost GPU · 오디오 · 터치 · 온도/DVFS](docs/V6_GPU_AUDIO_INPUT_LIGHTS_THERMAL_KO.md) | `Mesa3D 25.3 Panfrost`, `AIAO` 오디오 HAL, `RTD2313E` 백라이트·터치, IR 키레이아웃 |
+| [v6 Panfrost GPU · 오디오 · IR 리모컨 · 온도/DVFS](docs/V6_GPU_AUDIO_INPUT_LIGHTS_THERMAL_KO.md) | `Mesa3D 25.3 Panfrost`, `AIAO` 오디오 HAL, `RTD2313E` 백라이트 제어, IR 키레이아웃 |
 | [v5 PCIe Wi-Fi · I2C 클럭 보정](docs/V5_WIFI_I2C_PANFROST_INTEGRATION_KO.md) | `QCA6174A` `ath10k_pci` + Android 16 `IWifi`/`ISupplicant`, `CRG27` I2C 클럭 복원 |
 | [v4 블루투스 AIDL HAL & 고속 부팅(`bootopt-v3`)](docs/BLUETOOTH_AND_V4_INTEGRATION_KO.md) | `IBluetoothHci` AIDL HAL 및 [`BOOTOPT_V3_FINDINGS_KO.md`](docs/BOOTOPT_V3_FINDINGS_KO.md) (`480 Mbps` 부팅 벤치마크) |
 | [Mac·공통 홈 패널 서버 설치](docs/INSTALL_KO.md) | 순정 Android 5.1.1 앱 빌드·USB 설치 및 패널 서버 구성 ([Linux](docs/LINUX_KO.md) · [Windows WSL2](docs/WINDOWS_KO.md)) |

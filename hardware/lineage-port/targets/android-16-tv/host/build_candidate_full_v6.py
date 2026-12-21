@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble and offline-verify candidate-20261130-full-v6 (2-1 GPU + 2-2 Audio + 2-3 Input/Touch + 2-4 Lights + 2-5 Thermal/DVFS/USB-Eth)."""
+"""Assemble and offline-verify candidate-20261130-full-v6 (2-1 GPU + 2-2 Audio + 2-3 IR/USB-HID Input + 2-4 Lights + 2-5 Thermal/DVFS/USB-Eth)."""
 from __future__ import annotations
 
 import gzip
@@ -483,7 +483,7 @@ def main():
         "status": "offline_verified_device_test_pending",
         "architecture": (
             "ARM64 v6 kernel (USB2HS + USB3 + PCIe/QCA6174A Wi-Fi + BT + USB Audio + USB-Eth + "
-            "HID/I2C Touchscreen + Hi3798CV200 Thermal/CPUFreq DVFS + Panfrost Mali-T720), "
+            "USB/I2C HID Input + Hi3798CV200 Thermal/CPUFreq DVFS + Panfrost Mali-T720), "
             "ARM32 Android 16 TV userspace (Mesa3D 25.3 Panfrost / ANGLE fallback + "
             "Audio Core V3 + Effect V3 + BT Audio V5 + ILights V2 + IWifi V3 + ISupplicant V4 + IBluetoothHci V1 + KT IR .kl)"
         ),

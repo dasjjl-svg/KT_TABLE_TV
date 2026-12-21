@@ -82,7 +82,7 @@ CONFIG_SERIAL_DEV_BUS=y
 CONFIG_SERIAL_DEV_CTRL_TTYPORT=y
 CONFIG_UHID=y
 
-# Built-in 15.6" USB HID Multitouch + I2C/USB Capacitive Touchscreen drivers
+# External USB HID / I2C-HID input drivers (CT1105-SB built-in 11.6" panel is non-touch)
 CONFIG_INPUT_TOUCHSCREEN=y
 CONFIG_HID_MULTITOUCH=y
 CONFIG_I2C_HID_CORE=y

@@ -3,7 +3,7 @@
  * HiSilicon Hi3798CV200 VDP G0 -> simpledrm scanout handoff for Kaonmedia CT1105-SB
  *
  * CT1105-SB routes Hi3798CV200 VDP DHD0 (1920x1080p60) through internal HDMI TX
- * into the on-board Realtek RTD2313E scaler driving the built-in 15.6" FHD LCD.
+ * into the on-board Realtek RTD2313E scaler driving the built-in 11.6" FHD LCD.
  * Fastboot initializes VDP + DHD0 + HDMI TX + G0 for the boot splash, but its G0
  * buffer sits in unreserved boot memory (or uses HiSilicon graphic decompression).
  *

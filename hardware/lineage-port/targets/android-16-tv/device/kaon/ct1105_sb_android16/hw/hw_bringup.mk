@@ -21,7 +21,7 @@ PRODUCT_COPY_FILES += \
     device/kaon/ct1105_sb_android16/hw/init.bigfish.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.bigfish.rc \
     device/kaon/ct1105_sb_android16/hw/hix5hd2-ir.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/hix5hd2-ir.kl
 
-# Hardware feature permissions (Ethernet gmac1, USB host, Wi-Fi/BT QCA6174A, capacitive multitouch,
+# Hardware feature permissions (Ethernet gmac1, USB host/HID, Wi-Fi/BT QCA6174A,
 # KT IR receiver, and AIAO/USB audio output + microphone).
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.ethernet.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.ethernet.xml \
