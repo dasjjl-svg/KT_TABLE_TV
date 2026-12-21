@@ -89,6 +89,11 @@ public final class SystemBackupSource {
         return transfer(channel, null, null, 0, -1, null, apk, SystemBackupProtocol.Helper.SPI_READ);
     }
 
+    public static Result exportLiveUsbStockInputs(Channel channel, String apk) throws Exception {
+        SystemBackupProtocol.requirePanelApk(apk);
+        return transfer(channel, null, null, 0, -1, null, apk, SystemBackupProtocol.Helper.LIVEUSB_EXPORT);
+    }
+
     public static Result maintenance(Channel channel, String apk, SystemBackupProtocol.Helper helper) throws Exception {
         SystemBackupProtocol.requirePanelApk(apk);
         if (SystemBackupProtocol.maintenanceMode(helper) == null) throw new IllegalArgumentException("maintenance_mode");

@@ -2,7 +2,7 @@
 
 KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 15.6" FHD 터치 패널)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
 
-> **주의 (개인정보·바이너리 미포함)**: 이 저장소에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 APK·빌드된 `.img`/`.apk`/`.so` 파일이 일절 포함되어 있지 않습니다. 각 사용자가 본인 소유 기기 백업과 로컬 환경에서 직접 빌드하여 사용합니다.
+> **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)는 GitHub Releases에 사전 빌드본으로 제공**되며, 본인 기기 순정 부트파일 추출부터 합체·USB 굽기·부팅까지 **파이썬 원클릭('딸깍 3번') 도구**로 자동 처리됩니다.
 
 ---
 
@@ -10,10 +10,14 @@ KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 
 
 원하는 활용 범위에 따라 아래 두 가지 방식 중 하나를 선택해 설치할 수 있습니다.
 
-### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.31`)
+### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.32` 원클릭 지원)
 내장 플래시(`SPI NOR`, `eMMC`, `OTP`)에 **단 1바이트도 쓰지 않고**, 메인보드 `3.3V UART0` 4핀 포트(`Pin 1 GND`, `Pin 2 RX`, `Pin 3 TX`, `Pin 4 3.3V 미연결`)와 외장 USB 메모리만으로 **64비트 Linux 6.12.96 + LineageOS 23.2 (Android 16 TV)** 를 구동합니다 (USB를 빼고 전원을 켜면 즉시 100% 순정 OS로 복귀).
 
-- **처음부터 끝까지 따라 하기**: **[`docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md` — `UART0` 납땜부터 LineageOS 23.2 Live-USB 구동까지 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)**
+- **원클릭('딸깍 3번') 실행 파일 (200GB AOSP 빌드·WSL2·가상머신 불필요, 표준 Python 3만 있으면 Mac · Windows · Linux 즉시 실행)**:
+  1. **`Lineage-1-ExtractStock` (`.command` / `.bat` / `.sh`)**: 순정 테이블 TV에 USB를 꽂아 본인 기기 순정 부트파일(`fastboot.bin` · `bl31.bin` · 무선 펌웨어)을 USB(`CT1105_STOCK_INPUTS/`)로 원클릭 추출
+  2. **`Lineage-2-MakeLiveUSB` (`.command` / `.bat` / `.sh`)**: 추출된 부트파일 자동 백업 + GitHub Releases 오픈소스 베이스 번들 자동 다운로드 + 합체·검증·USB 굽기 (구운 USB의 `CT1105BOOT/APKS/` 폴더에 원하는 스트리밍 APK만 드래그해 넣으면 첫 부팅 시 자동 설치!)
+  3. **`Lineage-3-ColdBoot` (`.command` / `.bat` / `.sh`)**: 시리얼 포트 자동 감지 및 `480 Mbps` 무플래싱 콜드부팅
+- **처음부터 끝까지 따라 하기**: **[`docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md` — `UART0` 납땜부터 원클릭 LineageOS 23.2 Live-USB 구동까지 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)**
 - **주요 실기 검증 기능 (`v0.31`)**:
   - **1080p 하드웨어 GPU & 미디어**: `Mesa3D 25.3 Panfrost` (`Mali-T720 MP3` GLES 3.0) + 네이티브 `Hi3798CV200 VDP` Atomic KMS(`G0 1920×1080@60Hz` 무복사 플립, 비블로킹 VBlank 파이프라이닝 `HWC3 v2`) + 4코어 Direct-`NV12` Vendor `Codec2` HAL + 32비트 `Widevine L3` / `ClearKey` DRM으로 **유튜브 · 라프텔 · 치지직 · SOOP · 유튜브 뮤직 · 웹 브라우저** 무왜곡 재생
   - **고속 부팅 & 저전력 대기**: USB 2.0 `480 Mbps` High-Speed InnoPHY 보정(`1분대` 부팅), `768 MiB` LZ4 `zram`, 대기 화면 진입 시 `CPU 400~800 MHz / GPU 200 MHz` 저전력 자동 전환, 순정 대비 가용 RAM `+111.1 MiB` 확장(`2,004,132 kB`)

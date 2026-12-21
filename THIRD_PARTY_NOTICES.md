@@ -11,7 +11,7 @@
 - [AOSP Android 5.1.1 build target security 자료](https://android.googlesource.com/platform/build/+/android-5.1.1_r38/target/product/security/): Android 빌드 호환성 확인에 사용하는 공개 테스트 서명 자료. 설치 도우미에서 원본과 해시를 검증해 별도로 받습니다. 공개 테스트 키는 개인 인증 수단이 아닙니다. 원격 업데이트 승인에는 설치자별로 새로 만드는 별도 서명키와 토큰을 사용합니다.
 - [Home Assistant](https://www.home-assistant.io/): 별도의 서버·통합 소프트웨어. 이 저장소에 HA OS 이미지를 넣지 않습니다.
 - [SonoffLAN](https://github.com/AlexxIT/SonoffLAN): 선택적인 별도 커스텀 통합. 소스나 계정 데이터를 이 저장소에 재배포하지 않습니다.
-- [LineageOS / AOSP](https://github.com/LineageOS) 및 [Linux Kernel](https://www.kernel.org/) / [Mesa3D Panfrost](https://www.mesa3d.org/): `hardware/lineage-port/`의 Live-USB 빌드 도구는 설치자가 별도로 내려받은 LineageOS 23.2(Apache-2.0)·Linux 6.12(GPL-2.0)·Mesa3D(MIT) 소스를 입력으로 사용합니다. 저장소 내 커널 드라이버(`SPDX-License-Identifier: GPL-2.0`) 및 AOSP 파생 구성 파일(`SPDX-License-Identifier: Apache-2.0`)은 각 파일 헤더의 라이선스를 따릅니다.
+- [LineageOS / AOSP](https://github.com/LineageOS) 및 [Linux Kernel](https://www.kernel.org/) / [Mesa3D Panfrost](https://www.mesa3d.org/): `hardware/lineage-port/`의 Live-USB 빌드 도구 및 GitHub Releases의 오픈소스 전용 베이스 번들은 LineageOS 23.2(Apache-2.0)·Linux 6.12(GPL-2.0)·Mesa3D(MIT) 오픈소스 구성요소로만 이루어져 있으며, 해당 커널·드라이버 및 HAL 소스는 모두 이 저장소(`hardware/lineage-port/`)에 공개되어 있습니다. `linux-firmware`(Qualcomm Atheros `ath10k` 재배포 가능 펌웨어)는 사용자 PC에서 공식 `kernel.org` 저장소로부터 직접 내려받습니다.
 
 KT APK, 상용 서드파티 스트리밍 APK, 제조사 서명 부트로더(`fastboot.bin`, `BL31`), 무선 펌웨어 바이너리, eMMC/SPI 펌웨어 이미지, 기기별 인증 저장소, 개인용 APK는 일절 포함하지 않습니다. 재사용하는 기기의 순정 시스템과 외부 소프트웨어에 대한 권리는 이 라이선스가 부여하지 않습니다.
 

@@ -264,53 +264,122 @@ def build_fat32_partition(total_sectors: int, hidden_sectors: int, label: str,
     struct.pack_into("<HH", vol_ent, 22, 0x6000, 0x5D7A)
     temp_dir.extend(vol_ent)
 
-    for fname, payload in files:
-        assert fname not in FORBIDDEN_NAMES, f"Refusing forbidden USB trigger file: {fname}"
-        s11 = make_short_83_name(fname, used_short)
-        temp_dir.extend(make_lfn_entries(fname, s11))
-        temp_dir.extend(b"\x00" * 32)
-
-    root_clusters = max(1, math.ceil(len(temp_dir) / clus_bytes))
-    for i in range(root_clusters):
-        c = 2 + i
-        fat_entries[c] = (c + 1) if (i + 1 < root_clusters) else 0x0FFFFFFF
-
-    next_cluster = 2 + root_clusters
     data_start_byte = (rsvd_sec + num_fats * fat_sz32) * SECTOR_SIZE
 
     def cluster_offset(c: int) -> int:
         return data_start_byte + (c - 2) * clus_bytes
 
-    dir_bytes = bytearray(vol_ent)
-    used_short.clear()
-    for fname, payload in files:
-        s11 = make_short_83_name(fname, used_short)
-        dir_bytes.extend(make_lfn_entries(fname, s11))
-        if len(payload) > 0:
-            n_clus = math.ceil(len(payload) / clus_bytes)
-            first_clus = next_cluster
-            assert first_clus + n_clus - 2 <= num_clusters, "FAT32 partition out of space"
-            for i in range(n_clus):
-                c = first_clus + i
-                fat_entries[c] = (c + 1) if (i + 1 < n_clus) else 0x0FFFFFFF
-            off = cluster_offset(first_clus)
-            img[off : off + len(payload)] = payload
-            next_cluster += n_clus
-        else:
-            first_clus = 0
+    def alloc_chain(byte_len: int) -> int:
+        nonlocal next_cluster
+        n_clus = max(1, math.ceil(byte_len / clus_bytes))
+        first_c = next_cluster
+        assert first_c + n_clus - 2 <= num_clusters, "FAT32 partition out of space"
+        for idx in range(n_clus):
+            cur = first_c + idx
+            fat_entries[cur] = (cur + 1) if (idx + 1 < n_clus) else 0x0FFFFFFF
+        next_cluster += n_clus
+        return first_c
 
+    def write_chain(first_c: int, payload: bytes) -> None:
+        off = cluster_offset(first_c)
+        img[off : off + len(payload)] = payload
+
+    def make_dent(s11: bytes, attr: int, first_c: int, size: int) -> bytes:
         dent = bytearray(32)
         dent[0:11] = s11
-        dent[11] = 0x20  # ATTR_ARCHIVE
+        dent[11] = attr
         dent[12] = 0x00
         struct.pack_into("<HHH", dent, 14, 0x6000, 0x5D7A, 0x5D7A)
-        struct.pack_into("<H", dent, 20, (first_clus >> 16) & 0xFFFF)
+        struct.pack_into("<H", dent, 20, (first_c >> 16) & 0xFFFF)
         struct.pack_into("<HH", dent, 22, 0x6000, 0x5D7A)
-        struct.pack_into("<HI", dent, 26, first_clus & 0xFFFF, len(payload))
-        dir_bytes.extend(dent)
+        struct.pack_into("<HI", dent, 26, first_c & 0xFFFF, size)
+        return bytes(dent)
 
-    assert len(dir_bytes) <= root_clusters * clus_bytes
-    img[cluster_offset(2) : cluster_offset(2) + len(dir_bytes)] = dir_bytes
+    if all("/" not in fname for fname, _ in files):
+        for fname, payload in files:
+            assert fname not in FORBIDDEN_NAMES, f"Refusing forbidden USB trigger file: {fname}"
+            s11 = make_short_83_name(fname, used_short)
+            temp_dir.extend(make_lfn_entries(fname, s11))
+            temp_dir.extend(b"\x00" * 32)
+
+        root_clusters = max(1, math.ceil(len(temp_dir) / clus_bytes))
+        for i in range(root_clusters):
+            c = 2 + i
+            fat_entries[c] = (c + 1) if (i + 1 < root_clusters) else 0x0FFFFFFF
+        next_cluster = 2 + root_clusters
+
+        dir_bytes = bytearray(vol_ent)
+        used_short.clear()
+        for fname, payload in files:
+            s11 = make_short_83_name(fname, used_short)
+            dir_bytes.extend(make_lfn_entries(fname, s11))
+            if len(payload) > 0:
+                first_clus = alloc_chain(len(payload))
+                write_chain(first_clus, payload)
+            else:
+                first_clus = 0
+            dir_bytes.extend(make_dent(s11, 0x20, first_clus, len(payload)))
+
+        assert len(dir_bytes) <= root_clusters * clus_bytes
+        img[cluster_offset(2) : cluster_offset(2) + len(dir_bytes)] = dir_bytes
+    else:
+        tree: dict = {"dirs": {}, "files": []}
+        for rel_path, payload in files:
+            parts = [p for p in rel_path.replace("\\", "/").split("/") if p]
+            assert parts and parts[-1] not in FORBIDDEN_NAMES, f"Invalid or forbidden FAT32 path: {rel_path}"
+            node = tree
+            for dname in parts[:-1]:
+                assert dname not in (".", ".."), f"Invalid directory segment in {rel_path}"
+                node = node["dirs"].setdefault(dname, {"dirs": {}, "files": []})
+            node["files"].append((parts[-1], payload))
+
+        next_cluster = 2
+
+        def measure_dir(node: dict, is_root: bool) -> int:
+            local_used: set = set()
+            total = 32 if is_root else 64  # vol_ent for root; '.' and '..' for subdirs
+            for dname in node["dirs"]:
+                s11 = make_short_83_name(dname, local_used)
+                total += len(make_lfn_entries(dname, s11)) + 32
+            for fname, _ in node["files"]:
+                s11 = make_short_83_name(fname, local_used)
+                total += len(make_lfn_entries(fname, s11)) + 32
+            return total
+
+        root_first = alloc_chain(measure_dir(tree, True))
+        assert root_first == 2
+
+        def populate_dir(node: dict, self_clus: int, parent_clus: int, is_root: bool) -> None:
+            local_used: set = set()
+            out = bytearray()
+            if is_root:
+                out.extend(vol_ent)
+            else:
+                out.extend(make_dent(b".          ", 0x10, self_clus, 0))
+                # Per Microsoft fatgen103 Sec 6.1, '..' pointing to root MUST store cluster 0
+                dotdot_clus = 0 if parent_clus == 2 else parent_clus
+                out.extend(make_dent(b"..         ", 0x10, dotdot_clus, 0))
+            sub_allocs = []
+            for dname, sub_node in node["dirs"].items():
+                s11 = make_short_83_name(dname, local_used)
+                out.extend(make_lfn_entries(dname, s11))
+                sub_clus = alloc_chain(measure_dir(sub_node, False))
+                out.extend(make_dent(s11, 0x10, sub_clus, 0))
+                sub_allocs.append((sub_node, sub_clus))
+            for fname, payload in node["files"]:
+                s11 = make_short_83_name(fname, local_used)
+                out.extend(make_lfn_entries(fname, s11))
+                if len(payload) > 0:
+                    f_clus = alloc_chain(len(payload))
+                    write_chain(f_clus, payload)
+                else:
+                    f_clus = 0
+                out.extend(make_dent(s11, 0x20, f_clus, len(payload)))
+            write_chain(self_clus, bytes(out))
+            for sub_node, sub_clus in sub_allocs:
+                populate_dir(sub_node, sub_clus, self_clus, False)
+
+        populate_dir(tree, 2, 0, True)
 
     # Write Boot Sector (Sector 0) and Backup Boot Sector (Sector 6)
     bs = bytearray(512)
@@ -422,49 +491,59 @@ def verify_fat32_in_disk_image(img_path: Path, part_start_lba: int, part_sectors
                 c = fat_vals[c] & 0x0FFFFFFF
             return bytes(out)
 
-        root_raw = read_chain(root_clus)
-        lfn_parts = []
-        lfn_chk = None
         found = {}
-        for off in range(0, len(root_raw), 32):
-            ent = root_raw[off : off + 32]
-            if ent[0] == 0x00:
-                break
-            if ent[0] == 0xE5:
-                lfn_parts.clear()
-                continue
-            attr = ent[11]
-            if attr == 0x0F:
-                chars = (
-                    list(struct.unpack_from("<5H", ent, 1))
-                    + list(struct.unpack_from("<6H", ent, 14))
-                    + list(struct.unpack_from("<2H", ent, 28))
-                )
-                seg = "".join(chr(c) for c in chars if c not in (0x0000, 0xFFFF))
-                if ent[0] & 0x40:
-                    lfn_parts = [seg]
-                    lfn_chk = ent[13]
+
+        def walk_dir(dir_clus: int, prefix: str = "") -> None:
+            dir_raw = read_chain(dir_clus)
+            lfn_parts = []
+            lfn_chk = None
+            for off in range(0, len(dir_raw), 32):
+                ent = dir_raw[off : off + 32]
+                if ent[0] == 0x00:
+                    break
+                if ent[0] == 0xE5:
+                    lfn_parts.clear()
+                    continue
+                attr = ent[11]
+                if attr == 0x0F:
+                    chars = (
+                        list(struct.unpack_from("<5H", ent, 1))
+                        + list(struct.unpack_from("<6H", ent, 14))
+                        + list(struct.unpack_from("<2H", ent, 28))
+                    )
+                    seg = "".join(chr(c) for c in chars if c not in (0x0000, 0xFFFF))
+                    if ent[0] & 0x40:
+                        lfn_parts = [seg]
+                        lfn_chk = ent[13]
+                    else:
+                        lfn_parts.insert(0, seg)
+                        assert lfn_chk == ent[13]
+                    continue
+                if attr & 0x08:
+                    lfn_parts.clear()
+                    continue
+                s11 = ent[0:11]
+                if lfn_parts:
+                    assert lfn_checksum(s11) == lfn_chk, "LFN checksum mismatch"
+                    name = "".join(lfn_parts)
+                    lfn_parts.clear()
                 else:
-                    lfn_parts.insert(0, seg)
-                    assert lfn_chk == ent[13]
-                continue
-            if attr & 0x08:
-                lfn_parts.clear()
-                continue
-            s11 = ent[0:11]
-            if lfn_parts:
-                assert lfn_checksum(s11) == lfn_chk, "LFN checksum mismatch"
-                name = "".join(lfn_parts)
-                lfn_parts.clear()
-            else:
-                stem = s11[0:8].decode("ascii").rstrip(" ")
-                ext = s11[8:11].decode("ascii").rstrip(" ")
-                name = f"{stem}.{ext}" if ext else stem
-            hi = struct.unpack_from("<H", ent, 20)[0]
-            lo, fsize = struct.unpack_from("<HI", ent, 26)
-            first_c = (hi << 16) | lo
-            blob = read_chain(first_c)[:fsize] if fsize > 0 else b""
-            found[name] = sha256_bytes(blob)
+                    stem = s11[0:8].decode("ascii").rstrip(" ")
+                    ext = s11[8:11].decode("ascii").rstrip(" ")
+                    name = f"{stem}.{ext}" if ext else stem
+                if name in (".", ".."):
+                    continue
+                hi = struct.unpack_from("<H", ent, 20)[0]
+                lo, fsize = struct.unpack_from("<HI", ent, 26)
+                first_c = (hi << 16) | lo
+                rel = f"{prefix}{name}"
+                if attr & 0x10:
+                    walk_dir(first_c, f"{rel}/")
+                else:
+                    blob = read_chain(first_c)[:fsize] if fsize > 0 else b""
+                    found[rel] = sha256_bytes(blob)
+
+        walk_dir(root_clus)
 
         assert found == expected_files, f"FAT32 extracted hashes {found} != expected {expected_files}"
         return {

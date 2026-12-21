@@ -166,15 +166,36 @@ public final class AFactoryModeMainActivity extends Activity {
         content.setPadding(dp(42), dp(30), dp(42), dp(30));
         overlay.addView(content, new ScrollView.LayoutParams(-1, -2));
         TextView title = new TextView(this);
-        title.setText("홈 패널"); title.setTextColor(Color.WHITE); title.setTextSize(30);
+        title.setText(PanelBuildConfig.STANDALONE_EXTRACTOR
+                ? "KT 테이블 TV · Live-USB 순정 부트파일 추출기" : "홈 패널");
+        title.setTextColor(Color.WHITE); title.setTextSize(30);
         content.addView(title);
         message = new TextView(this);
         message.setTextColor(Color.LTGRAY); message.setTextSize(20);
         message.setPadding(0, dp(14), 0, dp(20));
         content.addView(message);
+        if (PanelBuildConfig.STANDALONE_EXTRACTOR) {
+            retryButton = addButton(content, "① 개발자 옵션 열기 (최초 1회 'USB 디버깅' 켜기)", new Runnable() {
+                public void run() { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS); }
+            });
+            addButton(content, "② 순정 부트파일 USB로 추출 시작 (약 1분 소요)", new Runnable() {
+                public void run() { startLiveUsbStockExport(); }
+            });
+            addButton(content, "종료 (순정 홈 화면으로 나가기)", new Runnable() {
+                public void run() { finish(); }
+            });
+            root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+            setContentView(root);
+            showMessage("LineageOS 23.2 (Android 16 TV) Live-USB 제작에 필요한 본인 기기 순정 부트파일을 추출합니다.\n"
+                    + "내장 플래시는 읽기만 하며 단 1바이트도 수정하지 않습니다.\n\n"
+                    + "1) 처음이라면 ①번을 눌러 '개발자 옵션'과 'USB 디버깅'을 켜고 뒤로 돌아오세요.\n"
+                    + "2) ②번을 누르면 약 1분 뒤 현재 꽂힌 USB(CT1105_STOCK_INPUTS 폴더)에 자동 저장됩니다.");
+            return;
+        }
         retryButton = addButton(content, "다시 연결", new Runnable() { public void run() { attempt = 0; connect(); } });
         if (MaintenancePolicy.BOOTSTRAP_PACKAGE.equals(getPackageName())) {
             addButton(content, "원격 업데이트·자동 시작 설정", new Runnable() { public void run() { startMaintenance(); } });
+            addButton(content, "Live-USB 순정 부트파일 USB로 추출", new Runnable() { public void run() { startLiveUsbStockExport(); } });
         }
         addButton(content, "관리", new Runnable() { public void run() { showManagement(); } });
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
@@ -188,8 +209,10 @@ public final class AFactoryModeMainActivity extends Activity {
         foreground = true;
         PanelReturnLauncher.setForeground(true);
         web.onResume();
-        if (!registered) { registerReceiver(network, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION)); registered = true; }
-        if (!pageReady && !connecting) connect();
+        if (!PanelBuildConfig.STANDALONE_EXTRACTOR) {
+            if (!registered) { registerReceiver(network, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION)); registered = true; }
+            if (!pageReady && !connecting) connect();
+        }
         showCollectionResult();
     }
 
@@ -342,6 +365,7 @@ public final class AFactoryModeMainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (!foreground || isFinishing() || isDestroyed() || backPending) return;
+        if (PanelBuildConfig.STANDALONE_EXTRACTOR) { finish(); return; }
         if (!pageReady) { showOptions(); return; }
         final int request = ++backRequest;
         final int pageGeneration = generation;
@@ -469,25 +493,26 @@ public final class AFactoryModeMainActivity extends Activity {
     }
 
     private void showDiagnostics() {
-        showMenu("고급 진단", new String[]{"돌아가기", "개발자 옵션", "접근성 설정", "홈 앱 선택창", "기본 홈 선택", "KT 앱 분석 파일 보내기",
+        showMenu("고급 진단", new String[]{"돌아가기", "개발자 옵션", "Live-USB 순정 부트파일 USB로 추출", "접근성 설정", "홈 앱 선택창", "기본 홈 선택", "KT 앱 분석 파일 보내기",
                 "기가지니 홈 앱 분석 파일 보내기", "USB·ADB 분석 파일 보내기", "네트워크 ADB 연결 시험", "ADB 실행 환경 확인",
                 "시스템 구성·백업", "SPI 칩 식별", "SPI 4MiB 백업", "SPI 읽기 진단"},
                 new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) showManagement();
                         if (which == 1) openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
-                        if (which == 2) openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-                        if (which == 3) showHomeChooser();
-                        if (which == 4) openSettings(Settings.ACTION_HOME_SETTINGS);
-                        if (which == 5) startKtApkExport();
-                        if (which == 6) startKtApkExport(true);
-                        if (which == 7) startSettingsApkExport();
-                        if (which == 8) startNetworkAdb();
-                        if (which == 9) startServiceInspection();
-                        if (which == 10) startSystemBackup();
-                        if (which == 11) startSpiIdentity();
-                        if (which == 12) startSpiBackup();
-                        if (which == 13) startSpiSamples();
+                        if (which == 2) startLiveUsbStockExport();
+                        if (which == 3) openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                        if (which == 4) showHomeChooser();
+                        if (which == 5) openSettings(Settings.ACTION_HOME_SETTINGS);
+                        if (which == 6) startKtApkExport();
+                        if (which == 7) startKtApkExport(true);
+                        if (which == 8) startSettingsApkExport();
+                        if (which == 9) startNetworkAdb();
+                        if (which == 10) startServiceInspection();
+                        if (which == 11) startSystemBackup();
+                        if (which == 12) startSpiIdentity();
+                        if (which == 13) startSpiBackup();
+                        if (which == 14) startSpiSamples();
                     }
                 }, new Runnable() { public void run() { showManagement(); } });
     }
@@ -655,6 +680,18 @@ public final class AFactoryModeMainActivity extends Activity {
         boolean started = KtApkExport.startSpiSamples(getApplicationContext(), callback);
         Toast.makeText(this, started ? "주소별 작은 샘플을 비교합니다. 완료될 때까지 전원을 유지해 주세요."
                 : "이미 진단이나 백업이 진행 중입니다.", Toast.LENGTH_LONG).show();
+    }
+
+    private void startLiveUsbStockExport() {
+        ExportCallback callback = new ExportCallback(this, "Live-USB 순정 부트파일 추출 결과");
+        boolean started = LiveUsbStockExport.start(getApplicationContext(), callback);
+        if (started && PanelBuildConfig.STANDALONE_EXTRACTOR) {
+            showMessage("순정 부트파일(SPI 4MiB · BL31 · 무선 펌웨어)을 2회 대조하여 USB 메모리에 저장 중입니다...\n"
+                    + "약 1분 정도 소요됩니다. 완료 안내창이 뜰 때까지 전원이나 USB를 절대 뽑지 마세요!");
+        }
+        Toast.makeText(this, started
+                ? "순정 부트파일을 읽어 USB 메모리에 저장합니다(약 1분 소요). 완료 창이 뜰 때까지 전원과 USB를 유지해 주세요."
+                : "이미 추출 작업이 진행 중입니다. 잠시만 기다려 주세요.", Toast.LENGTH_LONG).show();
     }
 
     private static final class ExportCallback implements KtApkExport.Callback {

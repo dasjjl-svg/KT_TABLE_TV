@@ -114,6 +114,53 @@ fi
 setprop debug.sf.nobootanimation 1 2>/dev/null || true
 setprop service.sf.prime_shader_cache 0 2>/dev/null || true
 
+# Sync optional drag-and-drop user files from CT1105BOOT FAT32 (/dev/block/sda1) read-only:
+#   - FIRMWARE/*          -> /data/local/tmp/firmware/ (wireless firmware & board calibration)
+#   - ADB_KEYS / adb_keys -> /data/local/tmp/adb_keys  (wireless ADB key authorization)
+#   - PANEL_CONFIG.JSON   -> /data/local/tmp/ct1105_panel_config.json (Home Assistant panel link)
+sync_boot_fat_config() {
+    boot_fat_dev=""
+    for cand_dev in /dev/block/sda1 /dev/sda1; do
+        if [ -b "$cand_dev" ]; then
+            boot_fat_dev="$cand_dev"
+            break
+        fi
+    done
+    [ -n "$boot_fat_dev" ] || return 0
+    boot_fat_mnt=/dev/.ct1105_bootfat
+    mkdir -p "$boot_fat_mnt" 2>/dev/null || return 0
+    if ! mount -t vfat -o ro,shortname=mixed,utf8 "$boot_fat_dev" "$boot_fat_mnt" >/dev/null 2>&1; then
+        rmdir "$boot_fat_mnt" 2>/dev/null || true
+        return 0
+    fi
+    for fw_src in "$boot_fat_mnt/FIRMWARE" "$boot_fat_mnt/firmware"; do
+        if [ -d "$fw_src" ]; then
+            mkdir -p "$patches/firmware" 2>/dev/null || true
+            cp -rf "$fw_src/." "$patches/firmware/" 2>/dev/null || true
+            find "$patches/firmware" -type d -exec chmod 0755 {} + 2>/dev/null || true
+            find "$patches/firmware" -type f -exec chmod 0644 {} + 2>/dev/null || true
+            break
+        fi
+    done
+    for ak_src in "$boot_fat_mnt/ADB_KEYS" "$boot_fat_mnt/adb_keys" "$boot_fat_mnt/adbkey.pub"; do
+        if [ -f "$ak_src" ] && [ -s "$ak_src" ]; then
+            cp -f "$ak_src" "$patches/adb_keys" 2>/dev/null || true
+            chmod 0644 "$patches/adb_keys" 2>/dev/null || true
+            break
+        fi
+    done
+    for pc_src in "$boot_fat_mnt/PANEL_CONFIG.JSON" "$boot_fat_mnt/panel_config.json" "$boot_fat_mnt/ct1105_panel_config.json"; do
+        if [ -f "$pc_src" ] && [ -s "$pc_src" ]; then
+            cp -f "$pc_src" "$patches/ct1105_panel_config.json" 2>/dev/null || true
+            chmod 0644 "$patches/ct1105_panel_config.json" 2>/dev/null || true
+            break
+        fi
+    done
+    umount "$boot_fat_mnt" >/dev/null 2>&1 || true
+    rmdir "$boot_fat_mnt" 2>/dev/null || true
+}
+sync_boot_fat_config
+
 # Seed optional user-provided ADB public keys (/data/local/tmp/adb_keys) for ro.adb.secure=1 before adbd starts
 if [ -r "$patches/adb_keys" ]; then
     mkdir -p /data/misc/adb 2>/dev/null || true

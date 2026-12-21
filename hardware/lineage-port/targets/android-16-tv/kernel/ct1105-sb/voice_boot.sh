@@ -535,6 +535,101 @@ install_splits_if_changed "com.navercorp.game.android.community" "$chzzk_dir" "$
 install_splits_if_changed "kr.co.afreecatv.atv" "$soop_dir" "$soop_stamp"
 install_if_changed "com.metrolist.music" "$metrolist_apk" "$metrolist_stamp"
 
+# Auto-install user drag-and-drop APKs & Split-APK folders from FAT32 APKS/ directory on USB (sda1 / sdb1)
+install_usb_fat_apks() {
+    usb_stamp_dir="$patches/.usb_apk_stamps"
+    mkdir -p "$usb_stamp_dir" 2>/dev/null || return 0
+    apk_fat_mnt=/dev/.ct1105_apkfat
+    for fat_dev in /dev/block/sda1 /dev/sda1 /dev/block/sdb1 /dev/sdb1; do
+        [ -b "$fat_dev" ] || continue
+        mkdir -p "$apk_fat_mnt" 2>/dev/null || continue
+        if ! mount -t vfat -o ro,shortname=mixed,utf8 "$fat_dev" "$apk_fat_mnt" >/dev/null 2>&1; then
+            rmdir "$apk_fat_mnt" 2>/dev/null || true
+            continue
+        fi
+        for apk_root in "$apk_fat_mnt/APKS" "$apk_fat_mnt/apks"; do
+            [ -d "$apk_root" ] || continue
+            # 1) Single .apk files placed directly in APKS/
+            for single_apk in "$apk_root"/*.apk "$apk_root"/*.APK; do
+                [ -r "$single_apk" ] || continue
+                base_n="$(basename "$single_apk")"
+                case "$base_n" in ._*|.*) continue ;; esac
+                safe_n="$(printf '%s' "$base_n" | tr -c 'A-Za-z0-9_.-' '_')"
+                stamp_f="$usb_stamp_dir/file_${safe_n}.stamp"
+                apk_sum="$(cksum < "$single_apk" 2>/dev/null || true)"
+                [ -n "$apk_sum" ] || continue
+                set -- $apk_sum
+                [ "$#" -eq 2 ] || continue
+                sig="$1-$2"
+                if [ "$(cat "$stamp_f" 2>/dev/null || true)" = "$sig" ]; then
+                    continue
+                fi
+                log_info "Auto-installing USB FAT32 APK: $base_n ($sig)"
+                if pm install -r -g "$single_apk" >/dev/null 2>&1 ||
+                   pm install -r -g --abi armeabi-v7a "$single_apk" >/dev/null 2>&1; then
+                    printf '%s\n' "$sig" > "$stamp_f" 2>/dev/null || true
+                    chmod 0644 "$stamp_f" 2>/dev/null || true
+                    installed_any=1
+                else
+                    log_warn "USB FAT32 APK install failed for $base_n"
+                fi
+            done
+            # 2) Subdirectories containing split APKs (e.g. APKS/chzzk_tv/*.apk)
+            for split_sub in "$apk_root"/*; do
+                [ -d "$split_sub" ] || continue
+                sub_n="$(basename "$split_sub")"
+                case "$sub_n" in ._*|.*) continue ;; esac
+                has_split=0
+                sig_acc=""
+                for sp_f in "$split_sub"/*.apk "$split_sub"/*.APK; do
+                    [ -r "$sp_f" ] || continue
+                    sp_bn="$(basename "$sp_f")"
+                    case "$sp_bn" in ._*|.*) continue ;; esac
+                    sp_sum="$(cksum < "$sp_f" 2>/dev/null || true)"
+                    [ -n "$sp_sum" ] || continue
+                    set -- $sp_sum
+                    sig_acc="${sig_acc}${sp_bn}:$1-$2;"
+                    has_split=1
+                done
+                [ "$has_split" -eq 1 ] || continue
+                safe_sub="$(printf '%s' "$sub_n" | tr -c 'A-Za-z0-9_.-' '_')"
+                stamp_d="$usb_stamp_dir/dir_${safe_sub}.stamp"
+                if [ "$(cat "$stamp_d" 2>/dev/null || true)" = "$sig_acc" ]; then
+                    continue
+                fi
+                log_info "Auto-installing USB FAT32 split APK bundle: $sub_n"
+                create_out="$(pm install-create -r -g 2>/dev/null || true)"
+                sid="$(printf '%s\n' "$create_out" | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p' | head -n 1)"
+                [ -n "$sid" ] || continue
+                w_ok=1
+                s_idx=0
+                for sp_f in "$split_sub"/*.apk "$split_sub"/*.APK; do
+                    [ -r "$sp_f" ] || continue
+                    sp_bn="$(basename "$sp_f")"
+                    case "$sp_bn" in ._*|.*) continue ;; esac
+                    sz="$(stat -c %s "$sp_f" 2>/dev/null || wc -c < "$sp_f" | tr -d '[:space:]')"
+                    if ! pm install-write -S "$sz" "$sid" "split_${s_idx}.apk" - < "$sp_f" >/dev/null 2>&1; then
+                        w_ok=0
+                        break
+                    fi
+                    s_idx=$((s_idx + 1))
+                done
+                if [ "$w_ok" -eq 1 ] && pm install-commit "$sid" >/dev/null 2>&1; then
+                    printf '%s\n' "$sig_acc" > "$stamp_d" 2>/dev/null || true
+                    chmod 0644 "$stamp_d" 2>/dev/null || true
+                    installed_any=1
+                else
+                    pm install-abandon "$sid" >/dev/null 2>&1 || true
+                    log_warn "USB FAT32 split APK install failed for $sub_n"
+                fi
+            done
+        done
+        umount "$apk_fat_mnt" >/dev/null 2>&1 || true
+        rmdir "$apk_fat_mnt" 2>/dev/null || true
+    done
+}
+install_usb_fat_apks
+
 # Remove deprecated voice recognition packages, overlays, & large unused model files on upgrade
 if [ "$(cat "$voice_removed_stamp" 2>/dev/null || true)" != v2 ]; then
     cmd overlay disable --user 0 org.ct1105.systemui.voicechip >/dev/null 2>&1 || true

@@ -128,6 +128,13 @@ public final class SystemBackupProtocolTest {
             expect("helper-output\n", new String(Files.readAllBytes(output), UTF8));
             expect("error", runValue(root, samples, output, "helper_fixture(){ return 1; };"));
             reject(new Action() { public void run() { SystemBackupProtocol.spiSamples(apk + ";id", NONCE, 1234, 21); }});
+            String liveExport = wire(SystemBackupProtocol.liveUsbExport(apk, NONCE, 1234, 21));
+            commandChecks(liveExport);
+            liveExport = liveExport.replace("/system/bin/app_process32", "helper_fixture");
+            expect("ok", runValue(root, liveExport, output, function.replace("BootMediaMain", "LiveUsbStockExportMain")));
+            expect("helper-output\n", new String(Files.readAllBytes(output), UTF8));
+            expect("error", runValue(root, liveExport, output, "helper_fixture(){ return 1; };"));
+            reject(new Action() { public void run() { SystemBackupProtocol.liveUsbExport(apk + ";id", NONCE, 1234, 21); }});
             reject(new Action() { public void run() { SystemBackupProtocol.rootProbe(apk, NONCE, 1234, 21, null); }});
             for (SystemBackupProtocol.Helper helper : new SystemBackupProtocol.Helper[]{
                     SystemBackupProtocol.Helper.MAINTENANCE_STATUS, SystemBackupProtocol.Helper.MAINTENANCE_START_UPDATE,

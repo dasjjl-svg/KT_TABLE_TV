@@ -247,11 +247,54 @@ def load_collector_config(path, panel_origin, expected_port=4182):
     return {'origin': 'http://' + value['host'] + ':' + str(expected_port), 'token': value['token']}
 
 
+def prepare_standalone_signing(key_dir=None):
+    base_dir = (key_dir or TRANSITION).resolve()
+    aosp_cert_path = base_dir / 'platform.x509.pem'
+    aosp_key_path = base_dir / 'platform.pk8'
+    inputs = {
+        'platform.x509.pem': private_bytes(aosp_cert_path, 16384),
+        'platform.pk8': private_bytes(aosp_key_path, 16384),
+    }
+    certificate = checked_output(['/usr/bin/openssl', 'x509', '-outform', 'DER'], inputs['platform.x509.pem'])
+    require_digest(certificate, APPROVED_CERT_SHA256)
+    public_pem = checked_output(['/usr/bin/openssl', 'x509', '-pubkey', '-noout'], inputs['platform.x509.pem'])
+    public_der = checked_output(['/usr/bin/openssl', 'pkey', '-pubin', '-outform', 'DER'], public_pem)
+    require_digest(public_der, APPROVED_SPKI_SHA256)
+    key_public = checked_output(['/usr/bin/openssl', 'pkey', '-inform', 'DER', '-pubout', '-outform', 'DER'], inputs['platform.pk8'])
+    if key_public != public_der:
+        raise ValueError('Approved private key does not match certificate')
+    inputs['platform-public-key.der'] = public_der
+    inputs['original-public-key.der'] = public_der
+    inputs['identity.json'] = json.dumps({
+        'schema': 1,
+        'bootstrapCertificateSha256': hashlib.sha256(b'ct1105-standalone-extractor-cert').hexdigest(),
+        'bootstrapSpkiSha256': hashlib.sha256(b'ct1105-standalone-extractor-spki').hexdigest(),
+    }).encode('utf-8')
+    directory = BUILD / 'signing'
+    if directory.exists():
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError('Invalid signing snapshot directory')
+        shutil.rmtree(directory)
+    directory.mkdir(mode=0o700)
+    for name, data in inputs.items():
+        destination = directory / name
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    return directory, inputs
+
+
 def main():
     parser = argparse.ArgumentParser()
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument('--with-update-test', action='store_true')
     variants.add_argument('--with-approved-update', action='store_true')
+    variants.add_argument('--standalone-extractor-out', type=Path,
+                          help='Build standalone zero-PII SmartFactory.apk for Live-USB stock input extraction')
+    parser.add_argument('--aosp-key-dir', type=Path,
+                        help='Optional directory containing AOSP 5.1.1 public platform.x509.pem and platform.pk8')
     arguments = parser.parse_args()
     TOOLCHAIN.paths(required=True)
     android = '{http://schemas.android.com/apk/res/android}'
@@ -261,24 +304,40 @@ def main():
     if arguments.with_update_test and base_version >= 39:
         parser.error('--with-update-test cannot sign approved versions; use --with-approved-update for the bridge')
     os.umask(0o077)
-    config = load_config(ROOT / 'runtime/legacy/device.json')
-    collector = load_collector_config(ROOT / 'runtime/kt-apk/config.json', config['origin'])
-    home_collector = load_collector_config(ROOT / 'runtime/kt-home-apk/config.json', config['origin'], 4183)
-    settings_collector = load_collector_config(ROOT / 'runtime/android-settings-apk/config.json', config['origin'], 4184)
-    backup_collector = load_collector_config(ROOT / 'runtime/system-backup/config.json', config['origin'], 4185)
-    maintenance = load_collector_config(ROOT / 'runtime/panel-maintenance/config.json', config['origin'], 4186)
-    public_path = ROOT / 'runtime/panel-maintenance/public.der'
-    descriptor = os.open(public_path, os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(descriptor, 'rb') as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1 or not 256 <= info.st_size <= 1024:
-            raise ValueError('Invalid maintenance public key')
-        public_key = base64.b64encode(stream.read()).decode('ascii')
-    BUILD.mkdir(parents=True, exist_ok=True, mode=0o700)
-    BUILD.chmod(0o700)
-    signing_directory, signing_inputs = prepare_signing(arguments.with_approved_update or base_version >= 40)
+    standalone = arguments.standalone_extractor_out is not None
+    if standalone:
+        dummy_tok = '0' * 64
+        dummy_ip = '.'.join(('10', '255', '255', '1'))
+        config = {'origin': f'http://{dummy_ip}:4181', 'token': dummy_tok}
+        collector = {'origin': f'http://{dummy_ip}:4182', 'token': dummy_tok}
+        home_collector = {'origin': f'http://{dummy_ip}:4183', 'token': dummy_tok}
+        settings_collector = {'origin': f'http://{dummy_ip}:4184', 'token': dummy_tok}
+        backup_collector = {'origin': f'http://{dummy_ip}:4185', 'token': dummy_tok}
+        maintenance = {'origin': f'http://{dummy_ip}:4186', 'token': dummy_tok}
+        BUILD.mkdir(parents=True, exist_ok=True, mode=0o700)
+        BUILD.chmod(0o700)
+        signing_directory, signing_inputs = prepare_standalone_signing(arguments.aosp_key_dir)
+        public_key = base64.b64encode(signing_inputs['platform-public-key.der']).decode('ascii')
+        key, password = None, None
+    else:
+        config = load_config(ROOT / 'runtime/legacy/device.json')
+        collector = load_collector_config(ROOT / 'runtime/kt-apk/config.json', config['origin'])
+        home_collector = load_collector_config(ROOT / 'runtime/kt-home-apk/config.json', config['origin'], 4183)
+        settings_collector = load_collector_config(ROOT / 'runtime/android-settings-apk/config.json', config['origin'], 4184)
+        backup_collector = load_collector_config(ROOT / 'runtime/system-backup/config.json', config['origin'], 4185)
+        maintenance = load_collector_config(ROOT / 'runtime/panel-maintenance/config.json', config['origin'], 4186)
+        public_path = ROOT / 'runtime/panel-maintenance/public.der'
+        descriptor = os.open(public_path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1 or not 256 <= info.st_size <= 1024:
+                raise ValueError('Invalid maintenance public key')
+            public_key = base64.b64encode(stream.read()).decode('ascii')
+        BUILD.mkdir(parents=True, exist_ok=True, mode=0o700)
+        BUILD.chmod(0o700)
+        signing_directory, signing_inputs = prepare_signing(arguments.with_approved_update or base_version >= 40)
+        key, password = signing_directory / 'diagnostic.p12', signing_directory / 'password'
     recipient_identity = json.loads(signing_inputs['identity.json'])
-    key, password = signing_directory / 'diagnostic.p12', signing_directory / 'password'
     for folder in ['classes', 'dex', 'generated', 'tests']:
         directory = BUILD / folder
         if directory.exists():
@@ -301,7 +360,8 @@ def main():
                              + 'static final String BACKUP_TOKEN = ' + json.dumps(backup_collector['token']) + ';\n'
                              + 'static final String MAINTENANCE_ORIGIN = ' + json.dumps(maintenance['origin']) + ';\n'
                              + 'static final String MAINTENANCE_TOKEN = ' + json.dumps(maintenance['token']) + ';\n'
-                             + 'static final String MAINTENANCE_PUBLIC_KEY = ' + json.dumps(public_key) + ';\n}\n')
+                             + 'static final String MAINTENANCE_PUBLIC_KEY = ' + json.dumps(public_key) + ';\n'
+                             + 'static final boolean STANDALONE_EXTRACTOR = ' + ('true' if standalone else 'false') + ';\n}\n')
     policy = APP / 'src/net/quber/afactorymode/PanelPolicy.java'
     init_parser = APP / 'src/net/quber/afactorymode/DeviceInitParser.java'
     adb_protocol = APP / 'src/net/quber/afactorymode/AdbNetworkProtocol.java'
@@ -338,7 +398,8 @@ def main():
          APP / 'src/net/quber/afactorymode/HomeSetupPolicy.java', APP / 'tests/HomeSetupPolicyTest.java',
          APP / 'src/net/quber/afactorymode/MaintenanceSignerPolicy.java', APP / 'tests/MaintenanceSignerPolicyTest.java',
          APP / 'src/net/quber/afactorymode/MaintenancePathPolicy.java', APP / 'tests/MaintenancePathPolicyTest.java',
-         APP / 'src/net/quber/afactorymode/ReturnTriggerPolicy.java', APP / 'tests/ReturnTriggerPolicyTest.java'])
+         APP / 'src/net/quber/afactorymode/ReturnTriggerPolicy.java', APP / 'tests/ReturnTriggerPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/LiveUsbStockExportPolicy.java', APP / 'tests/LiveUsbStockExportPolicyTest.java'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.PanelPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.DeviceInitParserTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.AdbNetworkProtocolTest'])
@@ -364,12 +425,14 @@ def main():
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.MaintenanceSignerPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.MaintenancePathPolicyTest', APP / 'src/net/quber/afactorymode'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.ReturnTriggerPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.LiveUsbStockExportPolicyTest'])
     native_library, native_config = build_native()
     run([JDK / 'javac', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', JAR,
          '-d', BUILD / 'classes', *sorted((APP / 'src').rglob('*.java')), config_source, signing_config, native_config])
     run([JDK / 'java', '-cp', D8, 'com.android.tools.r8.D8', '--release', '--min-api', '21',
          '--lib', JAR, '--output', BUILD / 'dex', *sorted((BUILD / 'classes').rglob('*.class'))])
-    variants = [('SmartFactory.apk', 'net.quber.afactorymode', False), ('HomePanel.apk', 'dev.homepanel.community', False)]
+    variants = ([('SmartFactory.apk', 'net.quber.afactorymode', False)] if standalone
+                else [('SmartFactory.apk', 'net.quber.afactorymode', False), ('HomePanel.apk', 'dev.homepanel.community', False)])
     offline = offline_asset()
     if arguments.with_update_test:
         variants.append(('HomePanel-update-test.apk', 'dev.homepanel.community', True))
@@ -412,7 +475,9 @@ def main():
             apk.write(native_library, 'lib/armeabi-v7a/libhome_panel_spi.so')
             apk.writestr('assets/offline-panel.html', offline)
         run([TOOLS / 'zipalign', '-f', '4', BUILD / 'unsigned.apk', BUILD / 'aligned.apk'])
-        output = APP / filename
+        output = arguments.standalone_extractor_out.resolve() if standalone else (APP / filename)
+        if standalone:
+            output.parent.mkdir(parents=True, exist_ok=True)
         if approved:
             verify_signing_snapshot(signing_directory, signing_inputs, ['platform.pk8', 'platform.x509.pem'])
             signer = ['--key', signing_directory / 'platform.pk8', '--cert', signing_directory / 'platform.x509.pem']
@@ -436,6 +501,10 @@ def main():
         run([TOOLS / 'aapt', 'dump', 'badging', output])
         output.with_suffix('.apk.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest() + '  ' + filename + '\n')
         print('Panel APK compiled, signed and verified:', filename, output.stat().st_size, 'bytes')
+
+
+    if standalone and BUILD.exists():
+        shutil.rmtree(BUILD, ignore_errors=True)
 
 
 if __name__ == '__main__':

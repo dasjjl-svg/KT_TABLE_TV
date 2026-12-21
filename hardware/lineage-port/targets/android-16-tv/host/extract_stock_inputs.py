@@ -165,12 +165,26 @@ def detect_spi_bootid(spi_bytes: bytes) -> int:
     return 2
 
 
+def is_valid_fastboot_header(region: bytes) -> bool:
+    if ADVCA_MAGIC in region[:0x4000]:
+        return True
+    if len(region) >= 0x3400 and b"Hi3798CV200" in region[0x3000:0x3040]:
+        return True
+    return False
+
+
 def extract_fastboot_from_spi(spi_bytes: bytes, max_partition_bytes: int = 0x100000) -> bytes:
     """Extract the signed Fastboot image from the first 1 MiB of a 4 MiB SPI NOR dump."""
     require(len(spi_bytes) >= max_partition_bytes, "SPI dump smaller than 1 MiB fastboot partition")
     region = spi_bytes[:max_partition_bytes]
-    require(ADVCA_MAGIC in region[:0x4000], "SPI fastboot region lacks Hisilicon ADVCA header")
-    end = len(region.rstrip(b"\xff"))
+    require(is_valid_fastboot_header(region), "SPI fastboot region lacks Hi3798CV200 BootROM / ADVCA header")
+    if len(region) >= 0x6400 and b"Hi3798CV200" in region[0x3000:0x3040]:
+        aux_off, aux_len = struct.unpack_from("<II", region, 0x0214)
+        boot_len = struct.unpack_from("<I", region, 0x0408)[0]
+        hdr_total = aux_off + aux_len + boot_len
+        if 0x6400 < hdr_total <= max_partition_bytes and not region[hdr_total:].strip(b"\x00\xff"):
+            return region[:hdr_total]
+    end = len(region.rstrip(b"\x00\xff"))
     aligned_end = (end + 511) & ~511
     require(0 < aligned_end <= max_partition_bytes, "Invalid fastboot image length in SPI dump")
     return region[:aligned_end]

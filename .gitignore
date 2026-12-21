@@ -1,5 +1,6 @@
 # Local configuration, credentials and generated outputs
 runtime/
+my-apks/
 backups/
 outputs/
 node_modules/
