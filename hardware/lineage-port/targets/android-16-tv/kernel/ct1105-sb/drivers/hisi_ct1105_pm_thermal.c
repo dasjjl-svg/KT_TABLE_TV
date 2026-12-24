@@ -581,11 +581,11 @@ static int ct1105_cpufreq_probe(struct platform_device *pdev)
 	ct1105_apll_boot_khz = ct1105_read_apll_khz();
 
 	/*
-	 * If Fastboot left CPU on APLL above 1.2 GHz (e.g. 1.5 / 1.6 GHz) at nominal
-	 * boot voltage, expose that exact boot APLL rate as the top OPP without touching
-	 * APLL dividers or lowering vdd-cpu PWM.
+	 * Fastboot configures APLL above 1.2 GHz (e.g. 1.596 GHz) at nominal boot voltage
+	 * and CPUFreq never lowers vdd-cpu PWM; expose that exact APLL rate as the top OPP
+	 * even across warm reboots where PERI_CRG18 boot_sel was left on a lower mux index.
 	 */
-	if (boot_sel == 0 && ct1105_apll_boot_khz > 1250000 &&
+	if (ct1105_apll_boot_khz > 1250000 &&
 	    ct1105_apll_boot_khz <= 1650000) {
 		ct1105_freq_table[4].driver_data = 0;
 		ct1105_freq_table[4].frequency = ct1105_apll_boot_khz;

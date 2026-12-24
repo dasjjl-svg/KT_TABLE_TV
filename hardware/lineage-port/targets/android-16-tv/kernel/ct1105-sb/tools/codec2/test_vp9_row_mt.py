@@ -91,9 +91,9 @@ def main():
         ('narrow', 848, 480, 8, 0, 0, 1), ('live', 854, 480, 8, 0, 0, 1),
         ('middle', 960, 540, 8, 0, 0, 1), ('four', 1280, 720, 8, 2, 0, 0),
         ('upper', 1280, 720, 8, 0, 0, 1), ('rows', 1280, 720, 8, 0, 1, 0),
-        ('over_width', 1282, 720, 8, 0, 0, 0), ('over_height', 1280, 722, 8, 0, 0, 0),
+        ('over_width', 1922, 1080, 8, 0, 0, 0), ('over_height', 1920, 1082, 8, 0, 0, 0),
         ('under_area', 718, 480, 8, 0, 0, 0), ('high', 1280, 720, 10, 0, 0, 0),
-        ('large', 1920, 1080, 8, 0, 0, 0),
+        ('large', 1920, 1080, 8, 0, 0, 1),
     ]
     with tempfile.TemporaryDirectory(prefix='ct1105-vp9-test-') as work:
         root = Path(work)

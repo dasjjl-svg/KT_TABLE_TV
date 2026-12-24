@@ -3,9 +3,11 @@ package org.ct1105.homepanel.tv;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
@@ -16,8 +18,10 @@ import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.UserManager;
+import android.provider.Settings;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -29,6 +33,45 @@ abstract class HomePlatform extends Activity {
     /** Main screen 6 media tiles: 유튜브 (0), 라프텔 (2), 치지직 (6), SOOP (7), 유튜브 뮤직 (4), 인터넷 (5). */
     static final int[] MEDIA_TILES = {0, 2, 6, 7, 4, 5};
     private Runnable removeBackCallback;
+    private Toast volumeToast;
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        if (base != null && base.getResources() != null) {
+            Configuration config = new Configuration(base.getResources().getConfiguration());
+            float clamped = Math.min(config.fontScale, 1.05f);
+            if (config.fontScale != clamped) {
+                config.fontScale = clamped;
+                super.attachBaseContext(base.createConfigurationContext(config));
+                return;
+            }
+        }
+        super.attachBaseContext(base);
+    }
+
+    final void showVolumeToast(String text) {
+        if (volumeToast != null) {
+            volumeToast.cancel();
+        }
+        volumeToast = Toast.makeText(getApplicationContext(), text, Toast.LENGTH_SHORT);
+        volumeToast.show();
+    }
+
+    final void cancelVolumeToast() {
+        if (volumeToast != null) {
+            volumeToast.cancel();
+            volumeToast = null;
+        }
+    }
+
+    final boolean canWriteSystemSettings() {
+        return Settings.System.canWrite(this);
+    }
+
+    final Intent buildManageWriteSettingsIntent() {
+        return new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:" + getPackageName()));
+    }
 
     final Drawable normalizeAppIconToRoundedSquare(Drawable src, int sizePx) {
         if (src == null || sizePx <= 0) return src;
@@ -129,7 +172,7 @@ abstract class HomePlatform extends Activity {
             AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (audio == null) return false;
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
-            Toast.makeText(this, audio.isStreamMute(AudioManager.STREAM_MUSIC) ? "음소거됨" : "음소거 해제됨", Toast.LENGTH_SHORT).show();
+            showVolumeToast(audio.isStreamMute(AudioManager.STREAM_MUSIC) ? "음소거됨" : "음소거 해제됨");
         }
         return true;
     }

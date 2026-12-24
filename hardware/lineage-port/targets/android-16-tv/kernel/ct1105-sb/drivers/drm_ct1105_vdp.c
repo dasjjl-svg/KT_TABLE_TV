@@ -19,7 +19,7 @@
  *       external DDR filter tables required) + native 10-bit YUV444 CBM mixing
  *       beneath GP0 (V0 HIPP CSC kept disabled so YUV mixes without double CSC).
  *
- *   CRTC 0: VDP DHD0 (0xf8ccc000) -> internal HDMI TX -> Realtek RTD2313E -> 11.6" FHD LCD
+ *   CRTC 0: VDP DHD0 (0xf8ccc000) -> internal HDMI TX -> Realtek RTD2313E -> 15.6" FHD LCD
  *     - Hardware VSync interrupt (GIC SPI 90 / VDP_INTSTA bit 4) with automatic
  *       60 Hz hrtimer fallback so VBlank / OUT_FENCE_PTR never stalls.
  *
@@ -1089,6 +1089,13 @@ static void ct1105_vdp_crtc_atomic_flush(struct drm_crtc *crtc,
 	struct ct1105_vdp_device *vdp = to_ct1105_vdp(crtc->dev);
 	struct drm_pending_vblank_event *event = crtc->state->event;
 	unsigned long flags;
+	int vblank_ret = -EINVAL;
+
+	/* Arm hardware VBlank IRQ before latching G0_UPD/V0_UPD so an imminent VSync cannot race */
+	if (event) {
+		crtc->state->event = NULL;
+		vblank_ret = drm_crtc_vblank_get(crtc);
+	}
 
 	/* Ensure all CMA scanout writes reach DDR before VDP DMA latches new addresses */
 	dsb(sy);
@@ -1129,9 +1136,8 @@ static void ct1105_vdp_crtc_atomic_flush(struct drm_crtc *crtc,
 	spin_unlock_irqrestore(&vdp->reg_lock, flags);
 
 	if (event) {
-		crtc->state->event = NULL;
 		spin_lock_irq(&crtc->dev->event_lock);
-		if (drm_crtc_vblank_get(crtc) == 0)
+		if (vblank_ret == 0)
 			drm_crtc_arm_vblank_event(crtc, event);
 		else
 			drm_crtc_send_vblank_event(crtc, event);

@@ -449,8 +449,8 @@ esac
                 node.parent.mkdir(parents=True)
                 node.write_text("128\n")
             self.run_boot(root)
-            self.assertEqual((root / "read-ahead-at-install").read_text().split()[:1], ["1024"])
-            self.assertEqual([node.read_text() for node in nodes], ["1024\n"] * 2)
+            self.assertEqual((root / "read-ahead-at-install").read_text().split()[:1], ["256"])
+            self.assertEqual([node.read_text() for node in nodes], ["256\n"] * 2)
 
     def test_console_loglevel_drops_after_boot_unless_uart_debug(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -94,12 +94,8 @@ final class KtBleRemoteVoiceClient {
         }
 
         synchronized (lock) {
-            if (activeGatt != null && !candidate.equals(activeDevice)) {
-                try { activeGatt.close(); } catch (RuntimeException ignored) {}
-                activeGatt = null;
-                gattReady = false;
-                startChar = null;
-                recvChar = null;
+            if (activeGatt != null && (!candidate.equals(activeDevice) || !gattReady)) {
+                releaseGattLocked(activeGatt, false);
             }
             if (activeGatt == null) {
                 activeDevice = candidate;
@@ -108,11 +104,35 @@ final class KtBleRemoteVoiceClient {
                             context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
                 } catch (RuntimeException err) {
                     streaming = false;
+                    activeDevice = null;
                     activeGatt = null;
                     return false;
                 }
+                if (activeGatt == null) {
+                    streaming = false;
+                    activeDevice = null;
+                    return false;
+                }
             }
-            return activeGatt != null;
+            return true;
+        }
+    }
+
+    private void releaseGattLocked(BluetoothGatt gatt, boolean endActiveUtterance) {
+        if (gatt != null) {
+            try { gatt.disconnect(); } catch (RuntimeException ignored) {}
+            try { gatt.close(); } catch (RuntimeException ignored) {}
+        }
+        if (gatt == null || gatt == activeGatt) {
+            if (endActiveUtterance && streaming && receivedAudio) {
+                remoteEnded = true;
+            }
+            streaming = false;
+            gattReady = false;
+            startChar = null;
+            recvChar = null;
+            activeDevice = null;
+            activeGatt = null;
         }
     }
 
@@ -127,16 +147,7 @@ final class KtBleRemoteVoiceClient {
 
     void close() {
         synchronized (lock) {
-            streaming = false;
-            gattReady = false;
-            startChar = null;
-            recvChar = null;
-            activeDevice = null;
-            if (activeGatt != null) {
-                try { activeGatt.disconnect(); } catch (RuntimeException ignored) {}
-                try { activeGatt.close(); } catch (RuntimeException ignored) {}
-                activeGatt = null;
-            }
+            releaseGattLocked(activeGatt, false);
         }
     }
 
@@ -257,27 +268,44 @@ final class KtBleRemoteVoiceClient {
         @Override
         public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
             synchronized (lock) {
-                if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    try { gatt.discoverServices(); } catch (SecurityException ignored) {}
-                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    gattReady = false;
-                    startChar = null;
-                    recvChar = null;
+                if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                    boolean started = false;
+                    try {
+                        started = gatt.discoverServices();
+                    } catch (RuntimeException ignored) {
+                    }
+                    if (!started) {
+                        releaseGattLocked(gatt, true);
+                    }
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                    releaseGattLocked(gatt, true);
                 }
             }
         }
 
         @Override
         public void onServicesDiscovered(BluetoothGatt gatt, int status) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return;
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                synchronized (lock) {
+                    releaseGattLocked(gatt, true);
+                }
+                return;
+            }
             BluetoothGattService svc = gatt.getService(SERVICE_UUID);
-            if (svc == null) return;
+            if (svc == null) {
+                synchronized (lock) {
+                    releaseGattLocked(gatt, true);
+                }
+                return;
+            }
             synchronized (lock) {
                 startChar = svc.getCharacteristic(START_UUID);
                 recvChar = svc.getCharacteristic(RECV_UUID);
                 if (recvChar != null) {
                     gattReady = true;
                     enableRecvNotificationsLocked(gatt, recvChar);
+                } else {
+                    releaseGattLocked(gatt, true);
                 }
             }
         }

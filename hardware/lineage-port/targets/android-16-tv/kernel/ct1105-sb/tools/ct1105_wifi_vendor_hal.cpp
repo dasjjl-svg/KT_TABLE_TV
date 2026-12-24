@@ -24,13 +24,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <functional>
-#include <future>
 #include <linux/ethtool.h>
 #include <linux/nl80211.h>
 #include <linux/rtnetlink.h>
@@ -273,26 +273,34 @@ int stationDumpCallback(struct nl_msg* msg, void* arg) {
     return NL_SKIP;
 }
 
-StationStats queryStationStats(uint32_t ifindex) {
-    StationStats st;
-    Nl80211Socket nl;
-    if (!nl.valid() || ifindex == 0) {
-        return st;
+bool queryStationStatsOnSocket(struct nl_sock* sock, int family_id, uint32_t ifindex,
+                               StationStats* out) {
+    if (!sock || family_id < 0 || ifindex == 0 || !out) {
+        return false;
     }
+    *out = StationStats{};
     struct nl_msg* msg = nlmsg_alloc();
     if (!msg) {
-        return st;
+        return false;
     }
-    if (genlmsg_put(msg, NL_AUTO_PORT, NL_AUTO_SEQ, nl.family_id, 0, NLM_F_DUMP,
+    bool ok = false;
+    if (genlmsg_put(msg, NL_AUTO_PORT, NL_AUTO_SEQ, family_id, 0, NLM_F_DUMP,
                     NL80211_CMD_GET_STATION, 0) != nullptr) {
         nla_put_u32(msg, NL80211_ATTR_IFINDEX, ifindex);
-        nl_socket_modify_cb(nl.sock, NL_CB_VALID, NL_CB_CUSTOM, stationDumpCallback, &st);
-        if (nl_send_auto(nl.sock, msg) >= 0) {
-            nl_recvmsgs_default(nl.sock);
+        int nl_err = 0;
+        nl_socket_modify_cb(sock, NL_CB_VALID, NL_CB_CUSTOM, stationDumpCallback, out);
+        nl_socket_modify_err_cb(sock, NL_CB_CUSTOM, nlErrorCallback, &nl_err);
+        if (nl_send_auto(sock, msg) >= 0) {
+            int rc = nl_recvmsgs_default(sock);
+            if (rc >= 0 && nl_err == 0) {
+                ok = true;
+            }
         }
+        nl_socket_modify_cb(sock, NL_CB_VALID, NL_CB_DEFAULT, nullptr, nullptr);
+        nl_socket_modify_err_cb(sock, NL_CB_DEFAULT, nullptr, nullptr);
     }
     nlmsg_free(msg);
-    return st;
+    return ok;
 }
 
 bool queryEthtoolDrvInfo(const std::string& ifname, struct ethtool_drvinfo* drvinfo) {
@@ -412,12 +420,21 @@ public:
         req.ifi.ifi_index = static_cast<int>(ifindex);
         req.ifi.ifi_change = 0xFFFFFFFFU;
 
-        std::promise<bool> done;
-        auto fut = done.get_future();
+        struct LinkStatsWaitState {
+            std::mutex mutex;
+            std::condition_variable cv;
+            bool completed = false;
+            bool ok = false;
+            uint64_t tx_pkts = 0;
+            uint64_t rx_pkts = 0;
+        };
+        auto state = std::make_shared<LinkStatsWaitState>();
         {
             std::lock_guard<std::mutex> lk(mHandlersMutex);
-            mHandlers[seq] = [tx_pkts, rx_pkts, &done](const uint8_t* msg, size_t len) {
+            mHandlers[seq] = [state](const uint8_t* msg, size_t len) {
                 bool ok = false;
+                uint64_t parsed_tx = 0;
+                uint64_t parsed_rx = 0;
                 const auto* nlh = reinterpret_cast<const struct nlmsghdr*>(msg);
                 if (len >= NLMSG_SPACE(sizeof(struct ifinfomsg)) && nlh->nlmsg_type == RTM_NEWLINK) {
                     auto* attr = nlmsg_find_attr(const_cast<struct nlmsghdr*>(nlh),
@@ -425,8 +442,8 @@ public:
                     if (attr && nla_len(attr) >= static_cast<int>(sizeof(struct rtnl_link_stats64))) {
                         struct rtnl_link_stats64 s64 {};
                         memcpy(&s64, nla_data(attr), sizeof(s64));
-                        *tx_pkts = s64.tx_packets;
-                        *rx_pkts = s64.rx_packets;
+                        parsed_tx = s64.tx_packets;
+                        parsed_rx = s64.rx_packets;
                         ok = true;
                     } else {
                         attr = nlmsg_find_attr(const_cast<struct nlmsghdr*>(nlh),
@@ -434,13 +451,20 @@ public:
                         if (attr && nla_len(attr) >= static_cast<int>(sizeof(struct rtnl_link_stats))) {
                             struct rtnl_link_stats s32 {};
                             memcpy(&s32, nla_data(attr), sizeof(s32));
-                            *tx_pkts = s32.tx_packets;
-                            *rx_pkts = s32.rx_packets;
+                            parsed_tx = s32.tx_packets;
+                            parsed_rx = s32.rx_packets;
                             ok = true;
                         }
                     }
                 }
-                done.set_value(ok);
+                {
+                    std::lock_guard<std::mutex> slk(state->mutex);
+                    state->tx_pkts = parsed_tx;
+                    state->rx_pkts = parsed_rx;
+                    state->ok = ok;
+                    state->completed = true;
+                }
+                state->cv.notify_all();
             };
         }
 
@@ -455,12 +479,24 @@ public:
             return false;
         }
 
-        if (fut.wait_for(std::chrono::milliseconds(500)) != std::future_status::ready) {
+        std::unique_lock<std::mutex> slk(state->mutex);
+        if (!state->cv.wait_for(slk, std::chrono::milliseconds(500),
+                                [&state]() { return state->completed; })) {
+            slk.unlock();
             std::lock_guard<std::mutex> lk(mHandlersMutex);
             mHandlers.erase(seq);
             return false;
         }
-        return fut.get();
+        if (!state->ok) {
+            return false;
+        }
+        if (tx_pkts) {
+            *tx_pkts = state->tx_pkts;
+        }
+        if (rx_pkts) {
+            *rx_pkts = state->rx_pkts;
+        }
+        return true;
     }
 
 private:
@@ -509,6 +545,11 @@ class WifiIface {
 public:
     WifiIface(RouteNetlink& rt, std::string name)
         : mRt(rt), mName(std::move(name)), mIfIndex(0) {}
+
+    ~WifiIface() {
+        std::lock_guard<std::mutex> lk(nl_mutex_);
+        closeNl80211Locked();
+    }
 
     bool init() {
         mIfIndex = if_nametoindex(mName.c_str());
@@ -660,7 +701,7 @@ public:
         uint64_t rt_tx = 0;
         uint64_t rt_rx = 0;
         bool rt_ok = mRt.queryLinkStats(mIfIndex, &rt_tx, &rt_rx);
-        StationStats st = queryStationStats(mIfIndex);
+        StationStats st = queryStationStatsCached();
         if (!rt_ok && !st.connected) {
             return WIFI_ERROR_UNKNOWN;
         }
@@ -687,7 +728,7 @@ public:
         uint64_t rt_tx = 0;
         uint64_t rt_rx = 0;
         bool rt_ok = mRt.queryLinkStats(mIfIndex, &rt_tx, &rt_rx);
-        StationStats st = queryStationStats(mIfIndex);
+        StationStats st = queryStationStatsCached();
         if (!rt_ok && !st.connected) {
             return WIFI_ERROR_UNKNOWN;
         }
@@ -723,9 +764,59 @@ public:
     }
 
 private:
+    bool ensureNl80211Locked() {
+        if (nl_sock_ && nl_family_id_ >= 0) {
+            return true;
+        }
+        closeNl80211Locked();
+        nl_sock_ = nl_socket_alloc();
+        if (!nl_sock_) {
+            return false;
+        }
+        if (genl_connect(nl_sock_) != 0) {
+            closeNl80211Locked();
+            return false;
+        }
+        nl_family_id_ = genl_ctrl_resolve(nl_sock_, "nl80211");
+        if (nl_family_id_ < 0) {
+            closeNl80211Locked();
+            return false;
+        }
+        return true;
+    }
+
+    void closeNl80211Locked() {
+        if (nl_sock_) {
+            nl_socket_free(nl_sock_);
+            nl_sock_ = nullptr;
+        }
+        nl_family_id_ = -1;
+    }
+
+    StationStats queryStationStatsCached() {
+        std::lock_guard<std::mutex> lk(nl_mutex_);
+        StationStats st;
+        if (mIfIndex == 0) {
+            return st;
+        }
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (!ensureNl80211Locked()) {
+                return StationStats{};
+            }
+            if (queryStationStatsOnSocket(nl_sock_, nl_family_id_, mIfIndex, &st)) {
+                return st;
+            }
+            closeNl80211Locked();
+        }
+        return StationStats{};
+    }
+
     RouteNetlink& mRt;
     std::string mName;
     uint32_t mIfIndex;
+    std::mutex nl_mutex_;
+    struct nl_sock* nl_sock_ = nullptr;
+    int nl_family_id_ = -1;
     std::mutex mStatsMutex;
     wifi_link_layer_params mLastLinkParams {};
     bool mLinkStatsEnabled = false;
@@ -873,17 +964,20 @@ void hal_cleanup(wifi_handle handle, wifi_cleaned_up_handler handler) {
     if (!handle) {
         return;
     }
-    std::mutex m;
-    std::condition_variable cv;
-    bool stopped = false;
-    auto notify = [&m, &cv, &stopped]() {
-        std::lock_guard<std::mutex> lk(m);
-        stopped = true;
-        cv.notify_all();
+    struct CleanupWaitState {
+        std::mutex m;
+        std::condition_variable cv;
+        bool stopped = false;
     };
-    std::unique_lock<std::mutex> lk(m);
+    auto state = std::make_shared<CleanupWaitState>();
+    auto notify = [state]() {
+        std::lock_guard<std::mutex> lk(state->m);
+        state->stopped = true;
+        state->cv.notify_all();
+    };
+    std::unique_lock<std::mutex> lk(state->m);
     if (asCtx(handle)->stop(notify)) {
-        cv.wait(lk, [&stopped]() { return stopped; });
+        state->cv.wait(lk, [&state]() { return state->stopped; });
     }
     lk.unlock();
     if (handler) {

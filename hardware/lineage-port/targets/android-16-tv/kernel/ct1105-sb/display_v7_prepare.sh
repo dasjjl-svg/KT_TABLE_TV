@@ -4,7 +4,7 @@
 # Prepares (v7):
 #   1. Wi-Fi directories + PCIe QCA6174A ath10k_pci firmware re-probe
 #   2. KT GiGA Genie IR remote keylayouts in /data/system/devices/keylayout/
-#   3. Realtek RTD2313E 11.6" FHD scaler power (lcdpower 1), stock sub-board init (tsppower 1),
+#   3. Realtek RTD2313E scaler power (lcdpower 1), 15.6" touchscreen power (tsppower 1),
 #      and safe initial LCD brightness (backlight 185) via DDC/CI on /dev/i2c-3 (0x37)
 #      [NOTE: internal speaker amp 0x3e is NEVER touched or unmuted!]
 #   4. Read-only /system/vendor/etc overlayfs exposing BOTH:
@@ -81,7 +81,8 @@ configure_zram() {
     fi
     if swapon "$zram" > "$kmsg" 2>&1 &&
        grep -Eq '^/dev/(block/)?zram0[[:space:]]' /proc/swaps; then
-        printf '40\n' > /proc/sys/vm/swappiness ||
+        printf '0\n' > /proc/sys/vm/page-cluster 2>/dev/null || true
+        printf '100\n' > /proc/sys/vm/swappiness ||
             echo "<4>[ct1105-mem] Could not set swappiness" > "$kmsg"
         echo "<6>[ct1105-mem] Activated zram0 swap" > "$kmsg"
     else
@@ -89,21 +90,23 @@ configure_zram() {
     fi
 }
 configure_zram
-# 1 MiB USB read-ahead before zygote starts (older first-stage preinits do not set it).
+# 256 KiB USB read-ahead & ZRAM/USB 2.0 writeback byte limits before zygote starts.
 for ra in /sys/block/sda/queue/read_ahead_kb /sys/block/sdb/queue/read_ahead_kb; do
-    [ -w "$ra" ] && printf '1024\n' > "$ra" 2>/dev/null || true
+    [ -w "$ra" ] && printf '256\n' > "$ra" 2>/dev/null || true
 done
 for qnr in /sys/block/sda/queue/nr_requests /sys/block/sdb/queue/nr_requests; do
     [ -w "$qnr" ] && printf '64\n' > "$qnr" 2>/dev/null || true
 done
 for lra in /sys/block/loop*/queue/read_ahead_kb; do
-    [ -w "$lra" ] && printf '1024\n' > "$lra" 2>/dev/null || true
+    [ -w "$lra" ] && printf '256\n' > "$lra" 2>/dev/null || true
 done
 for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
     [ -w "$gov" ] && printf 'performance\n' > "$gov" 2>/dev/null || true
 done
-printf '5\n' > /proc/sys/vm/dirty_background_ratio 2>/dev/null || true
-printf '15\n' > /proc/sys/vm/dirty_ratio 2>/dev/null || true
+printf '0\n' > /proc/sys/vm/page-cluster 2>/dev/null || true
+printf '100\n' > /proc/sys/vm/swappiness 2>/dev/null || true
+printf '4194304\n' > /proc/sys/vm/dirty_background_bytes 2>/dev/null || true
+printf '16777216\n' > /proc/sys/vm/dirty_bytes 2>/dev/null || true
 printf '80\n' > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
 if [ -w /sys/kernel/mm/lru_gen/enabled ]; then
     printf 'y\n' > /sys/kernel/mm/lru_gen/enabled 2>/dev/null || true
@@ -113,53 +116,11 @@ if [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ]; then
 fi
 setprop debug.sf.nobootanimation 1 2>/dev/null || true
 setprop service.sf.prime_shader_cache 0 2>/dev/null || true
-
-# Sync optional drag-and-drop user files from CT1105BOOT FAT32 (/dev/block/sda1) read-only:
-#   - FIRMWARE/*          -> /data/local/tmp/firmware/ (wireless firmware & board calibration)
-#   - ADB_KEYS / adb_keys -> /data/local/tmp/adb_keys  (wireless ADB key authorization)
-#   - PANEL_CONFIG.JSON   -> /data/local/tmp/ct1105_panel_config.json (Home Assistant panel link)
-sync_boot_fat_config() {
-    boot_fat_dev=""
-    for cand_dev in /dev/block/sda1 /dev/sda1; do
-        if [ -b "$cand_dev" ]; then
-            boot_fat_dev="$cand_dev"
-            break
-        fi
-    done
-    [ -n "$boot_fat_dev" ] || return 0
-    boot_fat_mnt=/dev/.ct1105_bootfat
-    mkdir -p "$boot_fat_mnt" 2>/dev/null || return 0
-    if ! mount -t vfat -o ro,shortname=mixed,utf8 "$boot_fat_dev" "$boot_fat_mnt" >/dev/null 2>&1; then
-        rmdir "$boot_fat_mnt" 2>/dev/null || true
-        return 0
-    fi
-    for fw_src in "$boot_fat_mnt/FIRMWARE" "$boot_fat_mnt/firmware"; do
-        if [ -d "$fw_src" ]; then
-            mkdir -p "$patches/firmware" 2>/dev/null || true
-            cp -rf "$fw_src/." "$patches/firmware/" 2>/dev/null || true
-            find "$patches/firmware" -type d -exec chmod 0755 {} + 2>/dev/null || true
-            find "$patches/firmware" -type f -exec chmod 0644 {} + 2>/dev/null || true
-            break
-        fi
-    done
-    for ak_src in "$boot_fat_mnt/ADB_KEYS" "$boot_fat_mnt/adb_keys" "$boot_fat_mnt/adbkey.pub"; do
-        if [ -f "$ak_src" ] && [ -s "$ak_src" ]; then
-            cp -f "$ak_src" "$patches/adb_keys" 2>/dev/null || true
-            chmod 0644 "$patches/adb_keys" 2>/dev/null || true
-            break
-        fi
-    done
-    for pc_src in "$boot_fat_mnt/PANEL_CONFIG.JSON" "$boot_fat_mnt/panel_config.json" "$boot_fat_mnt/ct1105_panel_config.json"; do
-        if [ -f "$pc_src" ] && [ -s "$pc_src" ]; then
-            cp -f "$pc_src" "$patches/ct1105_panel_config.json" 2>/dev/null || true
-            chmod 0644 "$patches/ct1105_panel_config.json" 2>/dev/null || true
-            break
-        fi
-    done
-    umount "$boot_fat_mnt" >/dev/null 2>&1 || true
-    rmdir "$boot_fat_mnt" 2>/dev/null || true
-}
-sync_boot_fat_config
+if [ -x "$patches/ct1105_resetprop" ]; then
+    "$patches/ct1105_resetprop" config.disable_cameraservice true > "$kmsg" 2>&1 || true
+fi
+setprop config.disable_cameraservice true 2>/dev/null || true
+setprop ctl.stop cameraserver 2>/dev/null || true
 
 # Seed optional user-provided ADB public keys (/data/local/tmp/adb_keys) for ro.adb.secure=1 before adbd starts
 if [ -r "$patches/adb_keys" ]; then
@@ -334,7 +295,9 @@ if [ -r "$patches/kt_ir.kl" ]; then
     chown 1000:1000 /data/system /data/system/devices "$kl_dir" 2>/dev/null || true
     chmod 0775 /data/system /data/system/devices "$kl_dir" 2>/dev/null || true
     for kl_name in Vendor_0001_Product_0001_Version_0100.kl Vendor_0001_Product_0001.kl hix5hd2-ir.kl; do
-        cp "$patches/kt_ir.kl" "$kl_dir/$kl_name"
+        sed -E \
+            -e 's/^key (102|582|428)[[:space:]]+ASSIST[[:space:]]+WAKE$/key \1   MACRO_4             WAKE/' \
+            "$patches/kt_ir.kl" > "$kl_dir/$kl_name"
         chown 1000:1000 "$kl_dir/$kl_name" 2>/dev/null || true
         chmod 0644 "$kl_dir/$kl_name" 2>/dev/null || true
     done
@@ -342,15 +305,18 @@ if [ -r "$patches/kt_ir.kl" ]; then
     echo "<6>[ct1105-input] Installed KT IR remote keylayouts in $kl_dir" > "$kmsg"
 fi
 
-# 4. Ensure /dev/i2c-3 permissions for Lights HAL and power on 11.6" FHD RTD2313E LCD
+# 4. Ensure /dev/i2c-3 permissions for Lights HAL and power on RTD2313E 11.6" FHD IPS LCD
 if [ -e /dev/i2c-3 ]; then
     chmod 0660 /dev/i2c-3 2>/dev/null || true
     chown 0:1000 /dev/i2c-3 2>/dev/null || true
 fi
 if [ -x "$patches/ct1105_rtk_ctl" ]; then
     "$patches/ct1105_rtk_ctl" --nonfatal lcdpower 1 > "$kmsg" 2>&1 || true
+    sleep 0.05 2>/dev/null || true
     "$patches/ct1105_rtk_ctl" --nonfatal tsppower 1 > "$kmsg" 2>&1 || true
+    sleep 0.05 2>/dev/null || true
     "$patches/ct1105_rtk_ctl" --nonfatal backlight 185 > "$kmsg" 2>&1 || true
+    "$patches/ct1105_rtk_ctl" --nonfatal ir-repeat 350 85 > "$kmsg" 2>&1 || true
     echo "<6>[ct1105-rtk] Initialized RTD2313E lcdpower=1 tsppower=1 backlight=185 (speaker 0x3e untouched)" > "$kmsg"
 fi
 

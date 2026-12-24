@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT="${PROJECT_ROOT:?Set PROJECT_ROOT to your workspace root}"
-ANDROID_SRC="${ANDROID_SRC:?Set ANDROID_SRC to your LineageOS/AOSP android tree}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULT_PROJECT="$(cd "$SCRIPT_DIR/../../../../../.." && pwd)"
+PROJECT="${PROJECT_ROOT:-$DEFAULT_PROJECT}"
+ANDROID_SRC="${ANDROID_SRC:-$PROJECT/runtime/android-src"
 WORK_HOST="$PROJECT/runtime/lineage-23.2/host/abi-linux-run02/work/ct1105-v6-hal-20261130"
 OUT_HOST="$PROJECT/runtime/lineage-23.2/boot-ct1105-sb-bringup/v6-hal-20261130"
 SB_K="$PROJECT/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb"
@@ -611,6 +613,7 @@ new_sp_fields = """    const bool mIsAsynchronous;
     bool mSkipNextTransfer = false;
     mutable std::mutex mMixerVolLock;
     bool mSpeakerWarmingUp = false;
+    bool mSpeakerColdSettled = false;
     std::vector<float> mPendingMixerVolumes;"""
 assert old_sp_fields in s, "StreamPrimary.h fields mismatch"
 s = s.replace(old_sp_fields, new_sp_fields, 1)
@@ -652,12 +655,11 @@ new_standby_start = '''::android::status_t StreamPrimary::standby() {
     if (isStubStreamOnWorker()) {
         return mStubDriver.standby();
     }
-    if (!mIsInput && mCurrAlsaDeviceId == kDefaultCardAndDeviceId) {
-        // Keep primary speaker PCM open and biased with silent zero frames in outputIoThread
-        // so CT1105-SB Class-D amp 0x3e never power-cycles between sounds.
-        requestFadeIn();
-        return ::android::OK;
-    }
+    // Release keepalive and stop outputIoThread + ALSA PCM cleanly on standby so neither
+    // userspace nor snd_ct1105_aiao burns 500 Hz idle wakeups (snd_ct1105_aiao keeps the
+    // Class-D H-bridge warm while soft-muted at 0x0e=0x0f for pop-free warm resume).
+    setKeepAliveOutput(false);
+    requestFadeIn();
     return StreamAlsa::standby();
 }
 
@@ -681,7 +683,8 @@ new_standby_start = '''::android::status_t StreamPrimary::standby() {
         return mStubDriver.start();
     }
     setKeepAliveOutput(isPrimarySpeaker);
-    const bool coldSpeakerOpen = isPrimarySpeaker && !hasOpenAlsaProxies();
+    const bool coldSpeakerOpen =
+            isPrimarySpeaker && !hasOpenAlsaProxies() && !mSpeakerColdSettled;
     if (coldSpeakerOpen) {
         std::lock_guard vl(mMixerVolLock);
         mSpeakerWarmingUp = true;
@@ -700,6 +703,7 @@ new_standby_start = '''::android::status_t StreamPrimary::standby() {
             // Wait >= 320 ms while outputIoThread feeds zero PCM so snd_ct1105_aiao's 250 ms
             // cold SMA1502 H-bridge settle + soft-unmute (0x0e=0x30) finishes before real audio.
             usleep(320000);
+            mSpeakerColdSettled = true;
         }
         std::lock_guard vl(mMixerVolLock);
         mSpeakerWarmingUp = false;

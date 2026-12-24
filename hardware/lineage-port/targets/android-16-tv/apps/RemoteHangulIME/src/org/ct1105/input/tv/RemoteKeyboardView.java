@@ -99,8 +99,11 @@ final class RemoteKeyboardView extends View {
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setTextAlign(Paint.Align.LEFT);
         paint.setTextSize(11.5f * scaledDensity);
+        String navHint = model.isKeypadFocused()
+                ? "방향키+확인 입력  ·  맨 위 ▲ / 맨 아래 ▼: 입력칸·버튼 이동"
+                : "리모컨 숫자키(0~9, *, #) 바로 입력  ·  확인(OK): 화면 키패드 선택";
         canvas.drawText(
-                modeLabel + "  ·  리모컨 숫자키(0~9, *, #) 바로 입력 / 방향키+확인",
+                modeLabel + "  ·  " + navHint,
                 panelLeft() + 4 * density,
                 15.5f * density,
                 paint
@@ -110,7 +113,7 @@ final class RemoteKeyboardView extends View {
             for (int column = 0; column < model.columnCount(row); column++) {
                 RectF rect = cell(row, column);
                 KeyboardModel.Key key = model.key(row, column);
-                boolean selected = (row == model.row() && column == model.column());
+                boolean selected = model.isKeypadFocused() && (row == model.row() && column == model.column());
                 boolean isEnter = (key.action == KeyboardModel.Action.ENTER);
                 boolean isNumericPad = (column < 3);
 
@@ -185,6 +188,7 @@ final class RemoteKeyboardView extends View {
                     if (cell(r, c).contains(event.getX(), event.getY())) {
                         touchRow = r;
                         touchColumn = c;
+                        model.setKeypadFocused(true);
                         model.select(r, c);
                         refresh();
                     }

@@ -53,7 +53,7 @@
 +  pbi->frame_row_mt =
 +      pbi->row_mt && pbi->max_threads > 1 && cm->profile == PROFILE_0 &&
 +      cm->bit_depth == VPX_BITS_8 && !cm->log2_tile_rows && !cm->log2_tile_cols &&
-+      cm->width <= 1280 && cm->height <= 720 &&
++      cm->width <= 1920 && cm->height <= 1080 &&
 +      cm->width * cm->height >= 720 * 480;
 +  if (pbi->frame_row_mt) {
      int num_sbs = 1;

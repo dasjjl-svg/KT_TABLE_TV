@@ -23,11 +23,9 @@ import org.json.JSONObject;
 public final class MaintenanceService extends Service {
     private static final String SETUP = "home.panel.SETUP";
     private static final String RESTORE = "home.panel.RESTORE";
-    private static final int HOME_CONFIGURATION_VERSION = 2;
-    private static final int HOME_REPAIR_VERSION = 3;
+    private static final int HOME_CONFIGURATION_VERSION = 9;
+    private static final boolean HOME_CONFIGURATION_ENABLED = true;
     private static final int RETURN_CONFIG_VERSION = 1;
-    private static final long RETURN_POLL_BACKGROUND_MS = 2000L;
-    private static final long RETURN_POLL_FOREGROUND_MS = 10000L;
     private final ScheduledExecutorService work = Executors.newSingleThreadScheduledExecutor();
     private final ScheduledExecutorService returnPoller = Executors.newSingleThreadScheduledExecutor();
     private final PanelReturnVoiceReceiver voiceReceiver = new PanelReturnVoiceReceiver();
@@ -38,7 +36,10 @@ public final class MaintenanceService extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             boolean connected = networkAvailable();
             reconnect.connectionChanged(connected);
-            if (connected) scheduleReturnPoll(500L);
+            if (connected) {
+                returnPollFailures = 0;
+                scheduleReturnPoll(500L);
+            }
         }
     };
     private final Object operationGate = new Object();
@@ -52,13 +53,14 @@ public final class MaintenanceService extends Service {
     private volatile String installWaitRelease = "";
     private volatile boolean bootstrapRepairRequested;
     private volatile String lastHandledReturnId = "";
+    private volatile int returnPollFailures;
     private SharedPreferences prefs;
     private String rootStatus = "unknown", home = "unknown";
 
     static void start(Context context, boolean setup) {
         SharedPreferences preferences = context.getSharedPreferences("maintenance", MODE_PRIVATE);
         if (setup || (MaintenancePolicy.PACKAGE.equals(context.getPackageName()) && preferences.getBoolean("enabled", true))) {
-            preferences.edit().putBoolean("enabled", true).commit();
+            preferences.edit().putBoolean("enabled", true).apply();
             Intent intent = new Intent(context, MaintenanceService.class);
             if (setup) intent.setAction(SETUP);
             context.startService(intent);
@@ -85,15 +87,12 @@ public final class MaintenanceService extends Service {
         String action = intent == null ? "" : intent.getAction();
         if (RESTORE.equals(action)) {
             synchronized (operationGate) {
-                prefs.edit().putBoolean("homeSetupRequested", HomeSetupPolicy.requestedAfterAction(
-                        getPackageName(), action, prefs.getBoolean("homeSetupRequested", false),
-                        installWaitUntil > SystemClock.elapsedRealtime())).commit();
                 if (installWaitUntil > SystemClock.elapsedRealtime()) {
                     record("accepted", "restore_waits_for_install");
                     return START_STICKY;
                 }
                 prefs.edit().putBoolean("enabled", false).putBoolean("homeAttempted", true)
-                        .remove("returnConfigVersion").commit();
+                        .remove("returnConfigVersion").apply();
                 cancelReturnPoll();
             }
             work.execute(new Runnable() { public void run() {
@@ -110,13 +109,11 @@ public final class MaintenanceService extends Service {
         }
         if (SETUP.equals(action)) {
             SharedPreferences.Editor editor = prefs.edit().putBoolean("enabled", true);
-            editor.putBoolean("homeSetupRequested", HomeSetupPolicy.requestedAfterAction(getPackageName(), action,
-                    prefs.getBoolean("homeSetupRequested", false), installWaitUntil > SystemClock.elapsedRealtime()));
             if (installWaitUntil <= SystemClock.elapsedRealtime()) {
                 editor.putBoolean("homeAttempted", false);
                 if (MaintenancePolicy.BOOTSTRAP_PACKAGE.equals(getPackageName())) bootstrapRepairRequested = true;
             }
-            editor.commit();
+            editor.apply();
         }
         if (prefs.getBoolean("enabled", false) && !scheduled) {
             scheduled = true;
@@ -158,6 +155,16 @@ public final class MaintenanceService extends Service {
             catch (Exception unavailable) { }
         }
         try {
+            try {
+                reportMediaCapabilitiesOnce();
+            } catch (Exception mediaPending) {
+                record("error", "media_report_pending");
+            }
+            try {
+                reportBootReadinessOnce(BootReadinessAttemptPolicy.Phase.BEFORE_ROOT);
+            } catch (Exception snapshotPending) {
+                record("error", "snapshot_report_pending");
+            }
             if (MaintenancePolicy.BOOTSTRAP_PACKAGE.equals(getPackageName())
                     && !bootstrapRepairRequested && MaintenancePolicy.installedVersion(this) >= 39) {
                 handoffManaged();
@@ -176,48 +183,46 @@ public final class MaintenanceService extends Service {
             reportStartupEvidence(state);
             reportCrashEvidence(state);
             reportHomeEvidence(state);
+            reportConsoleEvidence(state);
             String worker = state.optString("workerStatus");
             if ("installing".equals(worker) || "indeterminate".equals(worker)) {
                 report("installing".equals(worker) ? "accepted" : "error",
                         reason(state, "awaiting_install_result"), state.optString("releaseId", ""));
                 return;
             }
-            if (MaintenancePolicy.PACKAGE.equals(getPackageName())
-                    && prefs.getBoolean("homeAttempted", false)
-                    && prefs.getInt("homeConfigurationVersion", 0) == HOME_CONFIGURATION_VERSION
-                    && state.optInt("installedVersion", 0) >= 40) {
-                if (!prefs.edit().putInt("homeConfigurationVersion", HOME_REPAIR_VERSION)
-                        .remove("homeEvidenceVersion").commit()) throw new IllegalStateException("home_repair_record");
-                JSONObject repaired = MaintenanceRootClient.call(this, MaintenanceRootClient.Mode.REPAIR_HOME);
-                observe(repaired);
-                if (!"ok".equals(repaired.optString("status"))) {
-                    report("error", reason(repaired, "home_repair_failed"), ""); return;
-                }
-                report("idle", reason(repaired, "home_repaired"), "");
+            try {
+                if (reportBootReadinessOnce(BootReadinessAttemptPolicy.Phase.AFTER_ROOT)) return;
+            } catch (Exception snapshotPending) {
+                record("error", "snapshot_report_pending");
             }
-            if (HomeSetupPolicy.shouldConfigure(getPackageName(), prefs.getBoolean("homeSetupRequested", false),
-                    prefs.getBoolean("enabled", false), installWaitUntil > SystemClock.elapsedRealtime())) {
-                synchronized (operationGate) {
-                    if (!HomeSetupPolicy.shouldConfigure(getPackageName(), prefs.getBoolean("homeSetupRequested", false),
-                            prefs.getBoolean("enabled", false), installWaitUntil > SystemClock.elapsedRealtime())) return;
-                    if (!prefs.edit().remove("homeSetupRequested").remove("homeConfigurationVersion")
-                            .putBoolean("homeAttempted", true).commit()) {
-                        throw new IllegalStateException("home_attempt_record");
-                    }
+            try {
+                if (runUartProbeOnce()) return;
+            } catch (Exception uartPending) {
+                record("error", "uart_report_pending");
+            }
+            try {
+                if (runFactoryOverlayOnce()) return;
+            } catch (Exception overlayPending) {
+                record("error", "overlay_report_pending");
+            }
+            if (HOME_CONFIGURATION_ENABLED && MaintenancePolicy.PACKAGE.equals(getPackageName())
+                    && (!prefs.getBoolean("homeAttempted", false)
+                    || prefs.getInt("homeConfigurationVersion", 0) < HOME_CONFIGURATION_VERSION)) {
+                if (!prefs.edit().putBoolean("homeAttempted", true)
+                        .putInt("homeConfigurationVersion", HOME_CONFIGURATION_VERSION).commit()) {
+                    throw new IllegalStateException("home_attempt_record");
                 }
                 JSONObject configured = MaintenanceRootClient.call(this, MaintenanceRootClient.Mode.CONFIGURE_HOME);
                 observe(configured);
+                if (!"ok".equals(configured.optString("status"))
+                        && "home_interrupted_restored".equals(configured.optString("reason"))) {
+                    configured = MaintenanceRootClient.call(this, MaintenanceRootClient.Mode.CONFIGURE_HOME);
+                    observe(configured);
+                }
                 prefs.edit().remove("homeEvidenceVersion").commit();
                 if (!"ok".equals(configured.optString("status"))) {
                     report("error", reason(configured, "home_setup_failed"), ""); return;
                 }
-                if (!"panel".equals(configured.optString("home"))) {
-                    report("error", "home_setup_unverified", ""); return;
-                }
-                if (!prefs.edit().putInt("homeConfigurationVersion", HOME_CONFIGURATION_VERSION).commit()) {
-                    throw new IllegalStateException("home_setup_record");
-                }
-                report("idle", "home_setup_verified", "");
             }
             ensureReturnHelperConfigured();
             byte[] envelope = request("GET", "/v1/release", null, 8192, true);
@@ -290,6 +295,92 @@ public final class MaintenanceService extends Service {
         }
     }
 
+    private boolean runUartProbeOnce() throws Exception {
+        int version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        String cached = prefs.getString("uartProbe50Result", "");
+        UartAttemptPolicy.Action action = UartAttemptPolicy.next(
+                MaintenancePolicy.PACKAGE.equals(getPackageName()), version,
+                prefs.getBoolean("uartProbe50Attempted", false), !cached.isEmpty(),
+                prefs.getBoolean("uartProbe50Delivered", false));
+        if (action == UartAttemptPolicy.Action.SKIP) return false;
+        JSONObject result;
+        if (action == UartAttemptPolicy.Action.RUN_ONCE) {
+            if (!prefs.edit().putBoolean("uartProbe50Attempted", true).commit())
+                throw new IllegalStateException("uart_attempt_record");
+            try {
+                result = MaintenanceRootClient.call(this, MaintenanceRootClient.Mode.UART_PROBE);
+                UartProbe.validateResult(result);
+            } catch (Exception unavailable) {
+                result = UartProbe.failureResult("uart_helper_unavailable");
+            }
+        } else if (action == UartAttemptPolicy.Action.REPORT_INTERRUPTED) {
+            result = UartProbe.failureResult("uart_attempt_interrupted");
+        } else {
+            if (cached.length() > 4096) throw new IllegalStateException("uart_cached_report_size");
+            result = new JSONObject(cached);
+        }
+        UartProbe.validateResult(result);
+        String text = result.toString();
+        if (text.getBytes(MaintenancePolicy.UTF8).length > 3072)
+            throw new IllegalStateException("uart_report_size");
+        if (!prefs.edit().putString("uartProbe50Result", text).commit())
+            throw new IllegalStateException("uart_result_record");
+        JSONObject body = new JSONObject();
+        body.put("schema", 1); body.put("package", getPackageName());
+        body.put("versionCode", version); body.put("result", result);
+        byte[] response = request("POST", "/v1/uart-report",
+                body.toString().getBytes(MaintenancePolicy.UTF8), 1024, false);
+        if (response == null || !new JSONObject(new String(response, MaintenancePolicy.UTF8)).optBoolean("ok"))
+            throw new IllegalStateException("uart_report_ack");
+        if (!prefs.edit().putBoolean("uartProbe50Delivered", true).commit())
+            throw new IllegalStateException("uart_delivery_record");
+        report("idle", "uart_probe_reported", "");
+        return action == UartAttemptPolicy.Action.RUN_ONCE;
+    }
+
+    private boolean runFactoryOverlayOnce() throws Exception {
+        int version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        String cached = prefs.getString("factoryOverlay52Result", "");
+        FactoryOverlayAttemptPolicy.Action action = FactoryOverlayAttemptPolicy.next(
+                MaintenancePolicy.PACKAGE.equals(getPackageName()), version,
+                prefs.getBoolean("factoryOverlay52Attempted", false), !cached.isEmpty(),
+                prefs.getBoolean("factoryOverlay52Delivered", false));
+        if (action == FactoryOverlayAttemptPolicy.Action.SKIP) return false;
+        JSONObject result;
+        if (action == FactoryOverlayAttemptPolicy.Action.RUN_ONCE) {
+            if (!prefs.edit().putBoolean("factoryOverlay52Attempted", true).commit())
+                throw new IllegalStateException("overlay_attempt_record");
+            try {
+                result = MaintenanceRootClient.call(this, MaintenanceRootClient.Mode.FACTORY_OVERLAY);
+                FactoryOverlayProbe.validateResult(result);
+            } catch (Exception unavailable) {
+                result = FactoryOverlayProbe.failureResult("overlay_helper_unavailable");
+            }
+        } else if (action == FactoryOverlayAttemptPolicy.Action.REPORT_INTERRUPTED) {
+            result = FactoryOverlayProbe.failureResult("overlay_attempt_interrupted");
+        } else {
+            if (cached.length() > 4096) throw new IllegalStateException("overlay_cached_report_size");
+            result = new JSONObject(cached);
+        }
+        FactoryOverlayProbe.validateResult(result);
+        String text = result.toString();
+        if (text.getBytes(MaintenancePolicy.UTF8).length > 3072)
+            throw new IllegalStateException("overlay_report_size");
+        if (!prefs.edit().putString("factoryOverlay52Result", text).commit())
+            throw new IllegalStateException("overlay_result_record");
+        JSONObject body = new JSONObject();
+        body.put("schema", 1); body.put("package", getPackageName());
+        body.put("versionCode", version); body.put("result", result);
+        byte[] response = request("POST", "/v1/factory-overlay-report",
+                body.toString().getBytes(MaintenancePolicy.UTF8), 1024, false);
+        if (response == null || !new JSONObject(new String(response, MaintenancePolicy.UTF8)).optBoolean("ok"))
+            throw new IllegalStateException("overlay_report_ack");
+        if (!prefs.edit().putBoolean("factoryOverlay52Delivered", true).commit())
+            throw new IllegalStateException("overlay_delivery_record");
+        report("idle", "factory_overlay_reported", "");
+        return action == FactoryOverlayAttemptPolicy.Action.RUN_ONCE;
+    }
+
     private void clearUnstartedAttempt() {
         synchronized (operationGate) {
             if (!prefs.edit().remove("attemptedRelease").remove("failedRelease").remove("failedReason").commit()) {
@@ -326,6 +417,136 @@ public final class MaintenanceService extends Service {
         if ("ok".equals(result.optString("status")) || "accepted".equals(result.optString("status"))) rootStatus = "ok";
         String found = result.optString("home");
         if ("panel".equals(found) || "other".equals(found)) home = found;
+    }
+
+    private void reportMediaCapabilitiesOnce() throws Exception {
+        int version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        String cached = prefs.getString("mediaCaps56Result", "");
+        int deliveries = prefs.getInt("mediaCaps56Deliveries", 0);
+        MediaCapabilityAttemptPolicy.Action action = MediaCapabilityAttemptPolicy.next(
+                MaintenancePolicy.PACKAGE.equals(getPackageName()), version,
+                prefs.getBoolean("mediaCaps56Attempted", false), !cached.isEmpty(),
+                prefs.getBoolean("mediaCaps56Delivered", false), deliveries);
+        if (action == MediaCapabilityAttemptPolicy.Action.SKIP) return;
+        JSONObject result, provenance;
+        if (action == MediaCapabilityAttemptPolicy.Action.COLLECT) {
+            // This is the collection attempt start, not a trusted clock or a
+            // guarantee that a later cached delivery came from the current boot.
+            provenance = new JSONObject().put("collectionId", java.util.UUID.randomUUID().toString().replace("-", ""))
+                    .put("collectedAtUnixMs", System.currentTimeMillis())
+                    .put("collectionUptimeMs", SystemClock.elapsedRealtime()).put("bootContinuity", "unverified");
+            validateBootReadinessProvenance(provenance);
+            if (!prefs.edit().putBoolean("mediaCaps56Attempted", true)
+                    .putString("mediaCaps56Provenance", provenance.toString()).commit())
+                throw new IllegalStateException("media_attempt_record");
+            try { result = MediaCapabilitySnapshot.collect(this); }
+            catch (Exception unavailable) { result = MediaCapabilitySnapshot.failure("media_helper_unavailable"); }
+        } else {
+            String savedProvenance = prefs.getString("mediaCaps56Provenance", "");
+            if (savedProvenance.length() > 512) throw new IllegalStateException("media_provenance_size");
+            provenance = new JSONObject(savedProvenance);
+            validateBootReadinessProvenance(provenance);
+            if (action == MediaCapabilityAttemptPolicy.Action.INTERRUPTED) {
+                result = MediaCapabilitySnapshot.failure("media_attempt_interrupted");
+            } else {
+                if (cached.length() > 24576) throw new IllegalStateException("media_cached_size");
+                result = new JSONObject(cached);
+            }
+        }
+        MediaCapabilitySnapshot.validate(result);
+        if (!prefs.edit().putString("mediaCaps56Result", result.toString()).commit())
+            throw new IllegalStateException("media_result_record");
+        JSONObject body = new JSONObject().put("schema", 1).put("package", getPackageName())
+                .put("versionCode", version).put("snapshot", result).put("provenance", provenance);
+        byte[] bytes = body.toString().getBytes(MaintenancePolicy.UTF8);
+        if (bytes.length > 32768) throw new IllegalStateException("media_report_size");
+        if (!prefs.edit().putInt("mediaCaps56Deliveries", deliveries + 1).commit())
+            throw new IllegalStateException("media_delivery_record");
+        byte[] response = request("POST", "/v1/media-capabilities-report", bytes, 1024, false);
+        if (response == null || !new JSONObject(new String(response, MaintenancePolicy.UTF8)).optBoolean("ok"))
+            throw new IllegalStateException("media_report_ack");
+        if (!prefs.edit().putBoolean("mediaCaps56Delivered", true).commit())
+            throw new IllegalStateException("media_delivered_record");
+        report("idle", "media_reported", "");
+    }
+
+    private boolean reportBootReadinessOnce(BootReadinessAttemptPolicy.Phase phase) throws Exception {
+        int version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        String cached = prefs.getString("bootReadiness55Result", "");
+        int deliveries = prefs.getInt("bootReadiness55Deliveries", 0);
+        BootReadinessAttemptPolicy.Action action = BootReadinessAttemptPolicy.next(
+                MaintenancePolicy.PACKAGE.equals(getPackageName()), version,
+                prefs.getBoolean("bootReadiness55Attempted", false), !cached.isEmpty(),
+                prefs.getBoolean("bootReadiness55Delivered", false), deliveries, phase);
+        if (action == BootReadinessAttemptPolicy.Action.SKIP) return false;
+        JSONObject result, provenance;
+        if (action == BootReadinessAttemptPolicy.Action.COLLECT) {
+            provenance = new JSONObject().put("collectionId", java.util.UUID.randomUUID().toString().replace("-", ""))
+                    .put("collectedAtUnixMs", System.currentTimeMillis())
+                    .put("collectionUptimeMs", SystemClock.elapsedRealtime()).put("bootContinuity", "unverified");
+            validateBootReadinessProvenance(provenance);
+            if (!prefs.edit().putBoolean("bootReadiness55Attempted", true)
+                    .putString("bootReadiness55Provenance", provenance.toString()).commit())
+                throw new IllegalStateException("snapshot_attempt_record");
+            try { result = BootReadinessSnapshot.collect(this); }
+            catch (Exception unavailable) { result = BootReadinessSnapshot.failure(); }
+        } else {
+            String savedProvenance = prefs.getString("bootReadiness55Provenance", "");
+            if (savedProvenance.length() > 512) throw new IllegalStateException("snapshot_provenance_size");
+            provenance = new JSONObject(savedProvenance);
+            validateBootReadinessProvenance(provenance);
+            if (action == BootReadinessAttemptPolicy.Action.INTERRUPTED) {
+                result = BootReadinessSnapshot.failure("snapshot_attempt_interrupted");
+            } else {
+                if (cached.length() > 24576) throw new IllegalStateException("snapshot_cached_size");
+                result = new JSONObject(cached);
+            }
+        }
+        BootReadinessSnapshot.validate(result);
+        if (!prefs.edit().putString("bootReadiness55Result", result.toString()).commit())
+            throw new IllegalStateException("snapshot_result_record");
+        JSONObject body = new JSONObject();
+        body.put("schema", 2); body.put("package", getPackageName());
+        body.put("versionCode", version); body.put("snapshot", result); body.put("provenance", provenance);
+        byte[] bytes = body.toString().getBytes(MaintenancePolicy.UTF8);
+        if (bytes.length > 32768) throw new IllegalStateException("snapshot_report_size");
+        if (!prefs.edit().putInt("bootReadiness55Deliveries", deliveries + 1).commit())
+            throw new IllegalStateException("snapshot_delivery_record");
+        byte[] response = request("POST", "/v1/boot-readiness-report", bytes, 1024, false);
+        if (response == null || !new JSONObject(new String(response, MaintenancePolicy.UTF8)).optBoolean("ok"))
+            throw new IllegalStateException("snapshot_report_ack");
+        if (!prefs.edit().putBoolean("bootReadiness55Delivered", true).commit())
+            throw new IllegalStateException("snapshot_delivered_record");
+        report("idle", "snapshot_reported", "");
+        return action == BootReadinessAttemptPolicy.Action.COLLECT;
+    }
+
+    private static void validateBootReadinessProvenance(JSONObject value) throws Exception {
+        if (value.length() != 4) throw new IllegalArgumentException("snapshot_provenance_fields");
+        BootReadinessProvenancePolicy.require(value.get("collectionId"), value.get("collectedAtUnixMs"),
+                value.get("collectionUptimeMs"), value.get("bootContinuity"));
+    }
+
+    private void reportConsoleEvidence(JSONObject state) {
+        if (!MaintenancePolicy.PACKAGE.equals(getPackageName())) return;
+        try {
+            int version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            if (version != 53 || prefs.getInt("consoleEvidenceVersion", -1) == version) return;
+            JSONObject evidence = state.optJSONObject("consoleEvidence");
+            if (evidence == null) throw new IllegalStateException("console_evidence_unavailable");
+            ConsoleEvidence.validate(evidence);
+            JSONObject body = new JSONObject();
+            body.put("schema", 1); body.put("package", getPackageName());
+            body.put("versionCode", version); body.put("console", evidence);
+            byte[] bytes = body.toString().getBytes(MaintenancePolicy.UTF8);
+            if (bytes.length > 4096) throw new IllegalStateException("console_report_size");
+            byte[] response = request("POST", "/v1/console-report", bytes, 1024, false);
+            if (response == null || !new JSONObject(new String(response, MaintenancePolicy.UTF8)).optBoolean("ok"))
+                throw new IllegalStateException("console_report_ack");
+            prefs.edit().putInt("consoleEvidenceVersion", version).remove("consoleEvidenceError").commit();
+        } catch (Exception error) {
+            prefs.edit().putString("consoleEvidenceError", safeReason(error.getMessage(), "console_evidence_unavailable")).commit();
+        }
     }
 
     private void reportHomeEvidence(JSONObject state) {
@@ -429,7 +650,7 @@ public final class MaintenanceService extends Service {
 
     private void record(String status, String reason) {
         prefs.edit().putString("status", status).putString("reason", reason).putString("home", home)
-                .putLong("lastAt", System.currentTimeMillis()).commit();
+                .putLong("lastAt", System.currentTimeMillis()).apply();
     }
 
     private void ensureReturnHelperConfigured() {
@@ -481,11 +702,15 @@ public final class MaintenanceService extends Service {
                 || prefs == null || !prefs.getBoolean("enabled", false)) {
             return;
         }
+        boolean pollSucceeded = false;
         try {
             if (networkAvailable()) {
                 byte[] raw = request("GET", "/v1/return-home", null, 1024, true, 2500, 2500);
-                if (raw != null) {
+                if (raw == null) {
+                    pollSucceeded = true;
+                } else {
                     JSONObject command = new JSONObject(new String(raw, MaintenancePolicy.UTF8));
+                    pollSucceeded = true;
                     int schema = command.optInt("schema", -1);
                     String action = command.optString("action", "");
                     String id = command.optString("id", "");
@@ -508,7 +733,13 @@ public final class MaintenanceService extends Service {
             }
         } catch (Exception unavailable) {
         } finally {
-            long delay = PanelReturnLauncher.isForeground() ? RETURN_POLL_FOREGROUND_MS : RETURN_POLL_BACKGROUND_MS;
+            if (pollSucceeded) {
+                returnPollFailures = 0;
+            } else if (returnPollFailures < 16) {
+                returnPollFailures++;
+            }
+            long delay = ReturnTriggerPolicy.nextReturnPollDelayMs(
+                    returnPollFailures, PanelReturnLauncher.isForeground());
             scheduleReturnPoll(delay);
         }
     }

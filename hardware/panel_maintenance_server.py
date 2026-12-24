@@ -22,17 +22,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / 'runtime/panel-maintenance'
 BACKUP_CONFIG = ROOT / 'runtime/system-backup/config.json'
-_TOOL_SPEC = importlib.util.spec_from_file_location('community_maintenance_tools', ROOT / 'hardware/android_toolchain.py')
-TOOLCHAIN = importlib.util.module_from_spec(_TOOL_SPEC)
-_TOOL_SPEC.loader.exec_module(TOOLCHAIN)
-_TOOL_PATHS = TOOLCHAIN.paths()
-TOOLS = _TOOL_PATHS['tools']
-JAVA = _TOOL_PATHS['jdk'] / 'java'
-SIGNER_JAR = _TOOL_PATHS['signer']
+TOOLS = ROOT / 'hardware/tooling/android/build35'
+JAVA = Path('/opt/homebrew/opt/openjdk/bin/java')
 OPENSSL = '/usr/bin/openssl'
 PORT = 4186
-PACKAGE = 'dev.homepanel.community'
+PACKAGE = 'dev.mimi.homepanel'
 REPORT_PACKAGES = {PACKAGE, 'net.quber.afactorymode'}
+LEGACY_SIGNER = '683fce85cc045499496cc8197610adf5a914c6dc655318d087d1a9ce13092bf0'
 PLATFORM_SIGNER = 'c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8'
 PLATFORM_FIRST_VERSION = 40
 MAX_APK = 2 * 1024 * 1024
@@ -41,21 +37,58 @@ MAX_HOME_REPORT = 8192
 MAX_STARTUP_REPORT = 8192
 MAX_CRASH_REPORT = 8192
 MAX_CRASH_EVIDENCE = 4096
+MAX_UART_REPORT = 4096
+MAX_FACTORY_OVERLAY_REPORT = 4096
+MAX_CONSOLE_REPORT = 4096
+MAX_BOOT_READINESS_REPORT = 32768
+BOOT_READINESS_HISTORY_LIMIT = 32
+MAX_BOOT_READINESS_HISTORY = 16384
+MAX_MEDIA_CAPABILITIES_REPORT = 32768
+MAX_MEDIA_CAPABILITIES_SNAPSHOT = 16384
+MEDIA_CAPABILITIES_HISTORY_LIMIT = 32
+MAX_MEDIA_CAPABILITIES_HISTORY = 16384
+MEDIA_PACKAGES = {
+    'com.netflix.bolt', 'com.netflix.dial', 'com.netflix.mediaclient', 'com.netflix.ninja',
+    'laftel.net.laftel', 'net.laftel.tvapp.gts', 'com.coupang.mobile.play',
+    'com.google.android.youtube', 'com.google.android.youtube.tv',
+    'com.google.android.apps.youtube.music', 'com.google.android.youtube.tvmusic',
+    'com.android.browser', 'com.android.webview', 'com.google.android.webview',
+}
+MEDIA_MIMES = {'video/avc', 'video/x-vnd.on2.vp9', 'video/hevc', 'audio/mp4a-latm', 'audio/opus'}
+FACTORY_OVERLAY_HISTORY_LIMIT = 16
 MAX_RELEASE = 8192
 MAX_RETURN_HOME = 1024
 RETURN_HOME_TTL = 120
+MAX_SERVER_LIFETIME = 315360000
 RETURN_HOME_SOURCES = frozenset({'web', 'ha', 'voice', 'cli'})
 VOICE_WAKE_PREFIXES = ('기가지니야', '기가지니', '지니야', '헤이구글', '오케이구글', '시리야')
 VOICE_SUFFIXES = frozenset({'', '해', '해줘', '해요', '해주세요', '하자', '해라', '실행', '실행해', '실행해줘', '이동'})
 VOICE_IGNORED_PUNCTUATION = frozenset('.,!?~·\'"()[]<>-_/\\:;“”‘’')
 STARTUP_PROPERTIES = {'sys.boot_completed', 'persist.sys.qb.enable', 'persist.sys.qb.flag',
                       'persist.sys.firstboot.flag', 'ro.boot.bootreason'}
-STARTUP_PACKAGES = {'dev.homepanel.community', 'net.quber.afactorymode', 'com.kt.gigagenie.launcher'}
-STARTUP_COMPONENTS = {'dev.homepanel.community/net.quber.afactorymode.AFactoryModeMainActivity',
-                      'dev.homepanel.community/net.quber.afactorymode.MaintenanceService',
-                      'dev.homepanel.community/net.quber.afactorymode.PanelBootReceiver',
+STARTUP_PACKAGES = {'dev.mimi.homepanel', 'net.quber.afactorymode', 'com.kt.gigagenie.launcher'}
+STARTUP_COMPONENTS = {'dev.mimi.homepanel/net.quber.afactorymode.AFactoryModeMainActivity',
+                      'dev.mimi.homepanel/net.quber.afactorymode.MaintenanceService',
+                      'dev.mimi.homepanel/net.quber.afactorymode.PanelBootReceiver',
                       'com.kt.gigagenie.launcher/com.kt.gigagenie.launcher.ui.GreetingActivity'}
 CRASH_TAGS = {'data_app_crash', 'data_app_anr', 'data_app_native_crash'}
+UART_REASONS = {'uart_roundtrip_confirmed', 'uart_already_started', 'uart_preflight',
+                'uart_console_active', 'uart_console_unavailable', 'uart_native_library',
+                'uart_native_result', 'uart_native_preflight', 'uart_device_identity', 'uart_open',
+                'uart_device_changed', 'uart_probe_busy', 'uart_signal_guard', 'uart_termios_read',
+                'uart_baud_set', 'uart_termios_set', 'uart_termios_readback', 'uart_ready_write',
+                'uart_timeout', 'uart_cancelled', 'uart_read_poll', 'uart_read', 'uart_input_limit',
+                'uart_ack_write', 'uart_termios_restore_failed', 'uart_signal_restore_failed',
+                'uart_helper_unavailable', 'uart_attempt_interrupted'}
+FACTORY_OVERLAY_REASONS = {'overlay_absent', 'overlay_dismissed', 'overlay_preflight',
+                           'overlay_bdinfo_not_ready', 'overlay_factory_flag', 'overlay_dump_failed',
+                           'overlay_window_guard', 'overlay_package_guard', 'overlay_process_guard',
+                           'overlay_process_changed', 'overlay_service_guard', 'overlay_service_stop',
+                           'overlay_signal_failed', 'overlay_not_cleared', 'overlay_deadline',
+                           'overlay_helper_unavailable', 'overlay_attempt_interrupted'}
+FACTORY_OVERLAY_BDINFO_STATES = {'unobserved', 'present_deviceid', 'missing', 'unreadable',
+                                'short', 'empty_deviceid', 'placeholder', 'malformed'}
+FACTORY_OVERLAY_FLAG_STATES = {'unobserved', 'absent', 'present', 'unreadable'}
 JAVA_IDENTIFIER = r'[A-Za-z_$][A-Za-z0-9_$]*'
 QUALIFIED_IDENTIFIER = JAVA_IDENTIFIER + r'(?:\.' + JAVA_IDENTIFIER + r')*'
 DIGEST = r'[0-9a-f]{64}'
@@ -485,16 +518,452 @@ def validate_crash_report(data):
     return data
 
 
-def bootstrap_signer():
-    directory = BASE.directory_fd(ROOT / 'runtime/usb-probe-signing', private=True)
-    try:
-        identity = BASE.strict_json(read_private(directory, 'identity.json', 4096))
-        value = identity.get('bootstrapCertificateSha256')
-        if identity.get('schema') != 1 or not isinstance(value, str) or re.fullmatch(DIGEST, value) is None:
-            raise ValueError('bootstrap signer identity')
+def validate_uart_report(data):
+    if not isinstance(data, dict) or set(data) != {'schema', 'package', 'versionCode', 'result'}:
+        raise ValueError('UART report shape')
+    if type(data['schema']) is not int or data['schema'] != 1 or data['package'] != PACKAGE:
+        raise ValueError('UART report target')
+    if type(data['versionCode']) is not int or data['versionCode'] != 50:
+        raise ValueError('UART report version')
+    result = data['result']
+    if not isinstance(result, dict) or set(result) != {'status', 'reason', 'uart'}:
+        raise ValueError('UART result shape')
+    if not isinstance(result['status'], str) or result['status'] not in {'ok', 'error'}:
+        raise ValueError('UART result status')
+    if not isinstance(result['reason'], str) or result['reason'] not in UART_REASONS:
+        raise ValueError('UART result reason')
+    uart = result['uart']
+    booleans = {'deviceVerified', 'readyWritten', 'matched', 'ackWritten', 'termiosChanged', 'termiosRestored'}
+    keys = {'schema', 'nonce', 'consoleState', 'maximumMs', 'nativeSha256', 'receivedBytes', 'receivedLines'} | booleans
+    if not isinstance(uart, dict) or set(uart) != keys:
+        raise ValueError('UART evidence shape')
+    if type(uart['schema']) is not int or uart['schema'] != 1:
+        raise ValueError('UART evidence schema')
+    if not isinstance(uart['nonce'], str) or re.fullmatch(r'[0-9a-f]{16}', uart['nonce']) is None:
+        raise ValueError('UART evidence nonce')
+    if not isinstance(uart['nativeSha256'], str) or re.fullmatch(DIGEST, uart['nativeSha256']) is None:
+        raise ValueError('UART native digest')
+    if type(uart['maximumMs']) is not int or uart['maximumMs'] != 25000:
+        raise ValueError('UART evidence maximum')
+    if (not isinstance(uart['consoleState'], str)
+            or uart['consoleState'] not in {'unobserved', 'absent', 'stopped', 'active', 'unavailable'}):
+        raise ValueError('UART console state')
+    if any(type(uart[key]) is not bool for key in booleans):
+        raise ValueError('UART evidence boolean')
+    for key in ('receivedBytes', 'receivedLines'):
+        bounded_integer(uart[key], 0, 4096)
+    if uart['receivedLines'] > uart['receivedBytes']:
+        raise ValueError('UART received counts')
+    if uart['matched'] and (uart['receivedBytes'] < 35 or uart['receivedLines'] < 1):
+        raise ValueError('UART matched counts')
+    if not uart['readyWritten'] and (uart['receivedBytes'] or uart['receivedLines']):
+        raise ValueError('UART preflight counts')
+    for effect, prerequisites in (
+            ('matched', ('deviceVerified', 'readyWritten')),
+            ('ackWritten', ('matched', 'readyWritten')),
+            ('readyWritten', ('termiosChanged',)),
+            ('termiosChanged', ('deviceVerified',)),
+            ('termiosRestored', ('deviceVerified',))):
+        if uart[effect] and not all(uart[key] for key in prerequisites):
+            raise ValueError('UART evidence ordering')
+    if uart['consoleState'] in {'unobserved', 'active', 'unavailable'} and any(uart[key] for key in booleans):
+        raise ValueError('UART console preflight')
+    if (result['status'] == 'ok') != (result['reason'] == 'uart_roundtrip_confirmed'):
+        raise ValueError('UART success reason')
+    if result['status'] == 'ok' and not all(uart[key] for key in booleans):
+        raise ValueError('UART success evidence')
+    if (result['reason'] in {'uart_attempt_interrupted', 'uart_helper_unavailable'}
+            and (uart['consoleState'] != 'unobserved' or any(uart[key] for key in booleans)
+                 or uart['receivedBytes'] or uart['receivedLines'])):
+        raise ValueError('UART interrupted attempt evidence')
+    if len(encoded(data)) > MAX_UART_REPORT:
+        raise ValueError('UART report size')
+    return data
+
+
+def validate_factory_overlay_report(data):
+    if not isinstance(data, dict) or set(data) != {'schema', 'package', 'versionCode', 'result'}:
+        raise ValueError('factory overlay report shape')
+    if type(data['schema']) is not int or data['schema'] != 1 or data['package'] != PACKAGE:
+        raise ValueError('factory overlay report target')
+    if type(data['versionCode']) is not int or data['versionCode'] not in {51, 52}:
+        raise ValueError('factory overlay report version')
+    result = data['result']
+    if not isinstance(result, dict) or set(result) != {'status', 'reason', 'overlay'}:
+        raise ValueError('factory overlay result shape')
+    if not isinstance(result['status'], str) or result['status'] not in {'ok', 'error'}:
+        raise ValueError('factory overlay result status')
+    if not isinstance(result['reason'], str) or result['reason'] not in FACTORY_OVERLAY_REASONS:
+        raise ValueError('factory overlay result reason')
+    overlay = result['overlay']
+    booleans = {'windowVerified', 'processVerified', 'serviceStopRequested', 'serviceStopped',
+                'signalSent', 'processGone', 'windowGone'}
+    keys = {'schema', 'bdinfoState', 'factoryFlagState', 'windowCount', 'matchingWindowCount', 'pid'} | booleans
+    if not isinstance(overlay, dict) or set(overlay) != keys:
+        raise ValueError('factory overlay evidence shape')
+    if type(overlay['schema']) is not int or overlay['schema'] != 1:
+        raise ValueError('factory overlay evidence schema')
+    for key, choices in (('bdinfoState', FACTORY_OVERLAY_BDINFO_STATES),
+                         ('factoryFlagState', FACTORY_OVERLAY_FLAG_STATES)):
+        if not isinstance(overlay[key], str) or overlay[key] not in choices:
+            raise ValueError('factory overlay evidence state')
+    for key in ('windowCount', 'matchingWindowCount'):
+        bounded_integer(overlay[key], 0, 256)
+    bounded_integer(overlay['pid'], 0, 4194304)
+    if overlay['matchingWindowCount'] > overlay['windowCount']:
+        raise ValueError('factory overlay evidence counts')
+    if any(type(overlay[key]) is not bool for key in booleans):
+        raise ValueError('factory overlay evidence boolean')
+    if overlay['windowVerified'] and (overlay['matchingWindowCount'] < 1 or overlay['pid'] <= 1):
+        raise ValueError('factory overlay verified window')
+    for effect, prerequisite in (('processVerified', 'windowVerified'),
+                                 ('serviceStopRequested', 'processVerified'),
+                                 ('serviceStopped', 'serviceStopRequested'),
+                                 ('signalSent', 'serviceStopped'), ('processGone', 'signalSent')):
+        if overlay[effect] and not overlay[prerequisite]:
+            raise ValueError('factory overlay evidence ordering')
+    if overlay['serviceStopRequested'] and (overlay['bdinfoState'] != 'present_deviceid'
+                                           or overlay['factoryFlagState'] != 'absent'):
+        raise ValueError('factory overlay preconditions')
+    reason = result['reason']
+    if (result['status'] == 'ok') != (reason in {'overlay_absent', 'overlay_dismissed'}):
+        raise ValueError('factory overlay success reason')
+    if reason == 'overlay_dismissed' and not all(overlay[key] for key in booleans):
+        raise ValueError('factory overlay dismissal evidence')
+    if reason == 'overlay_absent' and (overlay['matchingWindowCount'] != 0 or overlay['pid'] != 0
+                                     or not overlay['windowGone']
+                                     or any(overlay[key] for key in booleans - {'windowGone'})):
+        raise ValueError('factory overlay absent evidence')
+    if overlay['windowGone'] and not overlay['signalSent'] and reason != 'overlay_absent':
+        raise ValueError('factory overlay removal evidence')
+    if reason in {'overlay_helper_unavailable', 'overlay_attempt_interrupted'}:
+        if (overlay['bdinfoState'] != 'unobserved' or overlay['factoryFlagState'] != 'unobserved'
+                or overlay['windowCount'] or overlay['matchingWindowCount'] or overlay['pid']
+                or any(overlay[key] for key in booleans)):
+            raise ValueError('factory overlay fallback evidence')
+    if len(encoded(data)) > MAX_FACTORY_OVERLAY_REPORT:
+        raise ValueError('factory overlay report size')
+    return data
+
+
+def validate_console_report(data):
+    if not isinstance(data, dict) or set(data) != {'schema', 'package', 'versionCode', 'console'}:
+        raise ValueError('console report shape')
+    if type(data['schema']) is not int or data['schema'] != 1 or data['package'] != PACKAGE:
+        raise ValueError('console report target')
+    if type(data['versionCode']) is not int or data['versionCode'] != 53:
+        raise ValueError('console report version')
+    evidence = data['console']
+    if not isinstance(evidence, dict) or set(evidence) != {
+            'schema', 'status', 'reason', 'procConsoles', 'active', 'bootConsole', 'service', 'nodes'}:
+        raise ValueError('console evidence shape')
+    if type(evidence['schema']) is not int or evidence['schema'] != 1:
+        raise ValueError('console evidence schema')
+    status, reason = evidence['status'], evidence['reason']
+    reasons = {'console_observed': 'ok', 'console_partial': 'partial',
+               'console_preflight': 'error', 'console_helper_unavailable': 'error'}
+    if not isinstance(reason, str) or reason not in reasons or reasons[reason] != status:
+        raise ValueError('console evidence status')
+    name_pattern = r'(?:tty(?:AMA|S|USB|ACM|FIQ)?[0-9]{1,3}|hvc[0-9]{1,3})'
+
+    def name(value):
+        if not isinstance(value, str) or re.fullmatch(name_pattern, value) is None:
+            raise ValueError('console name')
+
+    def state(value, keys, choices):
+        if not isinstance(value, dict) or set(value) != keys:
+            raise ValueError('console section shape')
+        if not isinstance(value['state'], str) or value['state'] not in choices:
+            raise ValueError('console section state')
+        return value['state']
+
+    read_states = {'unobserved', 'ok', 'missing', 'unreadable', 'malformed'}
+    proc = evidence['procConsoles']
+    proc_state = state(proc, {'state', 'entries'}, read_states)
+    if not isinstance(proc['entries'], list) or len(proc['entries']) > 8:
+        raise ValueError('console entries')
+    seen = set()
+    for entry in proc['entries']:
+        if not isinstance(entry, dict) or set(entry) != {'name', 'major', 'minor', 'enabled', 'preferred'}:
+            raise ValueError('console entry shape')
+        name(entry['name'])
+        if entry['name'] in seen:
+            raise ValueError('console duplicate entry')
+        seen.add(entry['name'])
+        bounded_integer(entry['major'], 0, 4095)
+        bounded_integer(entry['minor'], 0, 1048575)
+        if type(entry['enabled']) is not bool or type(entry['preferred']) is not bool:
+            raise ValueError('console entry boolean')
+    if proc_state != 'ok' and proc['entries']:
+        raise ValueError('console unavailable entries')
+    active = evidence['active']
+    active_state = state(active, {'state', 'names'}, read_states)
+    if not isinstance(active['names'], list) or len(active['names']) > 8:
+        raise ValueError('console active names')
+    seen = set()
+    for value in active['names']:
+        name(value)
+        if value in seen:
+            raise ValueError('console duplicate active name')
+        seen.add(value)
+    if active_state != 'ok' and active['names']:
+        raise ValueError('console unavailable active names')
+    boot = evidence['bootConsole']
+    boot_state = state(boot, {'state', 'name'}, {'unobserved', 'ok', 'empty', 'unreadable', 'malformed'})
+    if boot_state == 'ok':
+        name(boot['name'])
+    elif boot['name'] != '':
+        raise ValueError('console unavailable boot name')
+    service_state = state(evidence['service'], {'state'}, {
+        'unobserved', 'absent', 'stopped', 'running', 'restarting', 'stopping', 'unreadable', 'unknown'})
+    nodes = evidence['nodes']
+    if not isinstance(nodes, dict) or set(nodes) != {'console', 'uart'}:
+        raise ValueError('console nodes shape')
+    node_states = []
+    for key in ('console', 'uart'):
+        node = nodes[key]
+        node_state = state(node, {'state', 'major', 'minor', 'uid', 'mode'}, {
+            'unobserved', 'character', 'missing', 'unreadable', 'not_character'})
+        node_states.append(node_state)
+        for field, maximum in (('major', 4095), ('minor', 1048575), ('uid', 2147483647), ('mode', 4095)):
+            bounded_integer(node[field], 0, maximum)
+        if node_state != 'character' and any(node[field] for field in ('major', 'minor', 'uid', 'mode')):
+            raise ValueError('console unavailable node metadata')
+    complete = (proc_state == 'ok' and active_state == 'ok' and boot_state in {'ok', 'empty'}
+                and service_state in {'absent', 'stopped', 'running', 'restarting', 'stopping'}
+                and node_states == ['character', 'character'])
+    if (status == 'ok') != complete:
+        raise ValueError('console completeness')
+    if status == 'error' and any(value != 'unobserved' for value in (
+            proc_state, active_state, boot_state, service_state, *node_states)):
+        raise ValueError('console fallback evidence')
+    if len(encoded(evidence)) > 2048 or len(encoded(data)) > MAX_CONSOLE_REPORT:
+        raise ValueError('console report size')
+    return data
+
+
+def validate_collection_provenance(provenance):
+    if not isinstance(provenance, dict) or set(provenance) != {
+            'collectionId', 'collectedAtUnixMs', 'collectionUptimeMs', 'bootContinuity'}:
+        raise ValueError('snapshot provenance')
+    if not isinstance(provenance['collectionId'], str) or re.fullmatch(IDENTIFIER, provenance['collectionId']) is None:
+        raise ValueError('snapshot collection ID')
+    bounded_integer(provenance['collectedAtUnixMs'], 0, 253402300799999)
+    bounded_integer(provenance['collectionUptimeMs'], 0, 9007199254740991)
+    if provenance['bootContinuity'] != 'unverified':
+        raise ValueError('snapshot boot continuity')
+
+
+def validate_media_capabilities_report(data):
+    def shape(value, keys):
+        if not isinstance(value, dict) or set(value) != set(keys.split(',')):
+            raise ValueError('media fields')
+
+    def text(value, pattern):
+        if not isinstance(value, str) or re.fullmatch(pattern, value) is None:
+            raise ValueError('media text')
         return value
-    finally:
-        os.close(directory)
+
+    def rows(value, maximum):
+        if not isinstance(value, list) or len(value) > maximum:
+            raise ValueError('media rows')
+        return value
+
+    shape(data, 'schema,package,versionCode,provenance,snapshot')
+    bounded_integer(data['schema'], 1, 1)
+    bounded_integer(data['versionCode'], 56, 56)
+    if data['package'] != PACKAGE:
+        raise ValueError('media package')
+    validate_collection_provenance(data['provenance'])
+    snapshot = data['snapshot']
+    shape(snapshot, 'schema,status,reason,playbackVerified,environment,packages,codecs,drm')
+    bounded_integer(snapshot['schema'], 1, 1)
+    if snapshot['playbackVerified'] is not False:
+        raise ValueError('media playback not verified')
+    status = text(snapshot['status'], r'ok|partial|error')
+    reason = text(snapshot['reason'], r'media_observed|media_partial|media_preflight|media_helper_unavailable|media_attempt_interrupted')
+    environment = snapshot['environment']
+    shape(environment, 'state,api,release,model,abis')
+    env_state = text(environment['state'], r'unobserved|ok|error')
+    bounded_integer(environment['api'], 0, 100)
+    text(environment['release'], r'|[A-Za-z0-9][A-Za-z0-9._-]{0,31}')
+    text(environment['model'], r'|[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}')
+    abis = rows(environment['abis'], 4)
+    for abi in abis:
+        text(abi, r'[A-Za-z0-9][A-Za-z0-9._-]{0,31}')
+    if len(abis) != len(set(abis)):
+        raise ValueError('media duplicate ABI')
+    if env_state == 'ok':
+        if environment['api'] < 1 or not environment['release'] or not environment['model'] or not abis:
+            raise ValueError('media environment')
+    elif environment['api'] or environment['release'] or environment['model'] or abis:
+        raise ValueError('media unavailable environment')
+    packages = snapshot['packages']
+    shape(packages, 'state,scope,entries')
+    package_state = text(packages['state'], r'unobserved|ok|error|limit')
+    text(packages['scope'], r'visible_matching_packages')
+    entries = rows(packages['entries'], 16)
+    if package_state == 'unobserved' and entries:
+        raise ValueError('media unavailable packages')
+    seen = set()
+    for row in entries:
+        shape(row, 'name,versionCode,versionName,enabled,launchIntent')
+        if not isinstance(row['name'], str) or row['name'] not in MEDIA_PACKAGES or row['name'] in seen:
+            raise ValueError('media package allowlist')
+        seen.add(row['name'])
+        bounded_integer(row['versionCode'], 0, 2147483647)
+        text(row['versionName'], r'|[A-Za-z0-9][A-Za-z0-9._+() /-]{0,95}')
+        if type(row['enabled']) is not bool or type(row['launchIntent']) is not bool:
+            raise ValueError('media package boolean')
+    codecs = snapshot['codecs']
+    shape(codecs, 'state,entries')
+    codec_state = text(codecs['state'], r'unobserved|ok|error|limit')
+    entries = rows(codecs['entries'], 32)
+    if codec_state == 'unobserved' and entries:
+        raise ValueError('media unavailable codecs')
+    seen = set()
+    for row in entries:
+        shape(row, 'name,mime')
+        name = text(row['name'], r'[A-Za-z0-9][A-Za-z0-9._-]{0,95}')
+        mime = row['mime']
+        if not isinstance(mime, str) or mime not in MEDIA_MIMES or (name, mime) in seen:
+            raise ValueError('media codec allowlist')
+        seen.add((name, mime))
+    drm = snapshot['drm']
+    shape(drm, 'widevine,playready')
+    widevine = drm['widevine']
+    shape(widevine, 'state,supported,securityLevel')
+    wv_state = text(widevine['state'], r'unobserved|ok|error')
+    wv_support = text(widevine['supported'], r'unknown|yes|no')
+    level = text(widevine['securityLevel'], r'unobserved|not_supported|L1|L2|L3|unknown')
+    valid_widevine = ((wv_state == 'unobserved' and wv_support == 'unknown' and level == 'unobserved')
+                     or (wv_state == 'error' and wv_support in {'unknown', 'yes'} and level == 'unknown')
+                     or (wv_state == 'ok' and ((wv_support == 'no' and level == 'not_supported')
+                                              or (wv_support == 'yes' and level in {'L1', 'L2', 'L3'}))))
+    if not valid_widevine:
+        raise ValueError('media Widevine state')
+    playready = drm['playready']
+    shape(playready, 'state,supported')
+    pr_state = text(playready['state'], r'unobserved|ok|error')
+    pr_support = text(playready['supported'], r'unknown|yes|no')
+    if not ((pr_state == 'ok' and pr_support in {'yes', 'no'})
+            or (pr_state in {'unobserved', 'error'} and pr_support == 'unknown')):
+        raise ValueError('media PlayReady state')
+    states = (env_state, package_state, codec_state, wv_state, pr_state)
+    complete = all(state == 'ok' for state in states)
+    if status == 'error':
+        if reason not in {'media_preflight', 'media_helper_unavailable', 'media_attempt_interrupted'} or any(
+                state != 'unobserved' for state in states):
+            raise ValueError('media failure state')
+    elif complete != (status == 'ok') or reason != ('media_observed' if complete else 'media_partial'):
+        raise ValueError('media completeness')
+    if len(encoded(snapshot)) > MAX_MEDIA_CAPABILITIES_SNAPSHOT or len(encoded(data)) > MAX_MEDIA_CAPABILITIES_REPORT:
+        raise ValueError('media report size')
+    return data
+
+
+def validate_boot_readiness_report(data):
+    if not isinstance(data, dict) or type(data.get('schema')) is not int or data['schema'] not in {1, 2}:
+        raise ValueError('snapshot envelope')
+    keys = {'schema', 'package', 'versionCode', 'snapshot'}
+    if data['schema'] == 2:
+        keys.add('provenance')
+    if set(data) != keys:
+        raise ValueError('snapshot envelope')
+    if data['package'] != PACKAGE:
+        raise ValueError('snapshot schema')
+    if type(data['versionCode']) is not int or (data['schema'], data['versionCode']) not in {(1, 54), (2, 55)}:
+        raise ValueError('snapshot version')
+    if data['schema'] == 2:
+        validate_collection_provenance(data['provenance'])
+    snapshot = data['snapshot']
+    if not isinstance(snapshot, dict) or set(snapshot) != {'schema', 'status', 'reason', 'files'}:
+        raise ValueError('snapshot shape')
+    if type(snapshot['schema']) is not int or snapshot['schema'] != 1:
+        raise ValueError('snapshot schema')
+    reasons = {'snapshot_observed': 'ok', 'snapshot_partial': 'partial',
+               'snapshot_preflight': 'error', 'snapshot_helper_unavailable': 'error',
+               'snapshot_attempt_interrupted': 'error'}
+    if not isinstance(snapshot['reason'], str) or reasons.get(snapshot['reason']) != snapshot['status']:
+        raise ValueError('snapshot reason')
+    files = snapshot['files']
+    if not isinstance(files, dict) or set(files) != {'iomem', 'cmdline', 'partitions', 'mtd', 'mounts'}:
+        raise ValueError('snapshot files')
+    block = r'(?:mmcblk[0-9]{1,2}(?:p[1-9][0-9]{0,2}|boot[01]|rpmb)?|mtdblock[0-9]{1,3})'
+    number = r'(?:0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})'
+    size = number + r'[kKmMgG]?'
+    cmdline = {'bootid': '[12]', 'mem': size + '(?:@' + number + ')?', 'vmalloc': size,
+               'initrd': number + ',' + number,
+               'root': r'/dev/(?:ram[0-9]{1,2}|block/' + block + ')',
+               'rootfstype': r'ext4|ext3|ext2|ramfs|rootfs|squashfs',
+               'console': r'(?:tty(?:AMA|S)?[0-9]{1,3}|hvc[0-9]{1,3})(?:,(?:9600|19200|38400|57600|115200)(?:n8)?)?'}
+    iomem_label = (r'(?:System RAM|Kernel code|Kernel data|reserved|ath|uart-pl011|f9200000\.gpu|other|'
+                   r'/soc/(?:amba/uart@0xf8b0[02]000|ehci@0xf9890000|ethernet@f9841000|'
+                   r'himciv200\.(?:MMC@0xf9830000|SD@0xf9820000|SD@0xf9c40000)|'
+                   r'ohci@0xf9880000|pcie@f9860000|xhci@0xf98[ab]0000))')
+    mount_source = (r'(?:rootfs|/dev/block/' + block + r'|/dev/block/platform/(?:soc|hi_mci\.0)/by-name/'
+                    r'(?:system|userdata|cache|persist|vendor|securestore|tmpdata))')
+    mtd_label = r'(?:fastboot|bootargs|boot|kernel|recovery|system|userdata|cache|rootfs|misc|baseparam|other)'
+    total = 0
+    for name, row in files.items():
+        if not isinstance(row, dict) or set(row) != {'status', 'text', 'bytes'}:
+            raise ValueError('snapshot row')
+        if not isinstance(row['status'], str) or row['status'] not in {
+                'unobserved', 'ok', 'absent', 'unreadable', 'error', 'truncated', 'malformed', 'limit'}:
+            raise ValueError('snapshot row status')
+        bounded_integer(row['bytes'], 0, 16384)
+        text = row['text']
+        if not isinstance(text, str) or re.fullmatch(r'[\x20-\x7e\n]*', text) is None:
+            raise ValueError('snapshot text')
+        if row['bytes'] != len(text) or (row['status'] != 'ok' and text):
+            raise ValueError('snapshot byte count')
+        total += row['bytes']
+        if text and not text.endswith('\n'):
+            raise ValueError('snapshot incomplete line')
+        lines = text.splitlines()
+        if name == 'cmdline':
+            if text and (len(lines) != 1 or not lines[0] or '  ' in lines[0]
+                         or lines[0].startswith(' ') or lines[0].endswith(' ')):
+                raise ValueError('snapshot cmdline spacing')
+            lines = lines[0].split(' ') if lines else []
+        if len(lines) > (256 if name in {'partitions', 'mounts'} else 128):
+            raise ValueError('snapshot line count')
+        seen = set()
+        for line in lines:
+            if name == 'cmdline':
+                key, separator, value = line.partition('=')
+                if not separator or key not in cmdline or key in seen or re.fullmatch(cmdline[key], value) is None:
+                    raise ValueError('snapshot cmdline')
+                seen.add(key)
+            elif name == 'iomem':
+                match = re.fullmatch(r'([0-9a-f]{8})-([0-9a-f]{8}) : ' + iomem_label, line)
+                if match is None or int(match[1], 16) > int(match[2], 16):
+                    raise ValueError('snapshot iomem')
+            elif name == 'partitions':
+                match = re.fullmatch(r'(0|[1-9][0-9]{0,3}) (0|[1-9][0-9]{0,6}) (0|[1-9][0-9]{0,12}) (' + block + ')', line)
+                if (match is None or int(match[1]) > 4095 or int(match[2]) > 1048575
+                        or int(match[3]) > 1099511627776 or match[4] in seen):
+                    raise ValueError('snapshot partitions')
+                seen.add(match[4])
+            elif name == 'mtd':
+                match = re.fullmatch(r'(mtd[0-9]{1,3}): [0-9a-f]{8} [0-9a-f]{8} "' + mtd_label + '"', line)
+                if match is None or match[1] in seen:
+                    raise ValueError('snapshot mtd')
+                seen.add(match[1])
+            else:
+                match = re.fullmatch(mount_source + r' (/|/system|/data|/cache|/persist|/vendor|/securestore|/mnt/ddd) '
+                                     r'(?:rootfs|ext4|ext3|ext2|squashfs) (?:ro|rw) 0 0', line)
+                if match is None or match[1] in seen:
+                    raise ValueError('snapshot mounts')
+                seen.add(match[1])
+        if snapshot['status'] == 'error' and row['status'] != 'unobserved':
+            raise ValueError('snapshot fallback')
+    complete = all(row['status'] == 'ok' for row in files.values())
+    if (snapshot['status'] == 'ok') != complete or total > 16384:
+        raise ValueError('snapshot completeness')
+    if len(encoded(snapshot)) > 24576 or len(encoded(data)) > MAX_BOOT_READINESS_REPORT:
+        raise ValueError('snapshot size')
+    return data
 
 
 def verify_apk(path):
@@ -508,10 +977,10 @@ def verify_apk(path):
     if (not 1 <= version <= 2147483647 or len(sdk) != 1 or not 1 <= int(sdk[0]) <= 22
             or len(maximum) > 1 or (maximum and int(maximum[0]) < 22)):
         raise ValueError('APK version or minimum SDK')
-    signed = command([JAVA, '-jar', SIGNER_JAR, 'verify', '--verbose', '--print-certs',
+    signed = command([JAVA, '-jar', TOOLS / 'apksigner.jar', 'verify', '--verbose', '--print-certs',
                       '--min-sdk-version', '22', '--max-sdk-version', '22', path])
     certificates = re.findall(rb'^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$', signed, re.M)
-    expected = PLATFORM_SIGNER if version >= PLATFORM_FIRST_VERSION else bootstrap_signer()
+    expected = PLATFORM_SIGNER if version >= PLATFORM_FIRST_VERSION else LEGACY_SIGNER
     if certificates != [expected.encode('ascii')] or b'Verified using v1 scheme (JAR signing): true' not in signed:
         raise ValueError('APK signer or Android 22 verification')
     return version
@@ -580,13 +1049,16 @@ class MaintenanceStore:
         with self.lock:
             self.errors += 1
 
-    def verify_envelope(self, raw):
+    def _parse_envelope(self, raw):
         envelope = BASE.strict_json(raw)
         if not isinstance(envelope, dict) or set(envelope) != {'payload', 'signature'}:
             raise ValueError('release envelope')
         payload = unb64(envelope['payload'], 4096)
         signature = unb64(envelope['signature'], 1024)
         data = validate_payload(BASE.strict_json(payload))
+        return envelope, payload, signature, data
+
+    def _verify_signature(self, payload, signature):
         temporary = '.verify-' + secrets.token_hex(16)
         write_file(self.root, temporary, signature)
         key_fd = signature_fd = None
@@ -601,6 +1073,10 @@ class MaintenanceStore:
                 if descriptor is not None:
                     os.close(descriptor)
             os.unlink(temporary, dir_fd=self.root)
+
+    def verify_envelope(self, raw):
+        envelope, payload, signature, data = self._parse_envelope(raw)
+        self._verify_signature(payload, signature)
         return envelope, data
 
     def current(self):
@@ -611,12 +1087,14 @@ class MaintenanceStore:
         return self.verify_envelope(raw)
 
     def release(self):
-        current = self.current()
-        if current is None:
+        try:
+            raw = read_private(self.root, 'current.json', MAX_RELEASE)
+        except FileNotFoundError:
             return None
-        envelope, data = current
+        envelope, payload, signature, data = self._parse_envelope(raw)
         if data['expiresAt'] <= int(time.time()):
             return None
+        self._verify_signature(payload, signature)
         apk = self.apk(data['sha256'])
         if len(apk) != data['size']:
             raise ValueError('release artifact size')
@@ -650,6 +1128,136 @@ class MaintenanceStore:
         value = {'receivedAt': int(time.time()), 'report': validate_crash_report(data)}
         with self.lock:
             write_file(self.root, 'latest-crash-report.json', encoded(value), replace=True)
+
+    def uart_report(self, data):
+        value = {'receivedAt': int(time.time()), 'report': validate_uart_report(data)}
+        with self.lock:
+            write_file(self.root, 'latest-uart-report.json', encoded(value), replace=True)
+
+    def console_report(self, data):
+        value = {'receivedAt': int(time.time()), 'report': validate_console_report(data)}
+        with self.lock:
+            write_file(self.root, 'latest-console-report.json', encoded(value), replace=True)
+
+    def boot_readiness_report(self, data):
+        self._collection_report(data, media=False)
+
+    def media_capabilities_report(self, data):
+        self._collection_report(data, media=True)
+
+    def _collection_report(self, data, *, media):
+        validator = validate_media_capabilities_report if media else validate_boot_readiness_report
+        data = validator(data)
+        now = int(time.time())
+        bounded_integer(now, 0, 9223372036854775807)
+        latest_name = 'latest-media-capabilities-report.json' if media else 'latest-boot-readiness-report.json'
+        history_name = 'media-capabilities-report-history.json' if media else 'boot-readiness-report-history.json'
+        history_maximum = MAX_MEDIA_CAPABILITIES_HISTORY if media else MAX_BOOT_READINESS_HISTORY
+        report_maximum = MAX_MEDIA_CAPABILITIES_REPORT if media else MAX_BOOT_READINESS_REPORT
+        history_limit = MEDIA_CAPABILITIES_HISTORY_LIMIT if media else BOOT_READINESS_HISTORY_LIMIT
+        history_key = r'v56:[0-9a-f]{32}' if media else r'(?:v54:[0-9a-f]{64}|v55:[0-9a-f]{32})'
+
+        def identity(report):
+            digest = hashlib.sha256(encoded(report)).hexdigest()
+            if media:
+                key = 'v56:' + report['provenance']['collectionId']
+            else:
+                key = ('v55:' + report['provenance']['collectionId']) if report['schema'] == 2 else ('v54:' + digest)
+            return key, digest
+
+        with self.lock:
+            try:
+                history = BASE.strict_json(read_private(self.root, history_name, history_maximum))
+            except FileNotFoundError:
+                history = {'schema': 1, 'collections': []}
+            if (not isinstance(history, dict) or set(history) != {'schema', 'collections'}
+                    or type(history['schema']) is not int or history['schema'] != 1
+                    or not isinstance(history['collections'], list)
+                    or len(history['collections']) > history_limit):
+                raise ValueError('snapshot history')
+            records = {}
+            for entry in history['collections']:
+                if not isinstance(entry, dict) or set(entry) != {'key', 'sha256', 'receivedAt', 'lastReceivedAt'}:
+                    raise ValueError('snapshot history entry')
+                if (not isinstance(entry['key'], str)
+                        or re.fullmatch(history_key, entry['key']) is None
+                        or not isinstance(entry['sha256'], str) or re.fullmatch(DIGEST, entry['sha256']) is None
+                        or entry['key'] in records):
+                    raise ValueError('snapshot history identity')
+                bounded_integer(entry['receivedAt'], 0, 9223372036854775807)
+                bounded_integer(entry['lastReceivedAt'], entry['receivedAt'], 9223372036854775807)
+                if entry['key'].startswith('v54:') and entry['key'][4:] != entry['sha256']:
+                    raise ValueError('snapshot legacy identity')
+                records[entry['key']] = entry
+
+            def remember(report, first, last):
+                key, digest = identity(report)
+                if key in records:
+                    entry = records[key]
+                    if entry['sha256'] != digest:
+                        raise ValueError('snapshot collection conflict')
+                    entry['lastReceivedAt'] = max(entry['lastReceivedAt'], last)
+                else:
+                    while len(records) >= history_limit:
+                        evicted = history['collections'].pop(0)
+                        records.pop(evicted['key'], None)
+                    entry = {'key': key, 'sha256': digest, 'receivedAt': first, 'lastReceivedAt': last}
+                    history['collections'].append(entry)
+                    records[key] = entry
+                return entry
+
+            try:
+                previous = BASE.strict_json(read_private(self.root, latest_name, report_maximum))
+            except FileNotFoundError:
+                previous = None
+            if previous is not None:
+                if not isinstance(previous, dict) or set(previous) not in (
+                        {'receivedAt', 'report'}, {'receivedAt', 'lastReceivedAt', 'freshness', 'report'}):
+                    raise ValueError('snapshot stored report')
+                bounded_integer(previous['receivedAt'], 0, 9223372036854775807)
+                last = previous.get('lastReceivedAt', previous['receivedAt'])
+                bounded_integer(last, previous['receivedAt'], 9223372036854775807)
+                remember(validator(previous['report']), previous['receivedAt'], last)
+            entry = remember(data, now, now)
+            value = {'receivedAt': entry['receivedAt'], 'lastReceivedAt': entry['lastReceivedAt'],
+                     'freshness': {'state': 'unknown', 'bootContinuity': 'unverified',
+                                   'collectionTime': 'reported_attempt_start' if media or data['schema'] == 2 else 'unavailable'},
+                     'report': data}
+            raw_history = encoded(history)
+            if len(raw_history) > history_maximum:
+                raise ValueError('snapshot history size')
+            write_file(self.root, history_name, raw_history, replace=True)
+            write_file(self.root, latest_name, encoded(value), replace=True)
+
+    def factory_overlay_report(self, data):
+        value = {'receivedAt': int(time.time()), 'report': validate_factory_overlay_report(data)}
+        latest = 'latest-factory-overlay-report.json'
+        history_file = 'factory-overlay-report-history.json'
+        with self.lock:
+            try:
+                read_private(self.root, latest, MAX_REPORT)
+            except FileNotFoundError:
+                pass
+            try:
+                history = BASE.strict_json(read_private(self.root, history_file, MAX_REPORT))
+            except FileNotFoundError:
+                history = {'schema': 1, 'reports': []}
+            if (not isinstance(history, dict) or set(history) != {'schema', 'reports'}
+                    or type(history['schema']) is not int or history['schema'] != 1
+                    or not isinstance(history['reports'], list)
+                    or len(history['reports']) > FACTORY_OVERLAY_HISTORY_LIMIT):
+                raise ValueError('factory overlay history shape')
+            for entry in history['reports']:
+                if not isinstance(entry, dict) or set(entry) != {'receivedAt', 'report'}:
+                    raise ValueError('factory overlay history entry')
+                bounded_integer(entry['receivedAt'], 0, 9223372036854775807)
+                validate_factory_overlay_report(entry['report'])
+            history['reports'] = (history['reports'] + [value])[-FACTORY_OVERLAY_HISTORY_LIMIT:]
+            raw_history = encoded(history)
+            if len(raw_history) > MAX_REPORT:
+                raise ValueError('factory overlay history size')
+            write_file(self.root, history_file, raw_history, replace=True)
+            write_file(self.root, latest, encoded(value), replace=True)
 
     def ha_return_token(self):
         return self._ha_return_token
@@ -861,11 +1469,18 @@ class MaintenanceHandler(BASE.ReceiverHandler):
                 return self.reply(200, {'ok': True, 'id': created['id'], 'expiresAt': created['expiresAt']})
             if not self.authorized():
                 return self.reject(403)
-            if self.path not in {'/v1/report', '/v1/home-report', '/v1/startup-report',
-                                 '/v1/crash-report', '/v1/return-home/ack'}:
+            if self.path not in {'/v1/report', '/v1/home-report', '/v1/startup-report', '/v1/crash-report',
+                                 '/v1/uart-report', '/v1/factory-overlay-report', '/v1/console-report',
+                                 '/v1/boot-readiness-report', '/v1/media-capabilities-report',
+                                 '/v1/return-home/ack'}:
                 return self.reject(404)
             maximum = {'/v1/report': MAX_REPORT, '/v1/home-report': MAX_HOME_REPORT,
                        '/v1/startup-report': MAX_STARTUP_REPORT, '/v1/crash-report': MAX_CRASH_REPORT,
+                       '/v1/uart-report': MAX_UART_REPORT,
+                       '/v1/factory-overlay-report': MAX_FACTORY_OVERLAY_REPORT,
+                       '/v1/console-report': MAX_CONSOLE_REPORT,
+                       '/v1/boot-readiness-report': MAX_BOOT_READINESS_REPORT,
+                       '/v1/media-capabilities-report': MAX_MEDIA_CAPABILITIES_REPORT,
                        '/v1/return-home/ack': MAX_RETURN_HOME}[self.path]
             payload = self.read_json_body(maximum)
             if self.path == '/v1/home-report':
@@ -874,6 +1489,16 @@ class MaintenanceHandler(BASE.ReceiverHandler):
                 self.server.store.startup_report(payload)
             elif self.path == '/v1/crash-report':
                 self.server.store.crash_report(payload)
+            elif self.path == '/v1/uart-report':
+                self.server.store.uart_report(payload)
+            elif self.path == '/v1/factory-overlay-report':
+                self.server.store.factory_overlay_report(payload)
+            elif self.path == '/v1/console-report':
+                self.server.store.console_report(payload)
+            elif self.path == '/v1/boot-readiness-report':
+                self.server.store.boot_readiness_report(payload)
+            elif self.path == '/v1/media-capabilities-report':
+                self.server.store.media_capabilities_report(payload)
             elif self.path == '/v1/return-home/ack':
                 self.server.store.acknowledge_return_home(validate_return_home_ack(payload))
             else:
@@ -941,22 +1566,25 @@ def main(argv=None):
             finally:
                 store.close()
             return 0
-        if not 1 <= args.lifetime <= 604800:
+        if type(args.lifetime) is not int or not 0 <= args.lifetime <= MAX_SERVER_LIFETIME:
             raise ValueError('server lifetime')
         server = MaintenanceServer(config, args.runtime)
     except (ValueError, TypeError, OSError, subprocess.SubprocessError):
         print('Panel maintenance operation failed; check private files and verification tools.', file=sys.stderr)
         return 1
-    timer = threading.Timer(args.lifetime, server.stop)
-    timer.daemon = True
-    timer.start()
+    timer = None
+    if args.lifetime > 0:
+        timer = threading.Timer(args.lifetime, server.stop)
+        timer.daemon = True
+        timer.start()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_: threading.Thread(target=server.stop, daemon=True).start())
     print('Panel maintenance server ready.', flush=True)
     try:
         server.serve_forever(poll_interval=0.2)
     finally:
-        timer.cancel()
+        if timer is not None:
+            timer.cancel()
         server.server_close()
     return 0
 

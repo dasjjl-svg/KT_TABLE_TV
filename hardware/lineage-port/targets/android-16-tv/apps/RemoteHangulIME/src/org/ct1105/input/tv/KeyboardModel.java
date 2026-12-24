@@ -24,6 +24,7 @@ public final class KeyboardModel {
     private Mode mode = Mode.KOREAN;
     private Mode alphabet = Mode.KOREAN;
     private boolean shifted;
+    private boolean keypadFocused;
     private int row;
     private int column;
     private Key[][] keys;
@@ -34,6 +35,8 @@ public final class KeyboardModel {
 
     public Mode mode() { return mode; }
     public boolean shifted() { return shifted; }
+    public boolean isKeypadFocused() { return keypadFocused; }
+    public void setKeypadFocused(boolean focused) { keypadFocused = focused; }
     public int row() { return row; }
     public int column() { return column; }
     public int rowCount() { return keys.length; }

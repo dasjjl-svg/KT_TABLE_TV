@@ -130,8 +130,18 @@ export class PanelInsights {
       return { items: forecastItems(rows, attributes || {}), updatedAt: new Date(this.now()).toISOString() };
     });
     if (!result) return empty;
-    const hour = Math.floor(this.now() / HOUR) * HOUR;
-    const items = result.items.filter(item => { const at = Date.parse(item.time); return at >= hour && at < hour + DAY; }).slice(0, 8);
+    const currentNow = this.now();
+    const hour = Math.floor(currentNow / HOUR) * HOUR;
+    const lateInHour = currentNow - hour >= 45 * 60000;
+    const windowItems = result.items.filter(item => {
+      const at = Date.parse(item.time);
+      return at >= hour && at < currentNow + DAY;
+    });
+    let items = lateInHour
+      ? windowItems.filter(item => Date.parse(item.time) > currentNow)
+      : windowItems.filter(item => Date.parse(item.time) >= Math.min(hour, currentNow - 10 * 60000));
+    if (!items.length) items = windowItems;
+    items = items.slice(0, 8);
     return items.length ? { available: true, source, updatedAt: result.updatedAt, items } : empty;
   }
 

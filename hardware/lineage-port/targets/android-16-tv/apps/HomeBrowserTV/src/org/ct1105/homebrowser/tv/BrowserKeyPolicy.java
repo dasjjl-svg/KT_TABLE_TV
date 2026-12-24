@@ -24,6 +24,7 @@ public final class BrowserKeyPolicy {
     public static final int KEY_NUMPAD_0 = 144;
     public static final int KEY_CHANNEL_UP = 166;
     public static final int KEY_CHANNEL_DOWN = 167;
+    public static final int KEY_BOOKMARK = 174;
     public static final int KEY_PROG_RED = 183;
     public static final int KEY_PROG_GREEN = 184;
     public static final int KEY_PROG_BLUE = 186;
@@ -56,7 +57,7 @@ public final class BrowserKeyPolicy {
 
     public enum Command {
         NONE,
-        MENU,
+        FOCUS_TOOLBAR,
         EDIT_ADDRESS,
         VOICE_SEARCH,
         TOGGLE_CURSOR,
@@ -144,9 +145,11 @@ public final class BrowserKeyPolicy {
         boolean typing = page && has(state, STATE_EDITABLE);
         boolean first = repeatCount == 0;
 
-        // 1. Menu / red key: top bar in OTT app mode, address entry otherwise
-        if (keyCode == KEY_MENU || keyCode == KEY_PROG_RED) {
-            return consume(first ? Command.MENU : Command.NONE);
+        // 1. Menu / bookmark / red key: jump to top toolbar from the page (or unhide it in OTT app mode),
+        //    and open the address input dialog when toolbar/tabBar already has focus (or on start/error cards).
+        if (keyCode == KEY_MENU || keyCode == KEY_BOOKMARK || keyCode == KEY_PROG_RED) {
+            if (!first) return consume(Command.NONE);
+            return consume((page || (immersive && !toolbar)) ? Command.FOCUS_TOOLBAR : Command.EDIT_ADDRESS);
         }
 
         // 2. Playback keys and OTT shortcuts. The number shortcuts need OTT app mode or a fullscreen video,
@@ -169,7 +172,9 @@ public final class BrowserKeyPolicy {
         if (keyCode == KEY_DPAD_UP || keyCode == KEY_DPAD_DOWN
                 || keyCode == BrowserUrlPolicy.KEY_DPAD_LEFT || keyCode == BrowserUrlPolicy.KEY_DPAD_RIGHT) {
             if (pointer) return consume(Command.POINTER_MOVE);
-            if (keyCode == KEY_DPAD_DOWN && toolbar && web && !overlay) return consume(Command.FOCUS_PAGE);
+            if (keyCode == KEY_DPAD_DOWN && toolbar && web && !overlay) {
+                return consume(first ? Command.FOCUS_PAGE : Command.NONE);
+            }
             return VIEW;
         }
         if (keyCode == BrowserUrlPolicy.KEY_DPAD_CENTER || keyCode == BrowserUrlPolicy.KEY_ENTER

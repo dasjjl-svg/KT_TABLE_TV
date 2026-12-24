@@ -13,6 +13,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
 
 #include "rtk_scaler.h"
 
@@ -29,8 +36,58 @@ static void usage(const char *prog)
             "  osdmenu   <1..4>     Scaler OSD key press (VCP 0xE3)\n"
             "  redgain   <0..100>   Red channel gain (VCP 0x16)\n"
             "  greengain <0..100>   Green channel gain (VCP 0x18)\n"
-            "  bluegain  <0..100>   Blue channel gain (VCP 0x1A)\n",
+            "  bluegain  <0..100>   Blue channel gain (VCP 0x1A)\n"
+            "  ir-repeat <ms> <ms>  Tune hix5hd2-ir EV_REP delay/period via EVIOCSREP\n",
             prog, RTK_SAFE_MIN_AWAKE_PWM);
+}
+
+static int configure_ir_repeat(int delay_ms, int period_ms, FILE *mock_fp)
+{
+    if (delay_ms < 50 || delay_ms > 2000 || period_ms < 20 || period_ms > 1000)
+        return -EINVAL;
+    if (mock_fp) {
+        fprintf(mock_fp, "IR_REPEAT delay_ms=%d period_ms=%d\n", delay_ms, period_ms);
+        return 0;
+    }
+#ifdef __linux__
+    DIR *dir = opendir("/sys/class/input");
+    if (!dir)
+        return -errno;
+    int updated = 0;
+    int last_err = -ENODEV;
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (strncmp(ent->d_name, "event", 5) != 0)
+            continue;
+        char name_path[128];
+        snprintf(name_path, sizeof(name_path), "/sys/class/input/%s/device/name", ent->d_name);
+        FILE *nfp = fopen(name_path, "r");
+        if (!nfp)
+            continue;
+        char dev_name[64] = {0};
+        (void)fgets(dev_name, sizeof(dev_name), nfp);
+        fclose(nfp);
+        if (!strstr(dev_name, "hix5hd2") && !strstr(dev_name, "RC for"))
+            continue;
+        char ev_path[64];
+        snprintf(ev_path, sizeof(ev_path), "/dev/input/%s", ent->d_name);
+        int fd = open(ev_path, O_RDWR | O_CLOEXEC);
+        if (fd < 0) {
+            last_err = -errno;
+            continue;
+        }
+        unsigned int rep[2] = { (unsigned int)delay_ms, (unsigned int)period_ms };
+        if (ioctl(fd, EVIOCSREP, rep) == 0)
+            updated++;
+        else
+            last_err = -errno;
+        close(fd);
+    }
+    closedir(dir);
+    return updated > 0 ? 0 : last_err;
+#else
+    return -ENOSYS;
+#endif
 }
 
 static int parse_int(const char *s, int *out)
@@ -85,6 +142,33 @@ int main(int argc, char **argv)
             usage(argv[0]);
             return 2;
         }
+    }
+
+    if (argi < argc && strcmp(argv[argi], "ir-repeat") == 0) {
+        int delay_ms = 0, period_ms = 0;
+        if (argc - argi != 3 ||
+            parse_int(argv[argi + 1], &delay_ms) != 0 ||
+            parse_int(argv[argi + 2], &period_ms) != 0) {
+            fprintf(stderr, "Usage: ir-repeat <delay_ms> <period_ms>\n");
+            return 2;
+        }
+        if (mock_path) {
+            mock_fp = fopen(mock_path, "a");
+            if (!mock_fp) {
+                perror("fopen mock-log");
+                return 1;
+            }
+        }
+        int ir_rc = configure_ir_repeat(delay_ms, period_ms, mock_fp);
+        if (mock_fp)
+            fclose(mock_fp);
+        if (ir_rc != 0) {
+            fprintf(stderr, "ct1105_rtk_ctl: ir-repeat %d %d failed: %s (%d)\n",
+                    delay_ms, period_ms, strerror(-ir_rc), ir_rc);
+            return nonfatal ? 0 : 1;
+        }
+        printf("OK cmd=ir-repeat delay_ms=%d period_ms=%d\n", delay_ms, period_ms);
+        return 0;
     }
 
     if (argc - argi != 2) {

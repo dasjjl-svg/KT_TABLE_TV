@@ -41,17 +41,30 @@ export async function createPanelServer(config, { ha: injectedHa, runtime = join
       ? createNaverWeather({ location: weatherConfig.location || '서울' })
       : null;
   const maintenance = createPanelMaintenance({ directory: join(runtime, 'panel-maintenance'), ...(sendReturn ? { sendReturn } : {}) });
-  let last = null, reading = null, readAt = 0, busy = false;
+  let last = null, reading = null, readAt = 0, regCache = null, regAt = 0, busy = false;
   async function dashboard(force = false) {
     if (!force && last && Date.now() - readAt < 12000) return last;
-    if (reading) return reading;
+    if (reading && !force) return reading;
     reading = (async () => {
+      const needReg = force || !regCache || Date.now() - regAt >= 300000;
+      const wsTypes = needReg
+        ? ['get_states', 'config/entity_registry/list', 'config/device_registry/list', 'config/area_registry/list', 'config_entries/get']
+        : ['get_states'];
       const [data, naver] = await Promise.all([
-        ha.websocket(['get_states', 'config/entity_registry/list', 'config/device_registry/list', 'config/area_registry/list', 'config_entries/get']),
+        ha.websocket(wsTypes),
         naverWeather ? naverWeather.read().catch(() => null) : Promise.resolve(null),
       ]);
-      const states = data.get_states || [], registry = data['config/entity_registry/list'] || [];
-      const view = buildDashboard(states, registry, data['config/device_registry/list'] || [], data['config/area_registry/list'] || [], data['config_entries/get'] || [], config);
+      if (needReg) {
+        regCache = {
+          entities: data['config/entity_registry/list'] || [],
+          devices: data['config/device_registry/list'] || [],
+          areas: data['config/area_registry/list'] || [],
+          entries: data['config_entries/get'] || [],
+        };
+        regAt = Date.now();
+      }
+      const states = data.get_states || [], registry = regCache.entities;
+      const view = buildDashboard(states, registry, regCache.devices, regCache.areas, regCache.entries, config);
       const weather = selectedWeatherState(states, new Map(registry.map(item => [item.entity_id, item])));
       const useNaver = Boolean(naver?.weather?.available);
       if (useNaver) view.weather = naver.weather;
@@ -66,9 +79,10 @@ export async function createPanelServer(config, { ha: injectedHa, runtime = join
   }
   async function runScene(entityId) {
     if (!ha.connected) throw new Error('Home Assistant 연결이 필요합니다.');
-    const view = await dashboard(true);
+    const view = last || await dashboard(false);
     validateSceneRun({ entityId }, view.scenes);
     await ha.request('/api/services/scene/turn_on', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entity_id: entityId }) });
+    readAt = 0;
   }
   const server = http.createServer({ maxHeaderSize: 16384 }, async (req, res) => {
     applySecurityHeaders(res, { development: false });
@@ -82,11 +96,13 @@ export async function createPanelServer(config, { ha: injectedHa, runtime = join
       if (req.method === 'GET' && path === '/api/health') return json(res, 200, { ok: true, connected: ha.connected });
       if (req.method === 'GET' && path === '/api/panel-maintenance') return json(res, 200, await maintenance.snapshot());
       if (req.method === 'GET' && path === '/api/dashboard') {
+        const fresh = url.searchParams.get('fresh') === '1', compact = url.searchParams.get('compact') === '1';
         let error = null, available = false, view = last || { rooms: config.rooms.map(room => ({ id: room.id, name: room.name, temperature: null, humidity: null, co2: null })), devices: [], scenes: [], integrations: [] };
-        if (ha.connected) try { view = await dashboard(); available = true; } catch { error = 'Home Assistant에 연결하지 못했습니다.'; }
+        if (ha.connected) try { view = await dashboard(fresh); available = true; } catch { error = 'Home Assistant에 연결하지 못했습니다.'; }
         else error = '서버에서 Home Assistant 연결을 완료하세요.';
         if (!available) await features.observe(null, { reliable: false });
-        return json(res, 200, { ...view, ...features.snapshot(available ? view : null), roomConfig: config.rooms, mode: available ? 'live' : 'unavailable', connected: ha.connected, serverReachable: available, error, csrfToken: csrf, weekly: available ? weekly.snapshot(view, { co2Threshold: features.settings().co2Threshold }) : null, maintenance: await maintenance.snapshot() });
+        const roomsOut = compact ? (view.rooms || []).map(({ histories, history, ...rest }) => rest) : view.rooms;
+        return json(res, 200, { ...view, rooms: roomsOut, ...features.snapshot(available ? view : null), roomConfig: config.rooms, mode: available ? 'live' : 'unavailable', connected: ha.connected, serverReachable: available, error, csrfToken: csrf, weekly: (!compact && available) ? weekly.snapshot(view, { co2Threshold: features.settings().co2Threshold }) : null, maintenance: await maintenance.snapshot() });
       }
       if (req.method === 'GET' && path === '/auth/start') {
         if (req.headers.host !== `localhost:${port}`) return redirect(res, origin + '/auth/start');
@@ -134,7 +150,7 @@ export async function createPanelServer(config, { ha: injectedHa, runtime = join
       res.end(req.method === 'HEAD' ? undefined : raw);
     } catch { if (!res.headersSent) json(res, 502, { error: '요청 결과를 확인하지 못했습니다. 연결과 장면 설정을 확인하세요.' }); else res.end(); }
   });
-  server.requestTimeout = 20000; server.headersTimeout = 10000; server.maxConnections = 64;
+  server.requestTimeout = 180000; server.headersTimeout = 10000; server.maxConnections = 64;
   return { server, stop() { server.close(); server.closeAllConnections(); } };
 }
 

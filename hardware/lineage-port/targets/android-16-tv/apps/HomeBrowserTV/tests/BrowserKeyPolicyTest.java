@@ -43,6 +43,7 @@ public final class BrowserKeyPolicyTest {
     private static final int NUMPAD_ENTER = BrowserUrlPolicy.KEY_NUMPAD_ENTER;
     private static final int SPACE = BrowserUrlPolicy.KEY_SPACE;
     private static final int MENU = BrowserKeyPolicy.KEY_MENU;
+    private static final int BOOKMARK = BrowserKeyPolicy.KEY_BOOKMARK;
     private static final int SEARCH = BrowserKeyPolicy.KEY_SEARCH;
     private static final int PAGE_UP = BrowserKeyPolicy.KEY_PAGE_UP;
     private static final int PAGE_DOWN = BrowserKeyPolicy.KEY_PAGE_DOWN;
@@ -120,7 +121,7 @@ public final class BrowserKeyPolicyTest {
     private static void pressTable() {
         // --- The page has focus: shortcuts no longer wait behind the WebView ---------------------------------
         for (int state : new int[]{W | P | C, W | P}) {
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs(Command.FOCUS_TOOLBAR, state, 0, MENU, BOOKMARK, RED);
             runs(Command.EDIT_ADDRESS, state, 0, K0, BrowserKeyPolicy.KEY_NUMPAD_0);
             runs(Command.VOICE_SEARCH, state, 0, SEARCH, BrowserKeyPolicy.KEY_ASSIST, BrowserKeyPolicy.KEY_VOICE_ASSIST);
             runs(Command.TOGGLE_CURSOR, state, 0, STAR);
@@ -141,11 +142,11 @@ public final class BrowserKeyPolicyTest {
             untouched(state, 0, K1, K4, K5, K6, K7, K8, K9, BrowserUrlPolicy.KEY_NUMPAD_4, SPACE, INFO);
             untouched(state, 0, BACK, VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, DEL, LETTER_A, 86 /* MEDIA_STOP */);
         }
-        // The tab bar (or nothing) has the focus: the page keys scroll the page from here
+        // The unfocused web frame: the page keys scroll the page from here, and MENU/BOOKMARK opens address entry
         for (int state : new int[]{W | C, W}) {
             runs(Command.PAGE_UP, state, 0, PAGE_UP, CHANNEL_UP);
             runs(Command.PAGE_DOWN, state, 0, PAGE_DOWN, CHANNEL_DOWN);
-            runs(Command.EDIT_ADDRESS, state, 0, K0);
+            runs(Command.EDIT_ADDRESS, state, 0, K0, MENU, BOOKMARK, RED);
             untouched(state, 0, K4, SPACE, BACK);
         }
 
@@ -158,7 +159,7 @@ public final class BrowserKeyPolicyTest {
             plays(OttMediaAction.SKIP_INTRO_OR_NEXT, state, 0, K8, BrowserUrlPolicy.KEY_NUMPAD_8, YELLOW);
             plays(OttMediaAction.SHOW_SHORTCUT_GUIDE, state, 0, K9, BrowserUrlPolicy.KEY_NUMPAD_9, INFO);
             plays(OttMediaAction.TOGGLE_PLAY_PAUSE, state, 0, SPACE, PLAY_PAUSE);
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs((state & T) != 0 ? Command.EDIT_ADDRESS : Command.FOCUS_TOOLBAR, state, 0, MENU, BOOKMARK, RED);
             runs(Command.TOGGLE_CURSOR, state, 0, STAR);
             runs(Command.TOGGLE_DESKTOP, state, 0, POUND, BLUE);
             runs(Command.RELOAD, state, 0, GREEN);
@@ -189,7 +190,7 @@ public final class BrowserKeyPolicyTest {
             toView(state, 3, K0, K4, STAR, POUND, SPACE);
             untouched(state, 0, DEL, LETTER_A, BACK, VOLUME_UP);
             // Keys that cannot type keep working
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs(Command.FOCUS_TOOLBAR, state, 0, MENU, BOOKMARK, RED);
             runs(Command.VOICE_SEARCH, state, 0, SEARCH);
             // ... except reload, desktop mode and new tab, which would drop the typed text
             toView(state, 0, GREEN, BLUE);
@@ -219,14 +220,15 @@ public final class BrowserKeyPolicyTest {
         runs(Command.POINTER_CLICK, W | C | E, 0, ENTER);
         runs(Command.EDIT_ADDRESS, W | P | C | E | X, 0, K0);
 
-        // --- Toolbar has focus -------------------------------------------------------------------------------------
+        // --- Toolbar or multi-tab bar has focus (STATE_TOOLBAR_FOCUSED) -----------------------------------------
         for (int state : new int[]{W | T | C, W | T, W | T | C | I}) {
             toView(state, 0, DPAD_UP, LEFT, RIGHT, OK, ENTER, NUMPAD_ENTER);
             runs(Command.FOCUS_PAGE, state, 0, DPAD_DOWN);
+            runs(Command.NONE, state, 1, DPAD_DOWN);
             runs(Command.PAGE_UP, state, 0, PAGE_UP, CHANNEL_UP);
             runs(Command.PAGE_DOWN, state, 0, PAGE_DOWN, CHANNEL_DOWN);
             runs(Command.PAGE_DOWN, state, 5, PAGE_DOWN, CHANNEL_DOWN);
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs(Command.EDIT_ADDRESS, state, 0, MENU, BOOKMARK, RED);
             plays(OttMediaAction.TOGGLE_PLAY_PAUSE, state, 0, PLAY_PAUSE);
         }
         runs(Command.EDIT_ADDRESS, W | T | C, 0, K0);
@@ -235,7 +237,8 @@ public final class BrowserKeyPolicyTest {
         // --- Empty tab: no WebView, the start card or the toolbar has focus ---------------------------------------------
         for (int state : new int[]{0, C, T | C, C | I}) {
             toView(state, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER);
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs((state & I) != 0 && (state & T) == 0 ? Command.FOCUS_TOOLBAR : Command.EDIT_ADDRESS,
+                    state, 0, MENU, BOOKMARK, RED);
             runs(Command.VOICE_SEARCH, state, 0, SEARCH);
             runs(Command.TOGGLE_CURSOR, state, 0, STAR);
             runs(Command.TOGGLE_DESKTOP, state, 0, POUND, BLUE);
@@ -249,7 +252,8 @@ public final class BrowserKeyPolicyTest {
         // --- Error card covers the page: its buttons get D-pad and OK, the page gets nothing ---------------------------
         for (int state : new int[]{W | C | X, W | X, C | X, W | C | I | X, W | C | E | X, W | P | C | E | X}) {
             toView(state, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER);
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs((state & I) != 0 && (state & T) == 0 ? Command.FOCUS_TOOLBAR : Command.EDIT_ADDRESS,
+                    state, 0, MENU, BOOKMARK, RED);
             runs(Command.RELOAD, state, 0, GREEN);
             runs(Command.TOGGLE_CURSOR, state, 0, STAR);
             untouched(state, 0, PAGE_UP, PAGE_DOWN, CHANNEL_UP, CHANNEL_DOWN, PLAY_PAUSE, REWIND, K4, K5, SPACE);
@@ -269,7 +273,7 @@ public final class BrowserKeyPolicyTest {
             plays(OttMediaAction.SHOW_SHORTCUT_GUIDE, state, 0, K9, INFO);
             // Up and down stay with the page, the remote mouse cursor is never used in fullscreen
             toView(state, 0, DPAD_UP, DPAD_DOWN, PAGE_UP, PAGE_DOWN);
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs(Command.FOCUS_TOOLBAR, state, 0, MENU, BOOKMARK, RED);
             untouched(state, 0, K0, K1, BACK, VOLUME_UP);
         }
         // The D-pad transport of a fullscreen video does not yield to an editable element
@@ -281,7 +285,7 @@ public final class BrowserKeyPolicyTest {
         for (int state : new int[]{W | C | F, W | F, W | C | F | E, W | P | F}) {
             toView(state, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER, NUMPAD_ENTER, PAGE_UP, PAGE_DOWN);
             toView(state, 4, LEFT, RIGHT, OK);
-            runs(Command.MENU, state, 0, MENU, RED);
+            runs(Command.FOCUS_TOOLBAR, state, 0, MENU, BOOKMARK, RED);
             if ((state & E) == 0) {
                 runs(Command.RELOAD, state, 0, GREEN);
                 untouched(state, 0, YELLOW);
@@ -308,7 +312,7 @@ public final class BrowserKeyPolicyTest {
         // --- Held keys --------------------------------------------------------------------------------------------------
         // One-shot shortcuts run once; the held key stays consumed without running again
         for (int repeat : new int[]{1, 2, 8, 40}) {
-            runs(Command.NONE, W | P | C, repeat, MENU, RED, K0, SEARCH, STAR, POUND, BLUE, GREEN, YELLOW, PLAY_PAUSE);
+            runs(Command.NONE, W | P | C, repeat, MENU, BOOKMARK, RED, K0, SEARCH, STAR, POUND, BLUE, GREEN, YELLOW, PLAY_PAUSE);
             runs(Command.NONE, W | P | C | I, repeat, K5, K7, K8, K9, YELLOW, INFO, SPACE);
             runs(Command.NONE, W | C | F | V, repeat, OK, ENTER, K5);
             runs(Command.PAGE_DOWN, W | P | C, repeat, CHANNEL_DOWN);
@@ -345,9 +349,18 @@ public final class BrowserKeyPolicyTest {
         step("ott down", router, K4, DOWN, 0, 100L, false, W | P | C | I, Route.CONSUME, Command.MEDIA, OttMediaAction.SEEK_BACK_10);
         step("ott repeat", router, K4, DOWN, 1, 100L, W | P | C | I, Route.CONSUME, Command.NONE);
         step("ott up", router, K4, UP, 0, 100L, W | P | C | I, Route.CONSUME, Command.NONE);
-        step("menu down", router, MENU, DOWN, 0, 110L, W | P | C, Route.CONSUME, Command.MENU);
+        step("menu down on page focuses toolbar", router, MENU, DOWN, 0, 110L, W | P | C, Route.CONSUME, Command.FOCUS_TOOLBAR);
+        step("menu up on toolbar", router, MENU, UP, 0, 110L, W | T | C, Route.CONSUME, Command.NONE);
+        step("second menu down on toolbar/tabBar opens address dialog", router, MENU, DOWN, 0, 112L, W | T | C,
+                Route.CONSUME, Command.EDIT_ADDRESS);
         // The address dialog took the window focus: the framework cancels the press
-        step("menu canceled up", router, MENU, UP, 0, 110L, true, W | T | C, Route.CONSUME, Command.NONE, OttMediaAction.NONE);
+        step("menu canceled up", router, MENU, UP, 0, 112L, true, W | T | C, Route.CONSUME, Command.NONE, OttMediaAction.NONE);
+        step("bookmark down on page focuses toolbar", router, BOOKMARK, DOWN, 0, 114L, W | P | C,
+                Route.CONSUME, Command.FOCUS_TOOLBAR);
+        step("bookmark up on toolbar", router, BOOKMARK, UP, 0, 114L, W | T | C, Route.CONSUME, Command.NONE);
+        step("bookmark down on toolbar opens address dialog", router, BOOKMARK, DOWN, 0, 116L, W | T | C,
+                Route.CONSUME, Command.EDIT_ADDRESS);
+        step("bookmark up", router, BOOKMARK, UP, 0, 116L, W | T | C, Route.CONSUME, Command.NONE);
 
         // It stays consumed when the state changes while the key is held
         router = new Router();
@@ -371,7 +384,17 @@ public final class BrowserKeyPolicyTest {
         step("toolbar left repeat after focus moved to the page", router, LEFT, DOWN, 1, 330L, W | P | C, Route.VIEW, Command.NONE);
         step("toolbar left up", router, LEFT, UP, 0, 330L, W | P | C, Route.VIEW, Command.NONE);
 
-        // Toolbar: down moves the focus to the page; holding on drives the cursor, never the page itself
+        // Toolbar -> tabBar -> page: holding DPAD_DOWN after landing on tabBar (still W | T | C) does not overshoot into web
+        router = new Router();
+        step("toolbar down to tabBar", router, DPAD_DOWN, DOWN, 0, 410L, W | T | C, Route.CONSUME, Command.FOCUS_PAGE);
+        step("held on tabBar does not overshoot", router, DPAD_DOWN, DOWN, 1, 410L, W | T | C, Route.CONSUME, Command.NONE);
+        step("released on tabBar", router, DPAD_DOWN, UP, 0, 410L, W | T | C, Route.CONSUME, Command.NONE);
+        step("tabBar left goes to tab button, not cursor", router, LEFT, DOWN, 0, 412L, W | T | C, Route.VIEW, Command.NONE);
+        step("tabBar left up", router, LEFT, UP, 0, 412L, W | T | C, Route.VIEW, Command.NONE);
+        step("tabBar ok clicks tab button, not cursor", router, OK, DOWN, 0, 414L, W | T | C, Route.VIEW, Command.NONE);
+        step("tabBar ok up", router, OK, UP, 0, 414L, W | T | C, Route.VIEW, Command.NONE);
+        step("tabBar down to page", router, DPAD_DOWN, DOWN, 0, 416L, W | T | C, Route.CONSUME, Command.FOCUS_PAGE);
+        step("tabBar down up", router, DPAD_DOWN, UP, 0, 416L, W | P | C, Route.CONSUME, Command.NONE);
         router = new Router();
         step("toolbar down", router, DPAD_DOWN, DOWN, 0, 400L, W | T | C, Route.CONSUME, Command.FOCUS_PAGE);
         step("held, cursor on", router, DPAD_DOWN, DOWN, 1, 400L, W | P | C, Route.CONSUME, Command.POINTER_MOVE);

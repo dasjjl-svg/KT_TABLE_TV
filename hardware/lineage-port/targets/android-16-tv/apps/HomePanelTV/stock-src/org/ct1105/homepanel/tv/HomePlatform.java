@@ -18,6 +18,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.widget.Toast;
 
 abstract class HomePlatform extends Activity {
     static final boolean SHOW_LAUNCHER_TOOLS = false;
@@ -89,5 +90,30 @@ abstract class HomePlatform extends Activity {
 
     final boolean handleMuteKey(int repeat) {
         return false;
+    }
+
+    private Toast volumeToast;
+
+    final void showVolumeToast(String text) {
+        if (volumeToast != null) {
+            volumeToast.cancel();
+        }
+        volumeToast = Toast.makeText(getApplicationContext(), text, Toast.LENGTH_SHORT);
+        volumeToast.show();
+    }
+
+    final void cancelVolumeToast() {
+        if (volumeToast != null) {
+            volumeToast.cancel();
+            volumeToast = null;
+        }
+    }
+
+    final boolean canWriteSystemSettings() {
+        return true;
+    }
+
+    final Intent buildManageWriteSettingsIntent() {
+        return null;
     }
 }

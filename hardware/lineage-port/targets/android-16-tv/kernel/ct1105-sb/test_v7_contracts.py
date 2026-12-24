@@ -175,11 +175,11 @@ class V7ContractTests(unittest.TestCase):
             nodes[0].write_text("128\n")
             # A missing second disk must not stop the script (set -eu).
             subprocess.run(["/bin/sh", "-eu", "-c", command], check=True)
-            self.assertEqual(nodes[0].read_text(), "1024\n")
+            self.assertEqual(nodes[0].read_text(), "256\n")
             nodes[1].parent.mkdir(parents=True)
             nodes[1].write_text("128\n")
             subprocess.run(["/bin/sh", "-eu", "-c", command], check=True)
-            self.assertEqual([node.read_text() for node in nodes], ["1024\n"] * 2)
+            self.assertEqual([node.read_text() for node in nodes], ["256\n"] * 2)
 
     def test_display_v7_prepare_sets_the_dalvik_heap_before_anything_can_fail(self) -> None:
         txt = (HERE / "display_v7_prepare.sh").read_text(encoding="utf-8")

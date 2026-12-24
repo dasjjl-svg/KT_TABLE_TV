@@ -110,16 +110,21 @@ export class WeeklyEnvironment {
           if (!sensors.includes(id) || rows.length > 100000 || rows.some(row => row?.entity_id && row.entity_id !== id)) continue;
           byEntity.set(id, rows);
         }
-        cache.value = { byEntity, ...window }; cache.expires = this.now() + 15 * 60000;
+        cache.value = { byEntity, ...window, summaries: new Map() }; cache.expires = this.now() + 15 * 60000;
       }).catch(() => { cache.value = null; cache.expires = this.now() + 60000; }).finally(() => { cache.pending = null; });
     }
     if (cache.pending) await cache.pending;
     if (!cache.value) return base;
-    const { byEntity, start, end } = cache.value;
+    const { byEntity, start, end, summaries: summaryCache } = cache.value;
+    const summaryKey = JSON.stringify([rooms.map(room => [room.id, safeName(room.name) || room.id, room.temperatureEntity, room.humidityEntity, room.co2Entity]), threshold]);
+    if (summaryCache.has(summaryKey)) return summaryCache.get(summaryKey);
     const summaries = rooms.map(room => ({ id: room.id, name: safeName(room.name) || room.id, metrics: Object.fromEntries(KINDS.map(kind => [kind,
       summarizeWeeklyMetric(byEntity.get(room[`${kind}Entity`]) || [], kind, { start, end, co2Threshold: threshold }),
     ])) }));
-    return { ...base, available: summaries.some(room => KINDS.some(kind => room.metrics[kind].available)), updatedAt: new Date(end).toISOString(),
+    const computed = { ...base, available: summaries.some(room => KINDS.some(kind => room.metrics[kind].available)), updatedAt: new Date(end).toISOString(),
       start: new Date(start).toISOString(), end: new Date(end).toISOString(), rooms: summaries };
+    if (summaryCache.size >= 8) summaryCache.clear();
+    summaryCache.set(summaryKey, computed);
+    return computed;
   }
 }

@@ -17,10 +17,10 @@ function usable(d){return d?.mode==='live'&&d.connected===true&&d.serverReachabl
 function projectWeather(w){
   if(w?.available!==true)return null;
   const display=value=>typeof value==='string'?value.trim().slice(0,80):'';
-  const condition=display(w.condition)||null,temperatureC=Number.isFinite(w.temperatureC)?w.temperatureC:null;
+  const condition=display(w.condition)||null,conditionCode=display(w.conditionCode).slice(0,32)||null,temperatureC=Number.isFinite(w.temperatureC)?w.temperatureC:null;
   if(!condition&&temperatureC===null)return null;
   const updatedAt=typeof w.updatedAt==='string'&&w.updatedAt.length<=40&&Number.isFinite(Date.parse(w.updatedAt))?w.updatedAt:null;
-  return {available:true,name:display(w.name)||'현재 날씨',condition,temperatureC,source:display(w.source)||'Home Assistant',updatedAt};
+  return {available:true,name:display(w.name)||'현재 날씨',condition, ...(conditionCode?{conditionCode}:{}),temperatureC,source:display(w.source)||'Home Assistant',updatedAt};
 }
 function projectWasher(w){
   const display=value=>typeof value==='string'?value.trim().slice(0,80):'';
@@ -85,13 +85,13 @@ function projectMobile(value){
   const status=['waiting-for-phone','ready','choose-phone','unavailable'].includes(value?.status)?value.status:'waiting-for-phone';
   return {available:value?.available===true,enabled:value?.enabled===true,status,lastSentAt:validTime(value?.lastSentAt),error:value?.error?displayText(value.error,180):null};
 }
-export function projectState(d,config){const ready=usable(d);const sceneIds=new Set(config.rooms.flatMap(room=>Object.values(room.scenes)).filter(Boolean));return {
+export function projectState(d,config,{compact=false}={}){const ready=usable(d);const sceneIds=new Set(config.rooms.flatMap(room=>Object.values(room.scenes)).filter(Boolean));return {
   roomConfig:config.rooms,
   mode:ready?'live':'unavailable',connected:ready,serverReachable:d?.serverReachable===true,updatedAt:d?.updatedAt||null,
   error:ready?null:'Home Assistant 연결을 확인해 주세요.',
   weather:ready?projectWeather(d.weather):null,
   forecast:projectForecast(ready?d.forecast:null),
-  weekly:ready?projectWeekly(d.weekly,config):null,
+  weekly:(!compact&&ready)?projectWeekly(d.weekly,config):null,
   mobileNotifications:projectMobile(d?.mobileNotifications),
   maintenance:projectMaintenanceSummary(d?.maintenance),
   notifications:(Array.isArray(d?.notifications)?d.notifications:[]).filter(n=>n&&featureId(n.id)&&['co2','connection'].includes(n.kind)).slice(0,20).map(n=>({id:n.id,kind:n.kind,title:displayText(n.title,100),message:displayText(n.message,300),since:validTime(n.since)})),
@@ -102,7 +102,7 @@ export function projectState(d,config){const ready=usable(d);const sceneIds=new 
     const hasCo2=typeof r.co2Entity==='string'&&r.co2Entity.startsWith('sensor.');
     return {id:r.id,name:config.rooms.find(room=>room.id===r.id).name,temperature:Number.isFinite(r.temperature)?r.temperature:null,humidity:Number.isFinite(r.humidity)?r.humidity:null,
       hasCo2,co2:hasCo2&&Number.isFinite(r.co2)&&r.co2>=0?r.co2:null,
-      histories:{humidity:projectHistory(r.histories?.humidity,'humidity'),co2:hasCo2?projectHistory(r.histories?.co2,'co2'):[]}};
+      ...(compact?{}:{histories:{humidity:projectHistory(r.histories?.humidity,'humidity'),co2:hasCo2?projectHistory(r.histories?.co2,'co2'):[]}})};
   }):[],
   scenes:ready?(d.scenes||[]).filter(s=>sceneIds.has(s.entityId)).map(s=>({entityId:s.entityId,name:s.name,room:s.room,available:s.available===true})):[]
 };}
@@ -145,7 +145,7 @@ export function createLegacyServer({host,port=4181,device,config,html,alertScrip
   }
   function sessionCookie(){return `genie_legacy=${auth.session}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0,Math.floor(ttlMs/1000))}`;}
   const counters={opened:0,states:0,actions:0,errors:0};let busy=false,closing=false;
-  async function dashboard(){const r=await upstream(backend+'/api/dashboard',{signal:AbortSignal.timeout(12000),redirect:'error'});if(!r.ok)throw new Error('backend');return r.json();}
+  async function dashboard(qs=''){const r=await upstream(backend+'/api/dashboard'+qs,{signal:AbortSignal.timeout(12000),redirect:'error'});if(!r.ok)throw new Error('backend');return r.json();}
   const server=http.createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('Connection','close');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
@@ -153,7 +153,7 @@ export function createLegacyServer({host,port=4181,device,config,html,alertScrip
     const local=req.socket.remoteAddress===host;
     if(![host,device].includes(req.socket.remoteAddress)||req.headers.host!==`${host}:${port}`||!req.url.startsWith('/')||req.url.startsWith('//')||req.url.includes('\\'))return json(res,403,{error:'허용되지 않은 연결입니다.'});
     if(closing)return json(res,503,{error:'연결을 다시 열어 주세요.'});
-    let path;try{path=new URL(req.url,origin).pathname;}catch{return json(res,400,{error:'잘못된 경로입니다.'});}
+    let reqUrl,path;try{reqUrl=new URL(req.url,origin);path=reqUrl.pathname;}catch{return json(res,400,{error:'잘못된 경로입니다.'});}
     if(req.method==='GET'&&path==='/internal/status'&&local)return json(res,200,{ok:true,...counters});
     try{
       if(authFailed)return json(res,503,{error:'연결을 다시 열어 주세요.'});
@@ -182,7 +182,9 @@ export function createLegacyServer({host,port=4181,device,config,html,alertScrip
       if(req.method==='GET'&&path==='/washer-alerts.js'&&alertScript){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(alertScript);}
       if(req.method==='GET'&&path==='/offline-snapshot.js'&&snapshotScript){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(snapshotScript);}
       if(req.method==='GET'&&path==='/api/state'){
-        const d=await dashboard();counters.states++;return json(res,200,{...projectState(d,config),csrfToken:auth.csrf});
+        const fresh=reqUrl.searchParams.get('fresh')==='1',compact=reqUrl.searchParams.get('compact')==='1';
+        const qs=fresh&&compact?'?compact=1&fresh=1':compact?'?compact=1':fresh?'?fresh=1':'';
+        const d=await dashboard(qs);counters.states++;return json(res,200,{...projectState(d,config,{compact}),csrfToken:auth.csrf});
       }
       if(req.method==='POST'&&path==='/api/routines/run'){
         if(req.headers.origin!==origin||!equal(req.headers['x-csrf-token'],auth.csrf))return json(res,403,{error:'화면을 다시 열어 주세요.'});
@@ -245,7 +247,7 @@ export function createLegacyServer({host,port=4181,device,config,html,alertScrip
       return json(res,404,{error:'없는 경로입니다.'});
     }catch{counters.errors++;if(!res.headersSent)json(res,502,{error:'연결 결과를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'});else res.end();}
   });
-  server.requestTimeout=20000;server.headersTimeout=5000;server.timeout=25000;
+  server.requestTimeout=180000;server.headersTimeout=5000;server.timeout=185000;
   return {server,origin,counters,stop(){closing=true;server.close();server.closeAllConnections();}};
 }
 

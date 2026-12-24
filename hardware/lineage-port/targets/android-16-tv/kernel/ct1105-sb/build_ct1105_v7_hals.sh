@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT="${PROJECT_ROOT:?Set PROJECT_ROOT to your workspace root}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULT_PROJECT="$(cd "$SCRIPT_DIR/../../../../../.." && pwd)"
+PROJECT="${PROJECT_ROOT:-$DEFAULT_PROJECT}"
 WORK_HOST="$PROJECT/runtime/lineage-23.2/host/abi-linux-run02/work/ct1105-v7-hal-20261130"
 OUT_HOST="$PROJECT/runtime/lineage-23.2/boot-ct1105-sb-bringup/v7-hal-20261130"
 SB_K="$PROJECT/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb"
@@ -3002,8 +3004,8 @@ run_batch() {
   done
 }
 
-# 3a. Compile libavcdec (ARMv8-A Cortex-A53 SIMD + KEEP_THREADS_ACTIVE=1 + PTHREAD_AFFINITY)
-echo "[guest] Compiling libavcdec (Cortex-A53 ARMv8-A SIMD, KEEP_THREADS_ACTIVE=1)..."
+# 3a. Compile libavcdec (ARMv8-A Cortex-A53 SIMD + cond-wait worker sleep)
+echo "[guest] Compiling libavcdec (Cortex-A53 ARMv8-A SIMD)..."
 AVC_SRCS=(
   common/ih264_buf_mgr.c common/ih264_chroma_intra_pred_filters.c
   common/ih264_deblk_edge_filters.c common/ih264_disp_mgr.c
@@ -3056,7 +3058,7 @@ for f in "${AVC_SRCS[@]}"; do
   obj="$T/obj/c2/avc_${idx}_${f//\//_}.o"
   idx=$((idx + 1))
   "$CLANG_DIR/bin/clang" "${BASE_SYSLIB_FLAGS[@]}" "${SIMD_A53_FLAGS[@]}" \
-    -DANDROID -DARM -DDEFAULT_ARCH=D_ARCH_ARM_A9Q -DKEEP_THREADS_ACTIVE=1 \
+    -DANDROID -DARM -DDEFAULT_ARCH=D_ARCH_ARM_A9Q \
     -I"$T/src/libavc/common" -I"$T/src/libavc/decoder" \
     -I"$T/src/libavc/common/arm" -I"$T/src/libavc/decoder/arm" \
     -Wno-unused-variable -Wno-null-pointer-arithmetic -Wno-unused-parameter \
@@ -3069,8 +3071,8 @@ for f in "${AVC_SRCS[@]}"; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 
-# 3b. Compile libhevcdec (ARMv8-A Cortex-A53 SIMD + KEEP_THREADS_ACTIVE=1, omitting duplicate ithread.c)
-echo "[guest] Compiling libhevcdec (Cortex-A53 ARMv8-A SIMD, KEEP_THREADS_ACTIVE=1)..."
+# 3b. Compile libhevcdec (ARMv8-A Cortex-A53 SIMD, omitting duplicate ithread.c)
+echo "[guest] Compiling libhevcdec (Cortex-A53 ARMv8-A SIMD)..."
 HEVC_SRCS=(
   common/ihevc_buf_mgr.c common/ihevc_cabac_tables.c
   common/ihevc_chroma_intra_pred_filters.c common/ihevc_chroma_iquant_itrans_recon.c
@@ -3156,7 +3158,7 @@ for f in "${HEVC_SRCS[@]}"; do
   idx=$((idx + 1))
   "$CLANG_DIR/bin/clang" "${BASE_SYSLIB_FLAGS[@]}" "${SIMD_A53_FLAGS[@]}" \
     -D_LIB -DANDROID -DDISABLE_SEI -DDISABLE_NEONINTR -DARM -DARMGCC \
-    -DDEFAULT_ARCH=D_ARCH_ARM_A9Q -DKEEP_THREADS_ACTIVE=1 \
+    -DDEFAULT_ARCH=D_ARCH_ARM_A9Q \
     -I"$T/src/libhevc/common" -I"$T/src/libhevc/decoder" \
     -I"$T/src/libhevc/common/arm" -I"$T/src/libhevc/decoder/arm" \
     -Wno-constant-conversion -Wno-unused-parameter -Wno-unused-variable \
@@ -3296,7 +3298,7 @@ for src_file in "${C2_HAL_SRCS[@]}"; do
   "$CLANG_DIR/bin/clang++" "${BASE_SYSLIB_FLAGS[@]}" "${BASE_CXX_STD_INC[@]}" -std=c++20 \
     "${SIMD_A53_FLAGS[@]}" \
     -DANDROID -DBACKEND_NDK -DNO_C2_INPUT_SURFACE -D__ANDROID_APEX__ \
-    -DKEEP_THREADS_ACTIVE=1 -DVP9 '-DCODECNAME="c2.ct1105.av1.decoder"' \
+    -DVP9 '-DCODECNAME="c2.ct1105.av1.decoder"' \
     "${codec_flags[@]}" "${C2_INC[@]}" \
     -Wno-invalid-specialization -Wno-deprecated-anon-enum-enum-conversion \
     -Wno-unused-parameter -Wno-deprecated-declarations -Wno-sign-compare \

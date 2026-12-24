@@ -7,6 +7,12 @@
         <package android:name="org.smarttube.stable" />
         <package android:name="com.teamsmart.videomanager.tv" />
         <package android:name="com.google.android.youtube.tv" />
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
     <application android:label="인터넷" android:icon="@drawable/ic_launcher" android:allowBackup="false" android:hardwareAccelerated="true" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar" android:enableOnBackInvokedCallback="true">
         <activity android:name=".BrowserActivity" android:exported="true" android:screenOrientation="landscape" android:launchMode="singleTask" android:configChanges="keyboard|keyboardHidden|orientation|screenSize">

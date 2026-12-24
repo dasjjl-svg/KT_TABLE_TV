@@ -46,7 +46,8 @@
         android:icon="@drawable/ic_developer_mode"
         android:key="developer"
         android:title="개발자 옵션" />
-    <com.android.tv.settings.LongClickPreference
+    <Preference
+        android:fragment="com.android.tv.settings.about.RebootConfirmFragment"
         android:icon="@drawable/ic_restart_alt"
         android:key="reboot"
         android:title="다시 시작" />

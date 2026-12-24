@@ -23,6 +23,12 @@
 	 * zero-copy VDP G0 multi-window UI page-flipping & V0 NV12/NV21 video DMA-BUFs.
 	 */
 	reserved-memory {
+		/* Trim early 1080p ARGB8888 splash aperture (7.91 MiB) from 16 MiB to 8 MiB, reclaiming 8 MiB low DDR4. */
+		framebuffer@3e000000 {
+			reg = <0x0 0x3e000000 0x0 0x00800000>;
+			no-map;
+		};
+
 		vdp_cma: linux,cma@28000000 {
 			compatible = "shared-dma-pool";
 			reg = <0x0 0x28000000 0x0 0x0e000000>;

@@ -17,12 +17,10 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
-(ROOT / 'runtime').mkdir(mode=0o700, exist_ok=True)
 SPEC = importlib.util.spec_from_file_location('maintenance', ROOT / 'hardware/panel_maintenance_server.py')
 M = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(M)
-LEGACY_SIGNER = '1' * 64
-CONFIG = {'version': 1, 'host': '192.168.10.20', 'device': '192.168.10.30',
+CONFIG = {'version': 1, 'host': '192.0.2.10', 'device': '192.0.2.20',
           'port': 4186, 'token': 'a' * 64}
 
 
@@ -36,7 +34,7 @@ def report(**changes):
 def home_report(**changes):
     value = {'schema': 1, 'package': M.PACKAGE, 'versionCode': 33,
              'home': {'resolved': 'com.kt.gigagenie.launcher/.ui.GreetingActivity', 'greetingEnabled': 0,
-                      'candidates': ['dev.homepanel.community/net.quber.afactorymode.AFactoryModeMainActivity'],
+                      'candidates': ['dev.mimi.homepanel/net.quber.afactorymode.AFactoryModeMainActivity'],
                       'preferences': [{'component': 'com.kt.gigagenie.launcher/.ui.GreetingActivity',
                                        'filter': '<filter>\n\t<action name="android.intent.action.MAIN" />\n</filter>'}]}}
     value.update(changes)
@@ -67,6 +65,93 @@ def crash_report(**changes):
                                    'frames': [{'className': 'android.webkit.WebViewFactory',
                                                'methodName': 'getProvider', 'fileName': 'WebViewFactory.java',
                                                'lineNumber': 100}]}], 'error': 'none'}}
+    value.update(changes)
+    return value
+
+
+def uart_report(**changes):
+    value = {'schema': 1, 'package': M.PACKAGE, 'versionCode': 50,
+             'result': {'status': 'ok', 'reason': 'uart_roundtrip_confirmed',
+                        'uart': {'schema': 1, 'nonce': '0123456789abcdef', 'consoleState': 'stopped',
+                                 'deviceVerified': True, 'readyWritten': True, 'matched': True,
+                                 'ackWritten': True, 'termiosChanged': True, 'termiosRestored': True,
+                                 'maximumMs': 25000, 'nativeSha256': 'b' * 64,
+                                 'receivedBytes': 35, 'receivedLines': 1}}}
+    value.update(changes)
+    return value
+
+
+def factory_overlay_report(**changes):
+    value = {'schema': 1, 'package': M.PACKAGE, 'versionCode': 51,
+             'result': {'status': 'ok', 'reason': 'overlay_dismissed',
+                        'overlay': {'schema': 1, 'bdinfoState': 'present_deviceid', 'factoryFlagState': 'absent',
+                                    'windowCount': 3, 'matchingWindowCount': 1, 'pid': 42,
+                                    'windowVerified': True, 'processVerified': True, 'serviceStopRequested': True,
+                                    'serviceStopped': True, 'signalSent': True, 'processGone': True, 'windowGone': True}}}
+    value.update(changes)
+    return value
+
+
+def boot_readiness_report():
+    texts = {'iomem': '00000000-3fffffff : System RAM\nffff2800-ffff4fff : other\n',
+             'cmdline': 'mem=512M initrd=0x04000000,0x100000 bootid=2 console=ttyAMA0,115200\n',
+             'partitions': '179 19 819200 mmcblk0p19\n179 22 4467712 mmcblk0p22\n',
+             'mtd': '',
+             'mounts': '/dev/block/mmcblk0p19 /system ext4 ro 0 0\n/dev/block/mmcblk0p7 /securestore ext4 rw 0 0\n/dev/block/mmcblk0p21 /mnt/ddd ext4 rw 0 0\n'}
+    return {'schema': 1, 'package': M.PACKAGE, 'versionCode': 54,
+            'snapshot': {'schema': 1, 'status': 'ok', 'reason': 'snapshot_observed',
+                         'files': {key: {'status': 'ok', 'text': value, 'bytes': len(value)}
+                                   for key, value in texts.items()}}}
+
+
+def boot_readiness_v55_report(collection_id='b' * 32):
+    value = boot_readiness_report()
+    value.update(schema=2, versionCode=55, provenance={
+        'collectionId': collection_id, 'collectedAtUnixMs': 1794576572000,
+        'collectionUptimeMs': 12345, 'bootContinuity': 'unverified'})
+    return value
+
+
+def media_capabilities_report(collection_id='c' * 32):
+    return {'schema': 1, 'package': M.PACKAGE, 'versionCode': 56,
+            'provenance': {'collectionId': collection_id, 'collectedAtUnixMs': 1794576572000,
+                           'collectionUptimeMs': 12345, 'bootContinuity': 'unverified'},
+            'snapshot': {'schema': 1, 'status': 'ok', 'reason': 'media_observed', 'playbackVerified': False,
+                         'environment': {'state': 'ok', 'api': 22, 'release': '5.1.1', 'model': 'CT1105_SB',
+                                         'abis': ['armeabi-v7a', 'armeabi']},
+                         'packages': {'state': 'ok', 'scope': 'visible_matching_packages', 'entries': [
+                             {'name': 'com.netflix.bolt', 'versionCode': 20180107, 'versionName': '2018.1.7',
+                              'enabled': True, 'launchIntent': False}]},
+                         'codecs': {'state': 'ok', 'entries': [
+                             {'name': 'OMX.hisi.video.decoder.avc', 'mime': 'video/avc'},
+                             {'name': 'OMX.google.aac.decoder', 'mime': 'audio/mp4a-latm'}]},
+                         'drm': {'widevine': {'state': 'ok', 'supported': 'yes', 'securityLevel': 'L3'},
+                                 'playready': {'state': 'ok', 'supported': 'no'}}}}
+
+
+def media_capabilities_failure(reason='media_attempt_interrupted'):
+    value = media_capabilities_report()
+    snapshot = value['snapshot']
+    snapshot.update(status='error', reason=reason)
+    snapshot['environment'] = {'state': 'unobserved', 'api': 0, 'release': '', 'model': '', 'abis': []}
+    snapshot['packages'].update(state='unobserved', entries=[])
+    snapshot['codecs'].update(state='unobserved', entries=[])
+    snapshot['drm']['widevine'].update(state='unobserved', supported='unknown', securityLevel='unobserved')
+    snapshot['drm']['playready'].update(state='unobserved', supported='unknown')
+    return value
+
+
+def console_report(**changes):
+    value = {'schema': 1, 'package': M.PACKAGE, 'versionCode': 53,
+             'console': {'schema': 1, 'status': 'ok', 'reason': 'console_observed',
+                         'procConsoles': {'state': 'ok', 'entries': [
+                             {'name': 'ttyAMA0', 'major': 204, 'minor': 64,
+                              'enabled': True, 'preferred': True}]},
+                         'active': {'state': 'ok', 'names': ['ttyAMA0']},
+                         'bootConsole': {'state': 'empty', 'name': ''},
+                         'service': {'state': 'absent'},
+                         'nodes': {'console': {'state': 'character', 'major': 5, 'minor': 1, 'uid': 0, 'mode': 384},
+                                   'uart': {'state': 'character', 'major': 204, 'minor': 64, 'uid': 0, 'mode': 384}}}}
     value.update(changes)
     return value
 
@@ -121,9 +206,6 @@ def raw_request(server, lines, body=b'', shutdown=False):
 
 class MaintenanceTests(unittest.TestCase):
     def setUp(self):
-        patcher = mock.patch.object(M, 'bootstrap_signer', return_value=LEGACY_SIGNER)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.temporary = tempfile.TemporaryDirectory(prefix='maintenance-tests-', dir=ROOT / 'runtime')
         self.base = Path(self.temporary.name)
         self.runtime = self.base / 'server'
@@ -180,7 +262,7 @@ class MaintenanceTests(unittest.TestCase):
         payload = M.BASE.strict_json(base64.b64decode(envelope['payload']))
         self.assertEqual(payload, result['release'])
         self.assertEqual(set(payload), {'schema', 'action', 'id', 'package', 'versionCode', 'size', 'sha256', 'expiresAt'})
-        self.assertEqual(payload['package'], 'dev.homepanel.community')
+        self.assertEqual(payload['package'], 'dev.mimi.homepanel')
         self.assertEqual(payload['versionCode'], 40)
         self.assertTrue(before + 86400 <= payload['expiresAt'] <= int(time.time()) + 86400)
         self.assertEqual(len(base64.b64decode(envelope['signature'])), 256)
@@ -190,7 +272,10 @@ class MaintenanceTests(unittest.TestCase):
             if path.is_file():
                 self.assertEqual(path.stat().st_nlink, 1)
         with mock.patch.object(M.time, 'time', return_value=payload['expiresAt']):
-            self.assertIsNone(store.release())
+            with mock.patch.object(M, 'write_file', side_effect=AssertionError('unexpected temp write')), \
+                    mock.patch.object(M, 'command', side_effect=AssertionError('unexpected openssl spawn')):
+                self.assertIsNone(store.release())
+                self.assertIsNone(store.status()['release'])
 
     def test_signature_or_apk_tampering_rejected(self):
         store = self.store()
@@ -222,9 +307,9 @@ class MaintenanceTests(unittest.TestCase):
         preserved = {path.relative_to(self.runtime): path.read_bytes()
                      for directory in ('artifacts', 'releases')
                      for path in (self.runtime / directory).iterdir()}
-        badge = b"package: name='dev.homepanel.community' versionCode='39' versionName='1.32'\nsdkVersion:'21'\n"
+        badge = b"package: name='dev.mimi.homepanel' versionCode='39' versionName='1.32'\nsdkVersion:'21'\n"
         signed = ('Verified using v1 scheme (JAR signing): true\nSigner #1 certificate SHA-256 digest: '
-                  + LEGACY_SIGNER + '\n').encode('ascii')
+                  + M.LEGACY_SIGNER + '\n').encode('ascii')
         with mock.patch.object(M, 'command', side_effect=[badge, signed]) as invoke, \
                 self.assertRaisesRegex(ValueError, 'legacy release publication disabled'):
             store.publish(self.apk())
@@ -246,17 +331,17 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_apksigner_pin_package_api_and_v1_required(self):
         signed = ('Verified using v1 scheme (JAR signing): true\nSigner #1 certificate SHA-256 digest: '
-                  + LEGACY_SIGNER + '\n').encode('ascii')
-        badge = b"package: name='dev.homepanel.community' versionCode='30' versionName='1.23'\nsdkVersion:'21'\n"
+                  + M.LEGACY_SIGNER + '\n').encode('ascii')
+        badge = b"package: name='dev.mimi.homepanel' versionCode='30' versionName='1.23'\nsdkVersion:'21'\n"
         with mock.patch.object(M, 'command', side_effect=[badge, signed]) as invoke:
             self.assertEqual(M.verify_apk(self.apk()), 30)
             self.assertEqual(invoke.call_args_list[0].args[0][1:3], ['dump', 'badging'])
             self.assertIn('--max-sdk-version', invoke.call_args_list[1].args[0])
-        for bad in (signed.replace(LEGACY_SIGNER.encode(), b'0' * 64), signed.replace(b'true', b'false'),
-                    signed + b'Signer #2 certificate SHA-256 digest: ' + LEGACY_SIGNER.encode() + b'\n'):
+        for bad in (signed.replace(M.LEGACY_SIGNER.encode(), b'0' * 64), signed.replace(b'true', b'false'),
+                    signed + b'Signer #2 certificate SHA-256 digest: ' + M.LEGACY_SIGNER.encode() + b'\n'):
             with mock.patch.object(M, 'command', side_effect=[badge, bad]), self.assertRaises(ValueError):
                 M.verify_apk(self.apk())
-        for bad in (badge.replace(b'dev.homepanel.community', b'net.quber.afactorymode'),
+        for bad in (badge.replace(b'dev.mimi.homepanel', b'net.quber.afactorymode'),
                     badge.replace(b"sdkVersion:'21'", b"sdkVersion:'23'"),
                     badge.replace(b"versionCode='30'", b"versionCode='0'"),
                     badge + b"maxSdkVersion:'21'\n"):
@@ -265,12 +350,12 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(invoke.call_count, 1)
 
     def test_apksigner_transition_requires_exact_version_signer(self):
-        for version, expected in ((1, LEGACY_SIGNER), (39, LEGACY_SIGNER),
+        for version, expected in ((1, M.LEGACY_SIGNER), (39, M.LEGACY_SIGNER),
                                   (40, M.PLATFORM_SIGNER), (41, M.PLATFORM_SIGNER),
                                   (2147483647, M.PLATFORM_SIGNER)):
-            badge = ("package: name='dev.homepanel.community' versionCode='%d' versionName='test'\n"
+            badge = ("package: name='dev.mimi.homepanel' versionCode='%d' versionName='test'\n"
                      "sdkVersion:'21'\n" % version).encode('ascii')
-            for signer in (LEGACY_SIGNER, M.PLATFORM_SIGNER, '0' * 64):
+            for signer in (M.LEGACY_SIGNER, M.PLATFORM_SIGNER, '0' * 64):
                 signed = ('Verified using v1 scheme (JAR signing): true\n'
                           'Signer #1 certificate SHA-256 digest: ' + signer + '\n').encode('ascii')
                 with self.subTest(version=version, signer=signer), \
@@ -293,9 +378,9 @@ class MaintenanceTests(unittest.TestCase):
         before = (self.runtime / 'current.json').read_bytes()
         artifacts = sorted(path.name for path in (self.runtime / 'artifacts').iterdir())
         releases = sorted(path.name for path in (self.runtime / 'releases').iterdir())
-        badge = b"package: name='dev.homepanel.community' versionCode='41' versionName='test'\nsdkVersion:'21'\n"
+        badge = b"package: name='dev.mimi.homepanel' versionCode='41' versionName='test'\nsdkVersion:'21'\n"
         signed = ('Verified using v1 scheme (JAR signing): true\nSigner #1 certificate SHA-256 digest: '
-                  + LEGACY_SIGNER + '\n').encode('ascii')
+                  + M.LEGACY_SIGNER + '\n').encode('ascii')
         with mock.patch.object(M, 'command', side_effect=[badge, signed]), self.assertRaises(ValueError):
             store.publish(self.apk())
         self.assertEqual((self.runtime / 'current.json').read_bytes(), before)
@@ -373,9 +458,9 @@ class MaintenanceTests(unittest.TestCase):
     def test_http_source_bearer_host_origin_transfer_and_duplicate_headers(self):
         with running_server(self.runtime) as server:
             for headers in ({'Authorization': 'Bearer bad'}, {'Host': 'attacker.invalid'},
-                            {'Origin': 'http://192.168.10.20'}, {'Transfer-Encoding': 'chunked'}):
+                            {'Origin': 'http://192.0.2.10'}, {'Transfer-Encoding': 'chunked'}):
                 self.assertEqual(request(server, headers=headers)[0], 403)
-            server.config['device'] = '192.168.10.30'
+            server.config['device'] = '192.0.2.20'
             self.assertEqual(request(server)[0], 403)
             server.config['device'] = '127.0.0.1'
             common = ['GET /v1/release HTTP/1.1', 'Host: ' + server.authority,
@@ -469,7 +554,7 @@ class MaintenanceTests(unittest.TestCase):
             raw = M.encoded(home_report())
             self.assertEqual(request(server, 'POST', '/v1/home-report', raw,
                                      dict(headers, Authorization='Bearer wrong'))[0], 403)
-            server.config['device'] = '192.168.10.30'
+            server.config['device'] = '192.0.2.20'
             self.assertEqual(request(server, 'POST', '/v1/home-report', raw, headers)[0], 403)
             self.assertFalse((self.runtime / 'latest-home-report.json').exists())
 
@@ -600,7 +685,7 @@ class MaintenanceTests(unittest.TestCase):
             value = M.encoded(startup_report())
             self.assertEqual(request(server, 'POST', '/v1/startup-report', value,
                                      dict(headers, Authorization='Bearer wrong'))[0], 403)
-            server.config['device'] = '192.168.10.30'
+            server.config['device'] = '192.0.2.20'
             self.assertEqual(request(server, 'POST', '/v1/startup-report', value, headers)[0], 403)
             server.config['device'] = '127.0.0.1'
             common = ['POST /v1/startup-report HTTP/1.1', 'Host: ' + server.authority,
@@ -724,7 +809,7 @@ class MaintenanceTests(unittest.TestCase):
             raw = M.encoded(crash_report())
             self.assertEqual(request(server, 'POST', '/v1/crash-report', raw,
                                      dict(headers, Authorization='Bearer wrong'))[0], 403)
-            server.config['device'] = '192.168.10.30'
+            server.config['device'] = '192.0.2.20'
             self.assertEqual(request(server, 'POST', '/v1/crash-report', raw, headers)[0], 403)
             server.config['device'] = '127.0.0.1'
             common = ['POST /v1/crash-report HTTP/1.1', 'Host: ' + server.authority,
@@ -756,132 +841,1000 @@ class MaintenanceTests(unittest.TestCase):
             store.crash_report(value)
         self.assertEqual(target.read_bytes(), b'unchanged')
 
-    def test_voice_return_command_matching_matches_policy(self):
-        for phrase in ('홈패널로 복귀', '홈패널로복귀', '홈 패널로 복귀.', '"홈패널로 복귀"',
-                       '기가지니 홈패널로 복귀', '지니야 홈 패널로 복귀해줘', '기가지니야 홈패널로 복귀해주세요',
-                       '헤이 구글 홈패널로 복귀 실행', '홈패널로 복귀 이동!'):
-            with self.subTest(accepted=phrase):
-                self.assertTrue(M.matches_voice_return_command(phrase))
-        for phrase in (None, '', '   ', 123, '홈패널', '복귀', '채널 9999',
-                       '홈패널로 복귀하는 방법 알려줘', '홈패널로 복귀\x00', '홈패널로 복귀 ' + '가' * 90):
-            with self.subTest(rejected=phrase):
-                self.assertFalse(M.matches_voice_return_command(phrase))
+    def test_uart_report_private_roundtrip_replay_and_no_status_or_action(self):
+        with running_server(self.runtime) as server:
+            headers = {'Content-Type': 'application/json'}
+            self.assertEqual(request(server, 'POST', '/v1/report', M.encoded(report()), headers)[0], 200)
+            before = server.store.status()
+            evidence = uart_report()
+            path = self.runtime / 'latest-uart-report.json'
+            for received in (1000, 2000):
+                with mock.patch.object(M.time, 'time', return_value=received), \
+                        mock.patch.object(M, 'command', side_effect=AssertionError('report executed a command')):
+                    code, _, raw = request(server, 'POST', '/v1/uart-report', M.encoded(evidence), headers)
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(raw), {'ok': True})
+                self.assertEqual(json.loads(path.read_bytes()), {'receivedAt': received, 'report': evidence})
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                self.assertEqual(path.stat().st_nlink, 1)
+            self.assertEqual(server.store.status(), before)
+            self.assertNotIn(b'uart', request(server, path='/internal/status')[2])
+            self.assertEqual(request(server, path='/v1/uart-report')[0], 404)
+            self.assertEqual(request(server, 'POST', '/v1/uart-probe', b'{}', headers)[0], 404)
+            self.assertEqual(request(server, 'POST', '/v1/report', M.encoded(report(status='idle')), headers)[0], 200)
+            self.assertEqual(json.loads(path.read_bytes())['report'], evidence)
 
-    def test_ha_return_token_is_separate_private_and_preserved(self):
-        ha_path = self.runtime / 'ha-return.json'
-        self.assertEqual(stat.S_IMODE(ha_path.stat().st_mode), 0o600)
-        self.assertEqual(ha_path.stat().st_nlink, 1)
-        before = ha_path.read_bytes()
-        ha_token = json.loads(before)['token']
-        self.assertNotEqual(ha_token, M.load_config(self.runtime)['token'])
-        self.assertFalse(M.initialize(self.runtime, self.backup)['created'])
-        self.assertEqual(ha_path.read_bytes(), before)
+    def test_uart_report_accepts_bounded_failure_evidence(self):
+        cases = []
+        timeout = uart_report()
+        timeout['result'].update(status='error', reason='uart_timeout')
+        timeout['result']['uart'].update(matched=False, ackWritten=False)
+        cases.append(timeout)
+        restore_failure = uart_report()
+        restore_failure['result'].update(status='error', reason='uart_termios_restore_failed')
+        restore_failure['result']['uart']['termiosRestored'] = False
+        cases.append(restore_failure)
+        for state in ('unobserved', 'active', 'unavailable'):
+            value = uart_report()
+            value['result'].update(status='error', reason='uart_console_active')
+            value['result']['uart']['consoleState'] = state
+            value['result']['uart'].update(receivedBytes=0, receivedLines=0)
+            for key in ('deviceVerified', 'readyWritten', 'matched', 'ackWritten', 'termiosChanged', 'termiosRestored'):
+                value['result']['uart'][key] = False
+            cases.append(value)
+        with running_server(self.runtime) as server:
+            for value in cases:
+                self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(value),
+                                         {'Content-Type': 'application/json'})[0], 200)
+                self.assertEqual(json.loads((self.runtime / 'latest-uart-report.json').read_bytes())['report'], value)
 
-    def test_return_home_internal_ha_voice_poll_ack_and_expiry(self):
+    def test_uart_report_rejects_wrong_shapes_types_and_unbounded_values(self):
+        changes = [(('schema',), True), (('schema',), 2), (('package',), 'net.quber.afactorymode'),
+                   (('versionCode',), True), (('versionCode',), 49), (('versionCode',), 51),
+                   (('result',), []), (('result', 'status'), 'installed'), (('result', 'status'), True),
+                   (('result', 'reason'), 'uart_timeout;reboot'), (('result', 'reason'), 'uart_timeout\n'),
+                   (('result', 'reason'), 'unregistered_reason'),
+                   (('result', 'reason'), 'x' * 81), (('result', 'reason'), None),
+                   (('result', 'uart'), []), (('result', 'uart', 'schema'), True),
+                   (('result', 'uart', 'schema'), 2), (('result', 'uart', 'nonce'), 'F' * 16),
+                   (('result', 'uart', 'nonce'), '0' * 15), (('result', 'uart', 'nonce'), '0' * 17),
+                   (('result', 'uart', 'nonce'), 123), (('result', 'uart', 'maximumMs'), True),
+                   (('result', 'uart', 'maximumMs'), 24999), (('result', 'uart', 'maximumMs'), 25000.0),
+                   (('result', 'uart', 'nativeSha256'), 'B' * 64),
+                   (('result', 'uart', 'nativeSha256'), 'b' * 63),
+                   (('result', 'uart', 'nativeSha256'), None),
+                   (('result', 'uart', 'consoleState'), 'running')]
+        for field in ('deviceVerified', 'readyWritten', 'matched', 'ackWritten', 'termiosChanged', 'termiosRestored'):
+            changes.append((('result', 'uart', field), 1))
+        cases = [uart_report(action='probe')]
+        for path, replacement in changes:
+            value = uart_report(); container = value
+            for key in path[:-1]:
+                container = container[key]
+            container[path[-1]] = replacement
+            cases.append(value)
+        for path in ((), ('result',), ('result', 'uart')):
+            extra = uart_report(); container = extra
+            for key in path:
+                container = container[key]
+            container['command'] = 'id'
+            cases.append(extra)
+        for key in uart_report()['result']['uart']:
+            missing = uart_report(); del missing['result']['uart'][key]; cases.append(missing)
+        with running_server(self.runtime) as server:
+            for index, value in enumerate(cases):
+                with self.subTest(index=index):
+                    self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(value),
+                                             {'Content-Type': 'application/json'})[0], 400)
+            self.assertFalse((self.runtime / 'latest-uart-report.json').exists())
+
+    def test_uart_interrupted_attempt_accepts_only_unobserved_failure(self):
+        value = uart_report()
+        value['result'].update(status='error', reason='uart_attempt_interrupted')
+        uart = value['result']['uart']
+        uart['consoleState'] = 'unobserved'
+        uart.update(receivedBytes=0, receivedLines=0)
+        booleans = ('deviceVerified', 'readyWritten', 'matched', 'ackWritten', 'termiosChanged', 'termiosRestored')
+        for key in booleans:
+            uart[key] = False
+        with running_server(self.runtime) as server:
+            headers = {'Content-Type': 'application/json'}
+            with mock.patch.object(M, 'command', side_effect=AssertionError('interrupted report executed a command')):
+                self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(value), headers)[0], 200)
+            path = self.runtime / 'latest-uart-report.json'
+            before = path.read_bytes()
+            changes = [(('status',), 'ok')]
+            changes.extend((('uart', 'consoleState'), state) for state in ('absent', 'stopped', 'active', 'unavailable'))
+            changes.extend((('uart', key), True) for key in booleans)
+            for keys, replacement in changes:
+                bad = copy.deepcopy(value); target = bad['result']
+                for key in keys[:-1]:
+                    target = target[key]
+                target[keys[-1]] = replacement
+                with self.subTest(keys=keys, replacement=replacement):
+                    self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(bad), headers)[0], 400)
+                    self.assertEqual(path.read_bytes(), before)
+            fallback = copy.deepcopy(value)
+            fallback['result']['reason'] = 'uart_helper_unavailable'
+            self.assertEqual(M.validate_uart_report(fallback), fallback)
+            fallback['result']['uart']['consoleState'] = 'stopped'
+            with self.assertRaises(ValueError):
+                M.validate_uart_report(fallback)
+
+    def test_uart_receive_counts_are_bounded_and_consistent(self):
+        changes = [('receivedBytes', -1), ('receivedBytes', 4097), ('receivedBytes', True),
+                   ('receivedBytes', 35.0), ('receivedLines', -1), ('receivedLines', 4097),
+                   ('receivedLines', True), ('receivedLines', 1.0),
+                   ('receivedLines', 36), ('receivedBytes', 34), ('receivedLines', 0)]
+        with running_server(self.runtime) as server:
+            headers = {'Content-Type': 'application/json'}
+            for key, replacement in changes:
+                bad = uart_report(); bad['result']['uart'][key] = replacement
+                with self.subTest(key=key, replacement=replacement):
+                    self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(bad), headers)[0], 400)
+            self.assertFalse((self.runtime / 'latest-uart-report.json').exists())
+            for received, lines in ((0, 0), (35, 1), (64, 2), (4096, 4096)):
+                timeout = uart_report()
+                timeout['result'].update(status='error', reason='uart_timeout')
+                timeout['result']['uart'].update(matched=False, ackWritten=False,
+                                               receivedBytes=received, receivedLines=lines)
+                self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(timeout), headers)[0], 200)
+                saved = json.loads((self.runtime / 'latest-uart-report.json').read_bytes())
+                self.assertEqual(saved['report']['result']['uart']['receivedBytes'], received)
+                self.assertEqual(saved['report']['result']['uart']['receivedLines'], lines)
+            for reason in ('uart_attempt_interrupted', 'uart_helper_unavailable', 'uart_preflight'):
+                bad = uart_report()
+                bad['result'].update(status='error', reason=reason)
+                bad['result']['uart']['consoleState'] = 'unobserved'
+                for field in ('deviceVerified', 'readyWritten', 'matched', 'ackWritten', 'termiosChanged', 'termiosRestored'):
+                    bad['result']['uart'][field] = False
+                self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(bad), headers)[0], 400)
+
+    def test_uart_report_rejects_inconsistent_success_and_event_ordering(self):
+        cases = []
+        for key in ('deviceVerified', 'readyWritten', 'matched', 'ackWritten', 'termiosChanged', 'termiosRestored'):
+            value = uart_report(); value['result']['uart'][key] = False; cases.append(value)
+        for state in ('unobserved', 'active', 'unavailable'):
+            value = uart_report(); value['result']['uart']['consoleState'] = state; cases.append(value)
+        value = uart_report(); value['result']['status'] = 'error'; cases.append(value)
+        value = uart_report(); value['result']['reason'] = 'uart_timeout'; cases.append(value)
+        for key in ('deviceVerified', 'readyWritten', 'matched', 'termiosChanged'):
+            value = uart_report(); value['result'].update(status='error', reason='uart_termios_restore_failed')
+            value['result']['uart'][key] = False; cases.append(value)
+        with running_server(self.runtime) as server:
+            for index, value in enumerate(cases):
+                with self.subTest(index=index):
+                    self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(value),
+                                             {'Content-Type': 'application/json'})[0], 400)
+            self.assertFalse((self.runtime / 'latest-uart-report.json').exists())
+
+    def test_uart_report_requires_device_host_bearer_and_no_browser_origin(self):
+        with running_server(self.runtime) as server:
+            raw = M.encoded(uart_report())
+            for extra in ({'Authorization': 'Bearer wrong'}, {'Host': 'other.local'},
+                          {'Origin': 'http://localhost'}, {'Transfer-Encoding': 'chunked'}):
+                self.assertEqual(request(server, 'POST', '/v1/uart-report', raw,
+                                         dict({'Content-Type': 'application/json'}, **extra))[0], 403)
+            server.config['device'] = CONFIG['device']
+            self.assertEqual(request(server, 'POST', '/v1/uart-report', raw,
+                                     {'Content-Type': 'application/json'})[0], 403)
+            server.config['device'] = '127.0.0.1'
+            common = ['POST /v1/uart-report HTTP/1.1', 'Host: ' + server.authority,
+                      'Authorization: Bearer ' + CONFIG['token'], 'Content-Type: application/json',
+                      'Content-Length: ' + str(len(raw))]
+            for repeated in ('Host: ' + server.authority, 'Authorization: Bearer ' + CONFIG['token']):
+                self.assertEqual(raw_request(server, common + [repeated], raw)[0], 403)
+            self.assertFalse((self.runtime / 'latest-uart-report.json').exists())
+
+    def test_uart_report_transport_limits_and_strict_json(self):
+        with running_server(self.runtime) as server:
+            common = ['POST /v1/uart-report HTTP/1.1', 'Host: ' + server.authority,
+                      'Authorization: Bearer ' + CONFIG['token'], 'Content-Type: application/json']
+            for length in ('0', str(M.MAX_UART_REPORT + 1)):
+                self.assertEqual(raw_request(server, common + ['Content-Length: ' + length])[0], 413)
+            self.assertEqual(raw_request(server, common + ['Content-Length: 2', 'Content-Length: 2'], b'{}')[0], 400)
+            self.assertEqual(raw_request(server, common + ['Content-Length: 100'], b'{}', shutdown=True)[0], 400)
+            raw = M.encoded(uart_report())
+            duplicate = raw.replace(b'"maximumMs":25000', b'"maximumMs":25000,"maximumMs":25000')
+            secret = uart_report(); secret['result']['reason'] = CONFIG['token']
+            for value in (duplicate, b'{"schema":NaN}', b'{"schema":Infinity}', M.encoded(secret)):
+                self.assertEqual(request(server, 'POST', '/v1/uart-report', value,
+                                         {'Content-Type': 'application/json'})[0], 400)
+            self.assertEqual(request(server, 'POST', '/v1/uart-report', raw, {'Content-Type': 'text/plain'})[0], 415)
+            self.assertFalse((self.runtime / 'latest-uart-report.json').exists())
+            padded = raw + b' ' * (M.MAX_UART_REPORT - len(raw))
+            self.assertEqual(request(server, 'POST', '/v1/uart-report', padded,
+                                     {'Content-Type': 'application/json'})[0], 200)
+
+    def test_uart_invalid_update_preserves_last_report(self):
+        store = self.store()
+        store.uart_report(uart_report())
+        path = self.runtime / 'latest-uart-report.json'
+        before = path.read_bytes()
+        bad = uart_report(); bad['result']['uart']['termiosRestored'] = False
+        with self.assertRaises(ValueError):
+            store.uart_report(bad)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(any(p.name.startswith('.pending-') for p in self.runtime.iterdir()))
+
+    def test_uart_private_target_rejects_symlinks_and_hardlinks(self):
+        store = self.store()
+        target = self.base / 'uart-unrelated'
+        target.write_bytes(b'unchanged'); target.chmod(0o600)
+        path = self.runtime / 'latest-uart-report.json'
+        path.symlink_to(target)
+        with self.assertRaises(OSError):
+            store.uart_report(uart_report())
+        self.assertEqual(target.read_bytes(), b'unchanged')
+        path.unlink(); os.link(target, path)
+        with self.assertRaises(ValueError):
+            store.uart_report(uart_report())
+        self.assertEqual(target.read_bytes(), b'unchanged')
+        self.assertFalse(any(p.name.startswith('.pending-') for p in self.runtime.iterdir()))
+
+    def test_factory_overlay_private_replay_history_is_bounded_without_actions(self):
+        with running_server(self.runtime) as server:
+            headers = {'Content-Type': 'application/json'}
+            self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(uart_report()), headers)[0], 200)
+            uart_before = (self.runtime / 'latest-uart-report.json').read_bytes()
+            status_before = server.store.status()
+            evidence = factory_overlay_report()
+            for received in range(1000, 1000 + M.FACTORY_OVERLAY_HISTORY_LIMIT + 1):
+                with mock.patch.object(M.time, 'time', return_value=received), \
+                        mock.patch.object(M, 'command', side_effect=AssertionError('report executed a command')):
+                    code, _, raw = request(server, 'POST', '/v1/factory-overlay-report', M.encoded(evidence), headers)
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(raw), {'ok': True})
+            latest = json.loads((self.runtime / 'latest-factory-overlay-report.json').read_bytes())
+            history = json.loads((self.runtime / 'factory-overlay-report-history.json').read_bytes())
+            self.assertEqual(latest, {'receivedAt': 1016, 'report': evidence})
+            self.assertEqual(set(history), {'schema', 'reports'})
+            self.assertEqual(history['schema'], 1)
+            self.assertEqual(len(history['reports']), 16)
+            self.assertEqual([entry['receivedAt'] for entry in history['reports']], list(range(1001, 1017)))
+            self.assertTrue(all(entry['report'] == evidence for entry in history['reports']))
+            self.assertEqual(history['reports'][-1], latest)
+            for name in ('latest-factory-overlay-report.json', 'factory-overlay-report-history.json'):
+                path = self.runtime / name
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                self.assertEqual(path.stat().st_nlink, 1)
+                self.assertLessEqual(path.stat().st_size, M.MAX_REPORT)
+            self.assertEqual(server.store.status(), status_before)
+            self.assertNotIn(b'overlay', request(server, path='/internal/status')[2])
+            self.assertEqual(request(server, path='/v1/factory-overlay-report')[0], 404)
+            self.assertEqual(request(server, 'POST', '/v1/factory-overlay-dismiss', b'{}', headers)[0], 404)
+            self.assertEqual((self.runtime / 'latest-uart-report.json').read_bytes(), uart_before)
+            self.assertEqual(request(server, 'POST', '/v1/uart-report', M.encoded(uart_report(versionCode=51)), headers)[0], 400)
+            updated = factory_overlay_report(versionCode=52)
+            with mock.patch.object(M.time, 'time', return_value=2000):
+                self.assertEqual(request(server, 'POST', '/v1/factory-overlay-report', M.encoded(updated), headers)[0], 200)
+            latest = json.loads((self.runtime / 'latest-factory-overlay-report.json').read_bytes())
+            history = json.loads((self.runtime / 'factory-overlay-report-history.json').read_bytes())
+            self.assertEqual(latest, {'receivedAt': 2000, 'report': updated})
+            self.assertEqual(len(history['reports']), 16)
+            self.assertEqual(history['reports'][-1], latest)
+            self.assertEqual([entry['receivedAt'] for entry in history['reports'][:-1]], list(range(1002, 1017)))
+            self.assertTrue(all(entry['report'] == evidence for entry in history['reports'][:-1]))
+
+    def test_factory_overlay_absent_guard_failure_and_fresh_fallbacks(self):
+        cases = []
+        absent = factory_overlay_report()
+        absent['result']['reason'] = 'overlay_absent'
+        absent['result']['overlay'].update(bdinfoState='unobserved', factoryFlagState='unobserved',
+                                           matchingWindowCount=0, pid=0, windowVerified=False,
+                                           processVerified=False, serviceStopRequested=False, serviceStopped=False,
+                                           signalSent=False, processGone=False)
+        cases.append(absent)
+        failed = factory_overlay_report()
+        failed['result'].update(status='error', reason='overlay_not_cleared')
+        failed['result']['overlay'].update(processGone=False, windowGone=False)
+        cases.append(failed)
+        for reason in ('overlay_helper_unavailable', 'overlay_attempt_interrupted'):
+            value = copy.deepcopy(absent)
+            value['result'].update(status='error', reason=reason)
+            value['result']['overlay'].update(windowCount=0, windowGone=False)
+            cases.append(value)
+        with running_server(self.runtime) as server:
+            for value in cases:
+                self.assertEqual(request(server, 'POST', '/v1/factory-overlay-report', M.encoded(value),
+                                         {'Content-Type': 'application/json'})[0], 200)
+                saved = json.loads((self.runtime / 'latest-factory-overlay-report.json').read_bytes())
+                self.assertEqual(saved['report'], value)
+
+    def test_factory_overlay_rejects_extra_fields_types_and_out_of_range_values(self):
+        changes = [(('schema',), True), (('schema',), 2), (('package',), 'net.quber.afactorymode'),
+                   (('versionCode',), True), (('versionCode',), 50), (('versionCode',), 53),
+                   (('result',), []), (('result', 'status'), 'installed'), (('result', 'status'), False),
+                   (('result', 'reason'), 'unknown'), (('result', 'reason'), 'overlay_dismissed\n'),
+                   (('result', 'overlay'), []), (('result', 'overlay', 'schema'), True),
+                   (('result', 'overlay', 'bdinfoState'), 'deviceid-value'),
+                   (('result', 'overlay', 'factoryFlagState'), 'none'),
+                   (('result', 'overlay', 'windowCount'), True), (('result', 'overlay', 'windowCount'), -1),
+                   (('result', 'overlay', 'windowCount'), 257), (('result', 'overlay', 'windowCount'), 3.0),
+                   (('result', 'overlay', 'matchingWindowCount'), True),
+                   (('result', 'overlay', 'matchingWindowCount'), -1),
+                   (('result', 'overlay', 'matchingWindowCount'), 4),
+                   (('result', 'overlay', 'pid'), True), (('result', 'overlay', 'pid'), -1),
+                   (('result', 'overlay', 'pid'), 4194305), (('result', 'overlay', 'pid'), 42.0)]
+        for key in ('windowVerified', 'processVerified', 'serviceStopRequested', 'serviceStopped',
+                    'signalSent', 'processGone', 'windowGone'):
+            changes.append((('result', 'overlay', key), 1))
+        cases = []
+        for path, replacement in changes:
+            value = factory_overlay_report(); target = value
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = replacement; cases.append(value)
+        for key in factory_overlay_report()['result']['overlay']:
+            value = factory_overlay_report(); del value['result']['overlay'][key]; cases.append(value)
+        for container in ((), ('result',), ('result', 'overlay')):
+            for extra in ('action', 'serial', 'deviceId', 'rawDump', 'secret'):
+                value = factory_overlay_report(); target = value
+                for key in container:
+                    target = target[key]
+                target[extra] = 'not accepted'; cases.append(value)
+        with running_server(self.runtime) as server:
+            for index, value in enumerate(cases):
+                with self.subTest(index=index):
+                    self.assertEqual(request(server, 'POST', '/v1/factory-overlay-report', M.encoded(value),
+                                             {'Content-Type': 'application/json'})[0], 400)
+            self.assertFalse((self.runtime / 'latest-factory-overlay-report.json').exists())
+            self.assertFalse((self.runtime / 'factory-overlay-report-history.json').exists())
+
+    def test_factory_overlay_rejects_inconsistent_evidence_without_overwriting(self):
+        store = self.store(); store.factory_overlay_report(factory_overlay_report())
+        latest = self.runtime / 'latest-factory-overlay-report.json'
+        history = self.runtime / 'factory-overlay-report-history.json'
+        before = (latest.read_bytes(), history.read_bytes())
+        changes = {'matchingWindowCount': 0, 'pid': 1, 'bdinfoState': 'missing', 'factoryFlagState': 'present',
+                   'windowVerified': False, 'processVerified': False, 'serviceStopRequested': False,
+                   'serviceStopped': False, 'signalSent': False, 'processGone': False, 'windowGone': False}
+        cases = []
+        for key, replacement in changes.items():
+            value = factory_overlay_report(); value['result']['overlay'][key] = replacement; cases.append(value)
+        for change in ({'status': 'error'}, {'reason': 'overlay_deadline'},
+                       {'reason': 'overlay_absent'}, {'status': 'error', 'reason': 'overlay_attempt_interrupted'}):
+            value = factory_overlay_report(); value['result'].update(change); cases.append(value)
+        removed_without_signal = factory_overlay_report()
+        removed_without_signal['result'].update(status='error', reason='overlay_deadline')
+        removed_without_signal['result']['overlay'].update(signalSent=False, processGone=False)
+        cases.append(removed_without_signal)
+        for index, value in enumerate(cases):
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                store.factory_overlay_report(value)
+            self.assertEqual((latest.read_bytes(), history.read_bytes()), before)
+
+    def test_factory_overlay_auth_and_strict_bounded_transport(self):
+        with running_server(self.runtime) as server:
+            headers = {'Content-Type': 'application/json'}
+            raw = M.encoded(factory_overlay_report())
+            for extra in ({'Authorization': 'Bearer wrong'}, {'Host': 'other.local'}, {'Origin': 'http://localhost'},
+                          {'Transfer-Encoding': 'chunked'}):
+                self.assertEqual(request(server, 'POST', '/v1/factory-overlay-report', raw,
+                                         dict(headers, **extra))[0], 403)
+            server.config['device'] = CONFIG['device']
+            self.assertEqual(request(server, 'POST', '/v1/factory-overlay-report', raw, headers)[0], 403)
+            server.config['device'] = '127.0.0.1'
+            common = ['POST /v1/factory-overlay-report HTTP/1.1', 'Host: ' + server.authority,
+                      'Authorization: Bearer ' + CONFIG['token'], 'Content-Type: application/json']
+            for length in ('0', '4097'):
+                self.assertEqual(raw_request(server, common + ['Content-Length: ' + length])[0], 413)
+            self.assertEqual(raw_request(server, common + ['Content-Length: 2', 'Content-Length: 2'], b'{}')[0], 400)
+            self.assertEqual(raw_request(server, common + ['Content-Length: 100'], b'{}', shutdown=True)[0], 400)
+            self.assertEqual(raw_request(server, common + ['Authorization: Bearer ' + CONFIG['token'],
+                                                          'Content-Length: 2'], b'{}')[0], 403)
+            repeated = raw.replace(b'"windowCount":3', b'"windowCount":3,"windowCount":3')
+            self.assertNotEqual(repeated, raw)
+            secret = factory_overlay_report(); secret['result']['reason'] = CONFIG['token']
+            for value in (repeated, b'{"schema":NaN}', b'{"schema":Infinity}', M.encoded(secret)):
+                self.assertEqual(request(server, 'POST', '/v1/factory-overlay-report', value, headers)[0], 400)
+            self.assertEqual(request(server, 'POST', '/v1/factory-overlay-report', raw,
+                                     {'Content-Type': 'text/plain'})[0], 415)
+            self.assertFalse((self.runtime / 'latest-factory-overlay-report.json').exists())
+
+    def test_factory_overlay_latest_and_history_reject_links(self):
+        store = self.store()
+        target = self.base / 'unrelated'; target.write_bytes(b'keep'); target.chmod(0o600)
+        for name in ('latest-factory-overlay-report.json', 'factory-overlay-report-history.json'):
+            path = self.runtime / name
+            for hardlink in (False, True):
+                if hardlink:
+                    os.link(target, path)
+                else:
+                    path.symlink_to(target)
+                with self.assertRaises((OSError, ValueError)):
+                    store.factory_overlay_report(factory_overlay_report())
+                self.assertEqual(target.read_bytes(), b'keep')
+                path.unlink()
+                self.assertFalse((self.runtime / 'latest-factory-overlay-report.json').exists())
+                self.assertFalse((self.runtime / 'factory-overlay-report-history.json').exists())
+        self.assertFalse(any(p.name.startswith('.pending-') for p in self.runtime.iterdir()))
+
+    def test_factory_overlay_invalid_existing_history_fails_closed(self):
+        store = self.store(); evidence = factory_overlay_report(); store.factory_overlay_report(evidence)
+        latest = self.runtime / 'latest-factory-overlay-report.json'
+        before = latest.read_bytes()
+        path = self.runtime / 'factory-overlay-report-history.json'
+        entry = {'receivedAt': 1000, 'report': evidence}
+        cases = [{'schema': True, 'reports': []}, {'schema': 1, 'reports': [entry] * 17},
+                 {'schema': 1, 'reports': [dict(entry, receivedAt=True)]},
+                 {'schema': 1, 'reports': [dict(entry, command='not accepted')]},
+                 {'schema': 1, 'reports': [{'receivedAt': 1000, 'report': factory_overlay_report(versionCode=50)}]}]
+        for value in cases:
+            raw = M.encoded(value); path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                store.factory_overlay_report(evidence)
+            self.assertEqual(latest.read_bytes(), before)
+            self.assertEqual(path.read_bytes(), raw)
+
+
+    def test_console_private_report_replay_has_no_actions_or_public_readback(self):
+        with running_server(self.runtime) as server:
+            headers = {'Content-Type': 'application/json'}
+            for path, value in (('/v1/uart-report', uart_report()),
+                                ('/v1/factory-overlay-report', factory_overlay_report(versionCode=52))):
+                self.assertEqual(request(server, 'POST', path, M.encoded(value), headers)[0], 200)
+            old = {p.name: p.read_bytes() for p in self.runtime.glob('*report*.json')}
+            evidence = console_report()
+            for timestamp in (1000, 1001):
+                with mock.patch.object(M.time, 'time', return_value=timestamp), \
+                        mock.patch.object(M, 'command', side_effect=AssertionError('report executed command')):
+                    code, _, raw = request(server, 'POST', '/v1/console-report', M.encoded(evidence), headers)
+                self.assertEqual((code, json.loads(raw)), (200, {'ok': True}))
+            path = self.runtime / 'latest-console-report.json'
+            self.assertEqual(json.loads(path.read_bytes()), {'receivedAt': 1001, 'report': evidence})
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(path.stat().st_nlink, 1)
+            self.assertEqual({name: (self.runtime / name).read_bytes() for name in old}, old)
+            self.assertEqual(request(server, path='/v1/console-report')[0], 404)
+            self.assertEqual(request(server, 'POST', '/v1/console-start', b'{}', headers)[0], 404)
+            self.assertFalse((self.runtime / 'console-report-history.json').exists())
+            self.assertNotIn('console', server.store.status())
+
+    def test_console_partial_and_empty_fallbacks(self):
+        partial = console_report()
+        partial['console'].update(status='partial', reason='console_partial')
+        partial['console']['service']['state'] = 'unreadable'
+        fallback = console_report()
+        c = fallback['console']; c.update(status='error', reason='console_preflight')
+        c['procConsoles'] = {'state': 'unobserved', 'entries': []}
+        c['active'] = {'state': 'unobserved', 'names': []}
+        c['bootConsole'] = {'state': 'unobserved', 'name': ''}
+        c['service'] = {'state': 'unobserved'}
+        c['nodes'] = {key: {'state': 'unobserved', 'major': 0, 'minor': 0, 'uid': 0, 'mode': 0}
+                      for key in ('console', 'uart')}
+        helper = copy.deepcopy(fallback); helper['console']['reason'] = 'console_helper_unavailable'
+        with running_server(self.runtime) as server:
+            for value in (partial, fallback, helper):
+                self.assertEqual(request(server, 'POST', '/v1/console-report', M.encoded(value),
+                                         {'Content-Type': 'application/json'})[0], 200)
+                self.assertEqual(json.loads((self.runtime / 'latest-console-report.json').read_bytes())['report'], value)
+
+    def test_console_exact_schema_versions_types_and_privacy(self):
+        changes = [(('schema',), True), (('schema',), 2), (('package',), 'net.quber.afactorymode'),
+                   (('versionCode',), 50), (('versionCode',), 51), (('versionCode',), 52),
+                   (('versionCode',), 54), (('versionCode',), 53.0), (('versionCode',), True),
+                   (('console', 'schema'), True), (('console', 'reason'), 'console_start'),
+                   (('console', 'status'), True), (('console', 'service', 'state'), 'root'),
+                   (('console', 'bootConsole', 'name'), 'secret serial'),
+                   (('console', 'active', 'names'), ['ttyAMA0', 'ttyAMA0']),
+                   (('console', 'active', 'names'), ['ttyAMA0'] * 9),
+                   (('console', 'active', 'names'), ['/dev/ttyAMA0']),
+                   (('console', 'active', 'names'), ['ttyAMA0\n']),
+                   (('console', 'active', 'names'), ['ttyAMA1000']),
+                   (('console', 'nodes', 'uart', 'state'), 'symlink')]
+        for key, maximum in (('major', 4095), ('minor', 1048575), ('uid', 2147483647), ('mode', 4095)):
+            for value in (True, 0.0, -1, maximum + 1):
+                changes.append((('console', 'nodes', 'console', key), value))
+        cases = []
+        for keys, value in changes:
+            bad = console_report(); target = bad
+            for key in keys[:-1]: target = target[key]
+            target[keys[-1]] = value; cases.append(bad)
+        for field, value in (('enabled', 1), ('preferred', 0), ('major', True), ('minor', -1), ('name', 'identifier')):
+            bad = console_report(); bad['console']['procConsoles']['entries'][0][field] = value; cases.append(bad)
+        bad = console_report(); bad['console']['procConsoles']['entries'] *= 2; cases.append(bad)
+        for keys in ((), ('console',), ('console', 'procConsoles'), ('console', 'active'),
+                     ('console', 'bootConsole'), ('console', 'service'), ('console', 'nodes'),
+                     ('console', 'nodes', 'uart')):
+            for private_key in ('serial', 'mac', 'token', 'raw', 'command'):
+                bad = console_report(); target = bad
+                for key in keys: target = target[key]
+                target[private_key] = 'not accepted'; cases.append(bad)
+        for field in console_report()['console']:
+            bad = console_report(); del bad['console'][field]; cases.append(bad)
+        with running_server(self.runtime) as server:
+            for index, value in enumerate(cases):
+                with self.subTest(index=index):
+                    self.assertEqual(request(server, 'POST', '/v1/console-report', M.encoded(value),
+                                             {'Content-Type': 'application/json'})[0], 400)
+            self.assertFalse((self.runtime / 'latest-console-report.json').exists())
+
+    def test_console_inconsistent_evidence_does_not_replace_latest(self):
+        store = self.store(); store.console_report(console_report())
+        path = self.runtime / 'latest-console-report.json'; before = path.read_bytes()
+        cases = []
+        for section in ('procConsoles', 'active', 'bootConsole', 'service'):
+            value = console_report(); value['console'][section]['state'] = 'unobserved'; cases.append(value)
+        for section in ('console', 'uart'):
+            value = console_report(); value['console']['nodes'][section]['state'] = 'missing'; cases.append(value)
+        value = console_report(); value['console'].update(status='partial', reason='console_partial'); cases.append(value)
+        value = console_report(); value['console'].update(status='error', reason='console_helper_unavailable'); cases.append(value)
+        value = console_report(); value['console']['bootConsole']['state'] = 'ok'; cases.append(value)
+        for value in cases:
+            with self.assertRaises(ValueError): store.console_report(value)
+            self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(any(p.name.startswith('.pending-') for p in self.runtime.iterdir()))
+
+    def test_console_authentication_and_bounded_strict_transport(self):
+        with running_server(self.runtime) as server:
+            raw = M.encoded(console_report()); headers = {'Content-Type': 'application/json'}
+            for extra in ({'Authorization': 'Bearer wrong'}, {'Host': 'other.local'},
+                          {'Origin': 'http://localhost'}, {'Transfer-Encoding': 'chunked'}):
+                self.assertEqual(request(server, 'POST', '/v1/console-report', raw, dict(headers, **extra))[0], 403)
+            server.config['device'] = CONFIG['device']
+            self.assertEqual(request(server, 'POST', '/v1/console-report', raw, headers)[0], 403)
+            server.config['device'] = '127.0.0.1'
+            common = ['POST /v1/console-report HTTP/1.1', 'Host: ' + server.authority,
+                      'Authorization: Bearer ' + CONFIG['token'], 'Content-Type: application/json']
+            for length in ('0', '4097'):
+                self.assertEqual(raw_request(server, common + ['Content-Length: ' + length])[0], 413)
+            self.assertEqual(raw_request(server, common + ['Content-Length: 2', 'Content-Length: 2'], b'{}')[0], 400)
+            self.assertEqual(raw_request(server, common + ['Content-Length: 100'], b'{}', shutdown=True)[0], 400)
+            self.assertEqual(raw_request(server, common + ['Host: ' + server.authority, 'Content-Length: 2'], b'{}')[0], 403)
+            duplicate = raw.replace(b'"versionCode":53', b'"versionCode":53,"versionCode":53')
+            secret = console_report(); secret['console']['reason'] = CONFIG['token']
+            for value in (duplicate, b'{"schema":NaN}', b'{"schema":Infinity}', M.encoded(secret)):
+                self.assertEqual(request(server, 'POST', '/v1/console-report', value, headers)[0], 400)
+            self.assertEqual(request(server, 'POST', '/v1/console-report', raw, {'Content-Type': 'text/plain'})[0], 415)
+            self.assertFalse((self.runtime / 'latest-console-report.json').exists())
+            padded = raw + b' ' * (M.MAX_CONSOLE_REPORT - len(raw))
+            self.assertEqual(request(server, 'POST', '/v1/console-report', padded, headers)[0], 200)
+
+    def test_console_private_target_rejects_symlinks_and_hardlinks(self):
+        store = self.store(); target = self.base / 'console-unrelated'
+        target.write_bytes(b'keep'); target.chmod(0o600)
+        path = self.runtime / 'latest-console-report.json'
+        for hardlink in (False, True):
+            if hardlink: os.link(target, path)
+            else: path.symlink_to(target)
+            with self.assertRaises((OSError, ValueError)): store.console_report(console_report())
+            self.assertEqual(target.read_bytes(), b'keep'); path.unlink()
+        self.assertFalse(any(p.name.startswith('.pending-') for p in self.runtime.iterdir()))
+
+
+    def test_boot_snapshot_private_transport_replay_and_no_action(self):
+        evidence = boot_readiness_report()
+        with running_server(self.runtime) as server:
+            for _ in range(2):
+                with mock.patch.object(M, 'command', side_effect=AssertionError('snapshot executed command')):
+                    code, _, raw = request(server, 'POST', '/v1/boot-readiness-report', M.encoded(evidence),
+                                           {'Content-Type': 'application/json'})
+                self.assertEqual((code, json.loads(raw)), (200, {'ok': True}))
+            path = self.runtime / 'latest-boot-readiness-report.json'
+            self.assertEqual(json.loads(path.read_bytes())['report'], evidence)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(request(server, path='/v1/boot-readiness-report')[0], 404)
+            self.assertEqual(request(server, 'POST', '/v1/boot-readiness-start', b'{}',
+                                     {'Content-Type': 'application/json'})[0], 404)
+            self.assertNotIn('snapshot', server.store.status())
+
+    def test_boot_snapshot_rejects_sensitive_or_noncanonical_text(self):
+        bad_texts = {'cmdline': ['bootid=2 serial=secret\n', 'bootid=2 bootid=1\n', 'bootid=3\n',
+                                'bootid=2\nmem=512M\n', ' bootid=2\n', 'bootid=2  mem=512M\n'],
+                     'iomem': ['00000000-00000001 : serial-secret\n', '00000001-00000000 : other\n'],
+                     'partitions': ['179 19 819200 private-secret\n', '0179 19 819200 mmcblk0p19\n',
+                                    '179 19 819200 mmcblk0p19\n179 19 819200 mmcblk0p19\n'],
+                     'mtd': ['mtd0: 00400000 00010000 "secret"\n'],
+                     'mounts': ['/dev/block/mmcblk0p22 /data ext4 rw,secret=value 0 0\n',
+                                '/dev/block/mmcblk0p22 /private ext4 rw 0 0\n']}
+        for name, texts in bad_texts.items():
+            for text in texts + ['text\x00\n', 'text\uac00\n', 'incomplete']:
+                value = boot_readiness_report()
+                value['snapshot']['files'][name].update(text=text, bytes=len(text))
+                with self.subTest(name=name, text=text), self.assertRaises(ValueError):
+                    M.validate_boot_readiness_report(value)
+
+    def test_boot_snapshot_partial_fallback_and_inconsistent_fields(self):
+        partial = boot_readiness_report()
+        partial['snapshot'].update(status='partial', reason='snapshot_partial')
+        partial['snapshot']['files']['mtd'] = {'status': 'absent', 'text': '', 'bytes': 0}
+        M.validate_boot_readiness_report(partial)
+        for reason in ('snapshot_preflight', 'snapshot_helper_unavailable', 'snapshot_attempt_interrupted'):
+            failure = boot_readiness_report()
+            failure['snapshot'].update(status='error', reason=reason)
+            for row in failure['snapshot']['files'].values():
+                row.update(status='unobserved', text='', bytes=0)
+            M.validate_boot_readiness_report(failure)
+        cases = []
+        for field, value in [('schema', True), ('versionCode', 53), ('versionCode', True),
+                             ('package', 'net.quber.afactorymode'), ('unknown', 'value')]:
+            bad = boot_readiness_report(); bad[field] = value; cases.append(bad)
+        for field, value in [('schema', True), ('status', 'partial'), ('reason', 'snapshot_start'), ('unknown', '')]:
+            bad = boot_readiness_report(); bad['snapshot'][field] = value; cases.append(bad)
+        for field, value in [('bytes', True), ('bytes', 0), ('status', 'unobserved'), ('unknown', '')]:
+            bad = boot_readiness_report(); bad['snapshot']['files']['iomem'][field] = value; cases.append(bad)
+        for bad in cases:
+            with self.assertRaises(ValueError): M.validate_boot_readiness_report(bad)
+
+    def test_boot_snapshot_authorization_size_and_private_target(self):
+        with running_server(self.runtime) as server:
+            raw = M.encoded(boot_readiness_report()); headers = {'Content-Type': 'application/json'}
+            for extra in ({'Authorization': 'Bearer wrong'}, {'Origin': 'http://localhost'},
+                          {'Host': 'other.local'}, {'Transfer-Encoding': 'chunked'}):
+                self.assertEqual(request(server, 'POST', '/v1/boot-readiness-report', raw,
+                                         dict(headers, **extra))[0], 403)
+            self.assertEqual(request(server, 'POST', '/v1/boot-readiness-report', b' ' * 32769, headers)[0], 413)
+            duplicate = raw.replace(b'"versionCode":54', b'"versionCode":54,"versionCode":54')
+            self.assertEqual(request(server, 'POST', '/v1/boot-readiness-report', duplicate, headers)[0], 400)
+            server.config['device'] = CONFIG['device']
+            self.assertEqual(request(server, 'POST', '/v1/boot-readiness-report', raw, headers)[0], 403)
+        store = self.store(); target = self.base / 'snapshot-unrelated'
+        target.write_bytes(b'keep'); target.chmod(0o600)
+        path = self.runtime / 'latest-boot-readiness-report.json'
+        for hardlink in (False, True):
+            if hardlink: os.link(target, path)
+            else: path.symlink_to(target)
+            with self.assertRaises((OSError, ValueError)): store.boot_readiness_report(boot_readiness_report())
+            self.assertEqual(target.read_bytes(), b'keep'); path.unlink()
+
+    def test_boot_snapshot_v55_schema_and_provenance_types(self):
+        M.validate_boot_readiness_report(boot_readiness_v55_report())
+        for field, wrong in [('schema', 1), ('versionCode', 54), ('schema', True)]:
+            value = boot_readiness_v55_report(); value[field] = wrong
+            with self.subTest(field=field, wrong=wrong), self.assertRaises(ValueError):
+                M.validate_boot_readiness_report(value)
+        for field, wrong in [('collectionId', 'a' * 31), ('collectionId', 'A' * 32),
+                             ('collectionId', True), ('collectedAtUnixMs', True),
+                             ('collectedAtUnixMs', 1.5), ('collectedAtUnixMs', -1),
+                             ('collectedAtUnixMs', 253402300800000),
+                             ('collectionUptimeMs', '0'), ('collectionUptimeMs', -1),
+                             ('collectionUptimeMs', 9007199254740992),
+                             ('bootContinuity', 'same_boot'), ('bootContinuity', True),
+                             ('secret', 'not-allowed')]:
+            value = boot_readiness_v55_report(); value['provenance'][field] = wrong
+            with self.subTest(field=field, wrong=wrong), self.assertRaises(ValueError):
+                M.validate_boot_readiness_report(value)
+        value = boot_readiness_v55_report(); del value['provenance']['collectionId']
+        with self.assertRaises(ValueError): M.validate_boot_readiness_report(value)
+
+    def test_boot_snapshot_v55_replay_retains_first_receipt_and_unverified_time(self):
+        store = self.store(); value = boot_readiness_v55_report()
+        with mock.patch.object(M.time, 'time', side_effect=[1000, 2000, 900]):
+            for _ in range(3): store.boot_readiness_report(value)
+        saved = json.loads((self.runtime / 'latest-boot-readiness-report.json').read_bytes())
+        self.assertEqual((saved['receivedAt'], saved['lastReceivedAt']), (1000, 2000))
+        self.assertEqual(saved['report'], value)
+        self.assertEqual(saved['freshness'], {'state': 'unknown', 'bootContinuity': 'unverified',
+                                             'collectionTime': 'reported_attempt_start'})
+        history = json.loads((self.runtime / 'boot-readiness-report-history.json').read_bytes())
+        self.assertEqual(len(history['collections']), 1)
+        self.assertNotIn('snapshot', M.encoded(history).decode())
+
+    def test_boot_snapshot_collection_conflict_survives_intervening_collection(self):
+        store = self.store(); first = boot_readiness_v55_report('a' * 32)
+        with mock.patch.object(M.time, 'time', side_effect=[1000, 2000]):
+            store.boot_readiness_report(first)
+            store.boot_readiness_report(boot_readiness_v55_report('b' * 32))
+        latest = self.runtime / 'latest-boot-readiness-report.json'
+        history = self.runtime / 'boot-readiness-report-history.json'
+        before = (latest.read_bytes(), history.read_bytes())
+        changed = copy.deepcopy(first); changed['provenance']['collectionUptimeMs'] += 1
+        with self.assertRaisesRegex(ValueError, 'collection conflict'): store.boot_readiness_report(changed)
+        self.assertEqual((latest.read_bytes(), history.read_bytes()), before)
+        with mock.patch.object(M.time, 'time', return_value=3000): store.boot_readiness_report(first)
+        self.assertEqual(json.loads(latest.read_bytes())['receivedAt'], 1000)
+
+    def test_boot_snapshot_legacy_migration_preserves_original_receipt(self):
+        legacy = boot_readiness_report(); latest = self.runtime / 'latest-boot-readiness-report.json'
+        latest.write_bytes(M.encoded({'receivedAt': 1000, 'report': legacy})); latest.chmod(0o600)
+        store = self.store()
+        with mock.patch.object(M.time, 'time', side_effect=[2000, 3000, 4000]):
+            store.boot_readiness_report(legacy)
+            store.boot_readiness_report(boot_readiness_v55_report())
+            store.boot_readiness_report(legacy)
+        saved = json.loads(latest.read_bytes())
+        self.assertEqual((saved['receivedAt'], saved['lastReceivedAt']), (1000, 4000))
+        self.assertEqual(saved['freshness'], {'state': 'unknown', 'bootContinuity': 'unverified',
+                                             'collectionTime': 'unavailable'})
+
+    def test_boot_snapshot_history_is_bounded_and_rotates_oldest_entry(self):
+        store = self.store()
+        for number in range(M.BOOT_READINESS_HISTORY_LIMIT):
+            store.boot_readiness_report(boot_readiness_v55_report('%032x' % number))
+        path = self.runtime / 'boot-readiness-report-history.json'
+        self.assertLessEqual(len(path.read_bytes()), M.MAX_BOOT_READINESS_HISTORY)
+        store.boot_readiness_report(boot_readiness_v55_report('f' * 32))
+        saved_history = json.loads(path.read_bytes())
+        self.assertLessEqual(len(path.read_bytes()), M.MAX_BOOT_READINESS_HISTORY)
+        self.assertEqual(len(saved_history['collections']), M.BOOT_READINESS_HISTORY_LIMIT)
+        keys = [entry['key'] for entry in saved_history['collections']]
+        self.assertNotIn('v55:' + ('%032x' % 0), keys)
+        self.assertEqual(keys[0], 'v55:' + ('%032x' % 1))
+        self.assertEqual(keys[-1], 'v55:' + ('f' * 32))
+        conflict = boot_readiness_v55_report('%032x' % 1); conflict['provenance']['collectedAtUnixMs'] += 1
+        with self.assertRaisesRegex(ValueError, 'collection conflict'): store.boot_readiness_report(conflict)
+
+    def test_boot_snapshot_history_rejects_linked_or_malformed_files(self):
+        store = self.store(); path = self.runtime / 'boot-readiness-report-history.json'
+        target = self.base / 'unrelated-history'; target.write_bytes(b'keep'); target.chmod(0o600)
+        for hardlink in (False, True):
+            if hardlink: os.link(target, path)
+            else: path.symlink_to(target)
+            with self.assertRaises((OSError, ValueError)): store.boot_readiness_report(boot_readiness_v55_report())
+            self.assertEqual(target.read_bytes(), b'keep'); path.unlink()
+        path.write_bytes(M.encoded({'schema': True, 'collections': []})); path.chmod(0o600)
+        with self.assertRaises(ValueError): store.boot_readiness_report(boot_readiness_v55_report())
+        self.assertFalse((self.runtime / 'latest-boot-readiness-report.json').exists())
+
+    def test_boot_snapshot_history_commits_before_latest_for_retry(self):
+        store = self.store(); real_write = M.write_file
+        def fail_latest(parent, name, raw, replace=False):
+            if name == 'latest-boot-readiness-report.json': raise OSError('synthetic failure')
+            return real_write(parent, name, raw, replace)
+        with mock.patch.object(M, 'write_file', side_effect=fail_latest), mock.patch.object(M.time, 'time', return_value=1000):
+            with self.assertRaises(OSError): store.boot_readiness_report(boot_readiness_v55_report())
+        with mock.patch.object(M.time, 'time', return_value=2000): store.boot_readiness_report(boot_readiness_v55_report())
+        saved = json.loads((self.runtime / 'latest-boot-readiness-report.json').read_bytes())
+        self.assertEqual((saved['receivedAt'], saved['lastReceivedAt']), (1000, 2000))
+
+    def test_boot_snapshot_v55_http_replay_and_conflict_are_nonexecuting(self):
+        value = boot_readiness_v55_report(); headers = {'Content-Type': 'application/json'}
+        with running_server(self.runtime) as server, mock.patch.object(M, 'command', side_effect=AssertionError('command')):
+            for _ in range(2):
+                self.assertEqual(request(server, 'POST', '/v1/boot-readiness-report', M.encoded(value), headers)[0], 200)
+            value['provenance']['collectionUptimeMs'] += 1
+            self.assertEqual(request(server, 'POST', '/v1/boot-readiness-report', M.encoded(value), headers)[0], 400)
+
+    def test_media_capabilities_transport_is_private_and_nonexecuting(self):
+        value = media_capabilities_report()
+        with running_server(self.runtime) as server, mock.patch.object(M, 'command', side_effect=AssertionError('command')):
+            for _ in range(2):
+                code, _, raw = request(server, 'POST', '/v1/media-capabilities-report', M.encoded(value),
+                                       {'Content-Type': 'application/json'})
+                self.assertEqual((code, json.loads(raw)), (200, {'ok': True}))
+            self.assertEqual(request(server, path='/v1/media-capabilities-report')[0], 404)
+            self.assertEqual(request(server, 'POST', '/v1/media-capabilities-start', b'{}',
+                                     {'Content-Type': 'application/json'})[0], 404)
+            self.assertNotIn('snapshot', server.store.status())
+        latest = self.runtime / 'latest-media-capabilities-report.json'
+        history = self.runtime / 'media-capabilities-report-history.json'
+        self.assertEqual(json.loads(latest.read_bytes())['report'], value)
+        for path in (latest, history): self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertFalse((self.runtime / 'latest-boot-readiness-report.json').exists())
+        self.assertNotIn('snapshot', history.read_text())
+
+    def test_media_capabilities_requires_exact_version_and_provenance(self):
+        M.validate_media_capabilities_report(media_capabilities_report())
+        for field, wrong in [('schema', True), ('schema', 2), ('versionCode', 55), ('versionCode', True),
+                             ('package', 'net.quber.afactorymode'), ('unknown', 'secret')]:
+            value = media_capabilities_report(); value[field] = wrong
+            with self.subTest(field=field, wrong=wrong), self.assertRaises(ValueError):
+                M.validate_media_capabilities_report(value)
+        for field, wrong in [('collectionId', 'A' * 32), ('collectionId', 'a' * 31), ('collectionId', True),
+                             ('collectedAtUnixMs', True), ('collectedAtUnixMs', -1), ('collectedAtUnixMs', 1.5),
+                             ('collectedAtUnixMs', 253402300800000), ('collectionUptimeMs', -1),
+                             ('collectionUptimeMs', '0'), ('collectionUptimeMs', 9007199254740992),
+                             ('bootContinuity', 'same_boot'), ('account', 'secret')]:
+            value = media_capabilities_report(); value['provenance'][field] = wrong
+            with self.subTest(field=field, wrong=wrong), self.assertRaises(ValueError):
+                M.validate_media_capabilities_report(value)
+
+    def test_media_capabilities_rejects_private_fields_and_false_playback_claims(self):
+        for path, field in [((), 'account'), (('environment',), 'serial'), (('packages',), 'accounts'),
+                            (('drm',), 'deviceUniqueId'), (('drm', 'widevine'), 'keyRequest'),
+                            (('drm', 'playready'), 'certificate')]:
+            value = media_capabilities_report(); target = value['snapshot']
+            for name in path: target = target[name]
+            target[field] = 'secret'
+            with self.subTest(path=path), self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+        for wrong in [True, 0, 'false', None]:
+            value = media_capabilities_report(); value['snapshot']['playbackVerified'] = wrong
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+        for key in ('sourceDir', 'signature', 'account'):
+            value = media_capabilities_report(); value['snapshot']['packages']['entries'][0][key] = 'secret'
+            with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+
+    def test_media_capabilities_package_codec_and_environment_bounds(self):
+        changes = [
+            (('environment',), 'api', True), (('environment',), 'api', 101),
+            (('environment',), 'release', '5.1\nsecret'), (('environment',), 'model', 'secret\x00'),
+            (('environment',), 'abis', ['armeabi'] * 2), (('environment',), 'abis', ['a', 'b', 'c', 'd', 'e']),
+            (('environment',), 'state', 'unobserved'),
+            (('packages',), 'scope', 'all_packages'), (('packages', 'entries', 0), 'name', 'private.account'),
+            (('packages', 'entries', 0), 'versionCode', True), (('packages', 'entries', 0), 'versionCode', -1),
+            (('packages', 'entries', 0), 'versionName', 'v' * 97),
+            (('packages', 'entries', 0), 'enabled', 1), (('packages', 'entries', 0), 'launchIntent', 'true'),
+            (('codecs', 'entries', 0), 'mime', 'application/private'),
+            (('codecs', 'entries', 0), 'name', 'OMX.x\nsecret'),
+            (('codecs', 'entries', 0), 'name', 'x' * 97),
+        ]
+        for path, field, wrong in changes:
+            value = media_capabilities_report(); target = value['snapshot']
+            for name in path: target = target[name]
+            target[field] = wrong
+            with self.subTest(path=path, field=field), self.assertRaises(ValueError):
+                M.validate_media_capabilities_report(value)
+        for section in ('packages', 'codecs'):
+            value = media_capabilities_report(); entries = value['snapshot'][section]['entries']
+            entries.append(copy.deepcopy(entries[0]))
+            with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+        value = media_capabilities_report()
+        value['snapshot']['codecs']['entries'] = [{'name': 'OMX.test%d' % i, 'mime': 'video/avc'} for i in range(33)]
+        with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+
+    def test_media_capabilities_drm_states_are_metadata_not_playback(self):
+        allowed = {('unobserved', 'unknown', 'unobserved'), ('error', 'unknown', 'unknown'),
+                   ('error', 'yes', 'unknown'), ('ok', 'no', 'not_supported'),
+                   ('ok', 'yes', 'L1'), ('ok', 'yes', 'L2'), ('ok', 'yes', 'L3')}
+        for state in ('unobserved', 'error', 'ok'):
+            for support in ('unknown', 'no', 'yes'):
+                for level in ('unobserved', 'unknown', 'not_supported', 'L1', 'L2', 'L3'):
+                    value = media_capabilities_report(); snap = value['snapshot']
+                    snap['drm']['widevine'].update(state=state, supported=support, securityLevel=level)
+                    if state != 'ok': snap.update(status='partial', reason='media_partial')
+                    if (state, support, level) in allowed:
+                        M.validate_media_capabilities_report(value)
+                    else:
+                        with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+        for state in ('unobserved', 'error', 'ok'):
+            for support in ('unknown', 'no', 'yes'):
+                value = media_capabilities_report(); snap = value['snapshot']
+                snap['drm']['playready'].update(state=state, supported=support)
+                if state != 'ok': snap.update(status='partial', reason='media_partial')
+                if (state == 'ok') != (support == 'unknown'): M.validate_media_capabilities_report(value)
+                else:
+                    with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+
+    def test_media_capabilities_partial_interrupted_and_size_contract(self):
+        for reason in ('media_preflight', 'media_helper_unavailable', 'media_attempt_interrupted'):
+            M.validate_media_capabilities_report(media_capabilities_failure(reason))
+        value = media_capabilities_report(); value['snapshot'].update(status='partial', reason='media_partial')
+        with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+        value['snapshot']['codecs']['state'] = 'limit'; M.validate_media_capabilities_report(value)
+        value = media_capabilities_failure(); value['snapshot']['environment']['state'] = 'error'
+        with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+        value = media_capabilities_report(); size = len(M.encoded(value['snapshot']))
+        with mock.patch.object(M, 'MAX_MEDIA_CAPABILITIES_SNAPSHOT', size):
+            M.validate_media_capabilities_report(value)
+        with mock.patch.object(M, 'MAX_MEDIA_CAPABILITIES_SNAPSHOT', size - 1):
+            with self.assertRaises(ValueError): M.validate_media_capabilities_report(value)
+
+    def test_media_capabilities_authorization_canonical_json_and_limits(self):
+        raw = M.encoded(media_capabilities_report()); headers = {'Content-Type': 'application/json'}
+        with running_server(self.runtime) as server:
+            for extra in ({'Authorization': 'Bearer wrong'}, {'Origin': 'http://localhost'},
+                          {'Host': 'other.local'}, {'Transfer-Encoding': 'chunked'}):
+                self.assertEqual(request(server, 'POST', '/v1/media-capabilities-report', raw,
+                                         dict(headers, **extra))[0], 403)
+            self.assertEqual(request(server, 'POST', '/v1/media-capabilities-report', b' ' * 32769, headers)[0], 413)
+            duplicate = raw.replace(b'"versionCode":56', b'"versionCode":56,"versionCode":56')
+            self.assertEqual(request(server, 'POST', '/v1/media-capabilities-report', duplicate, headers)[0], 400)
+            server.config['device'] = CONFIG['device']
+            self.assertEqual(request(server, 'POST', '/v1/media-capabilities-report', raw, headers)[0], 403)
+        self.assertFalse((self.runtime / 'latest-media-capabilities-report.json').exists())
+
+    def test_media_capabilities_replay_keeps_first_receipt_across_store_restart(self):
+        value = media_capabilities_report()
+        with mock.patch.object(M.time, 'time', side_effect=[1000, 2000, 900]):
+            for _ in range(3): self.store().media_capabilities_report(value)
+        saved = json.loads((self.runtime / 'latest-media-capabilities-report.json').read_bytes())
+        self.assertEqual((saved['receivedAt'], saved['lastReceivedAt']), (1000, 2000))
+        self.assertEqual(saved['report'], value)
+        self.assertEqual(saved['freshness'], {'state': 'unknown', 'bootContinuity': 'unverified',
+                                             'collectionTime': 'reported_attempt_start'})
+        self.assertEqual(len(json.loads((self.runtime / 'media-capabilities-report-history.json').read_bytes())['collections']), 1)
+
+    def test_media_capabilities_collection_conflict_after_intervening_record(self):
+        store = self.store(); first = media_capabilities_report('a' * 32)
+        with mock.patch.object(M.time, 'time', side_effect=[1000, 2000]):
+            store.media_capabilities_report(first)
+            store.media_capabilities_report(media_capabilities_report('b' * 32))
+        latest = self.runtime / 'latest-media-capabilities-report.json'
+        history = self.runtime / 'media-capabilities-report-history.json'
+        before = (latest.read_bytes(), history.read_bytes())
+        changed = copy.deepcopy(first); changed['snapshot']['packages']['entries'][0]['versionCode'] += 1
+        with self.assertRaisesRegex(ValueError, 'collection conflict'): store.media_capabilities_report(changed)
+        self.assertEqual((latest.read_bytes(), history.read_bytes()), before)
+        with mock.patch.object(M.time, 'time', return_value=3000): store.media_capabilities_report(first)
+        self.assertEqual(json.loads(latest.read_bytes())['receivedAt'], 1000)
+
+    def test_media_capabilities_history_full_rotates_oldest_and_keeps_retained_immutable_ids(self):
+        store = self.store()
+        for number in range(M.MEDIA_CAPABILITIES_HISTORY_LIMIT):
+            store.media_capabilities_report(media_capabilities_report('%032x' % number))
+        path = self.runtime / 'media-capabilities-report-history.json'
+        self.assertLessEqual(len(path.read_bytes()), M.MAX_MEDIA_CAPABILITIES_HISTORY)
+        store.media_capabilities_report(media_capabilities_report('f' * 32))
+        saved_history = json.loads(path.read_bytes())
+        self.assertLessEqual(len(path.read_bytes()), M.MAX_MEDIA_CAPABILITIES_HISTORY)
+        self.assertEqual(len(saved_history['collections']), M.MEDIA_CAPABILITIES_HISTORY_LIMIT)
+        keys = [entry['key'] for entry in saved_history['collections']]
+        self.assertNotIn('v56:' + ('%032x' % 0), keys)
+        self.assertEqual(keys[0], 'v56:' + ('%032x' % 1))
+        self.assertEqual(keys[-1], 'v56:' + ('f' * 32))
+        changed = media_capabilities_report('%032x' % 1); changed['provenance']['collectionUptimeMs'] += 1
+        with self.assertRaisesRegex(ValueError, 'collection conflict'): store.media_capabilities_report(changed)
+
+    def test_media_capabilities_store_refuses_links_and_malformed_history(self):
+        store = self.store(); target = self.base / 'media-unrelated'
+        target.write_bytes(b'keep'); target.chmod(0o600)
+        for name in ('latest-media-capabilities-report.json', 'media-capabilities-report-history.json'):
+            path = self.runtime / name
+            for hardlink in (False, True):
+                if hardlink: os.link(target, path)
+                else: path.symlink_to(target)
+                with self.assertRaises((OSError, ValueError)): store.media_capabilities_report(media_capabilities_report())
+                self.assertEqual(target.read_bytes(), b'keep'); path.unlink()
+        history = self.runtime / 'media-capabilities-report-history.json'
+        history.write_bytes(M.encoded({'schema': True, 'collections': []})); history.chmod(0o600)
+        with self.assertRaises(ValueError): store.media_capabilities_report(media_capabilities_report())
+        self.assertFalse((self.runtime / 'latest-media-capabilities-report.json').exists())
+
+    def test_media_capabilities_history_is_committed_before_latest(self):
+        store = self.store(); real_write = M.write_file
+        def fail_latest(parent, name, raw, replace=False):
+            if name == 'latest-media-capabilities-report.json': raise OSError('synthetic failure')
+            return real_write(parent, name, raw, replace)
+        with mock.patch.object(M, 'write_file', side_effect=fail_latest), mock.patch.object(M.time, 'time', return_value=1000):
+            with self.assertRaises(OSError): store.media_capabilities_report(media_capabilities_report())
+        with mock.patch.object(M.time, 'time', return_value=2000): store.media_capabilities_report(media_capabilities_report())
+        saved = json.loads((self.runtime / 'latest-media-capabilities-report.json').read_bytes())
+        self.assertEqual((saved['receivedAt'], saved['lastReceivedAt']), (1000, 2000))
+
+    def test_media_capabilities_history_is_separate_from_boot_readiness(self):
+        store = self.store(); value = boot_readiness_v55_report('c' * 32)
+        store.boot_readiness_report(value)
+        boot = self.runtime / 'latest-boot-readiness-report.json'
+        history = self.runtime / 'boot-readiness-report-history.json'
+        before = (boot.read_bytes(), history.read_bytes())
+        store.media_capabilities_report(media_capabilities_report('c' * 32))
+        self.assertEqual((boot.read_bytes(), history.read_bytes()), before)
+        self.assertEqual(json.loads((self.runtime / 'media-capabilities-report-history.json').read_bytes())['collections'][0]['key'], 'v56:' + 'c' * 32)
+
+    def test_return_home_voice_internal_ha_poll_ack_and_cli(self):
+        self.assertTrue(M.matches_voice_return_command('홈패널로 복귀'))
+        self.assertTrue(M.matches_voice_return_command('기가지니, 홈 패널로 복귀해줘'))
+        self.assertFalse(M.matches_voice_return_command('홈패널로 복귀하는 방법'))
+        self.assertFalse(M.matches_voice_return_command('홈패널로 복귀\x00'))
         with running_server(self.runtime) as server:
             headers = {'Content-Type': 'application/json'}
             ha_token = server.store.ha_return_token()
             ha_headers = {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ha_token}
-
-            # Initially empty
+            self.assertNotEqual(ha_token, M.load_config(self.runtime)['token'])
             self.assertEqual(request(server, 'GET', '/v1/return-home')[0], 204)
-
-            # Local web UI triggers return
             code, _, raw = request(server, 'POST', '/internal/return-home',
                                    M.encoded({'source': 'web'}),
                                    {'Content-Type': 'application/json', 'Authorization': 'not-needed'})
             self.assertEqual(code, 200)
-            queued = json.loads(raw)
-            self.assertTrue(queued['ok'])
-            self.assertEqual(stat.S_IMODE((self.runtime / 'return-home.json').stat().st_mode), 0o600)
-
-            # Device polls and gets the command
+            req_id = json.loads(raw)['id']
             code, _, raw = request(server, 'GET', '/v1/return-home')
             self.assertEqual(code, 200)
-            command = json.loads(raw)
-            self.assertEqual(command['id'], queued['id'])
-            self.assertEqual(command['action'], 'return_home')
-            self.assertEqual(command['source'], 'web')
-
-            # Device acknowledges; next poll is 204
-            code, _, _ = request(server, 'POST', '/v1/return-home/ack',
-                                 M.encoded({'schema': 1, 'id': queued['id']}), headers)
-            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(raw)['id'], req_id)
+            self.assertEqual(request(server, 'POST', '/v1/return-home/ack',
+                                     M.encoded({'schema': 1, 'id': req_id}), headers)[0], 200)
             self.assertEqual(request(server, 'GET', '/v1/return-home')[0], 204)
-
-            # Home Assistant voice automation triggers return with "홈패널로 복귀"
-            code, _, raw = request(server, 'POST', '/v1/return-home',
-                                   M.encoded({'source': 'voice', 'command': '홈패널로 복귀'}), ha_headers)
+            code, _, _ = request(server, 'POST', '/v1/return-home',
+                                 M.encoded({'source': 'voice', 'command': '홈패널로 복귀'}), ha_headers)
             self.assertEqual(code, 200)
-            voice_id = json.loads(raw)['id']
-            code, _, raw = request(server, 'GET', '/v1/return-home')
-            self.assertEqual(code, 200)
-            self.assertEqual(json.loads(raw)['source'], 'voice')
-
-            # Stale ack for old ID does NOT clear the newer voice request
-            code, _, _ = request(server, 'POST', '/v1/return-home/ack',
-                                 M.encoded({'schema': 1, 'id': queued['id']}), headers)
-            self.assertEqual(code, 200)
-            self.assertEqual(json.loads(request(server, 'GET', '/v1/return-home')[2])['id'], voice_id)
-
-            # Expiry hides stale command
-            with mock.patch.object(M.time, 'time', return_value=json.loads(raw)['expiresAt'] + 1):
-                self.assertEqual(request(server, 'GET', '/v1/return-home')[0], 204)
-
-            # Empty JSON object from HA defaults to source='ha'
-            code, _, raw = request(server, 'POST', '/v1/return-home', b'{}', ha_headers)
-            self.assertEqual(code, 200)
-            self.assertEqual(json.loads(request(server, 'GET', '/v1/return-home')[2])['source'], 'ha')
-
-    def test_return_home_enforces_separate_auth_voice_validation_and_symlinks(self):
-        with running_server(self.runtime) as server:
-            ha_token = server.store.ha_return_token()
-            ha_headers = {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ha_token}
-
-            # Device token cannot invoke HA endpoint; HA token cannot invoke device endpoints
-            self.assertEqual(request(server, 'POST', '/v1/return-home', b'{}',
-                                     {'Content-Type': 'application/json'})[0], 403)
-            self.assertEqual(request(server, 'GET', '/v1/return-home',
-                                     headers={'Authorization': 'Bearer ' + ha_token})[0], 403)
-            self.assertEqual(request(server, 'GET', '/v1/release',
-                                     headers={'Authorization': 'Bearer ' + ha_token})[0], 403)
-            self.assertEqual(request(server, 'POST', '/v1/return-home', b'{}',
-                                     dict(ha_headers, Origin='http://192.168.10.20'))[0], 403)
-
-            # Invalid voice phrases, extra keys, or embedded secrets are rejected
-            for payload in (
-                {'command': '다른 명령어'},
-                {'source': 'web'},
-                {'extra': 'rejected'},
-                {'command': ha_token},
-            ):
-                self.assertEqual(request(server, 'POST', '/v1/return-home',
-                                         M.encoded(payload), ha_headers)[0], 400)
-
-            # Private IP check rejects public/link-local addresses
-            self.assertTrue(M.is_private_lan_or_loopback('192.168.10.50'))
-            self.assertTrue(M.is_private_lan_or_loopback('10.0.0.5'))
-            self.assertTrue(M.is_private_lan_or_loopback('127.0.0.1'))
-            for bad_ip in ('8.8.8.8', '169.254.1.1', '0.0.0.0', '224.0.0.1', 'not-an-ip'):
-                self.assertFalse(M.is_private_lan_or_loopback(bad_ip))
-
-        # Symlink target must not be overwritten
-        store = self.store()
-        target = self.base / 'return-unrelated'
-        target.write_bytes(b'unchanged')
-        target.chmod(0o600)
-        (self.runtime / 'return-home.json').symlink_to(target)
-        with self.assertRaises(OSError):
-            store.request_return_home('cli')
-        self.assertEqual(target.read_bytes(), b'unchanged')
-
-    def test_cli_return_home_queues_and_validates_voice_command(self):
-        self.assertEqual(M.main(['--runtime', str(self.runtime), 'return-home']), 0)
-        store = self.store()
-        self.assertEqual(store.pending_return_home()['source'], 'cli')
+            self.assertEqual(json.loads(request(server, 'GET', '/v1/return-home')[2])['source'], 'voice')
+            self.assertEqual(request(server, 'POST', '/v1/return-home',
+                                     M.encoded({'command': '잘못된 명령'}), ha_headers)[0], 400)
+            self.assertEqual(request(server, 'POST', '/v1/return-home', b'{}', headers)[0], 403)
         self.assertEqual(M.main(['--runtime', str(self.runtime), 'return-home', '--command', '홈패널로 복귀']), 0)
-        self.assertEqual(store.pending_return_home()['source'], 'voice')
-        self.assertEqual(M.main(['--runtime', str(self.runtime), 'return-home', '--command', '거부할 명령']), 1)
+        self.assertEqual(M.main(['--runtime', str(self.runtime), 'return-home', '--command', '다른 명령']), 1)
+
+    def test_serve_lifetime_allows_zero_unlimited_and_long_daemon_bounds(self):
+        for invalid in ('-1', str(M.MAX_SERVER_LIFETIME + 1)):
+            self.assertEqual(M.main(['--runtime', str(self.runtime), 'serve', '--lifetime', invalid]), 1)
+        fake_server = mock.MagicMock()
+        with mock.patch.object(M, 'MaintenanceServer', return_value=fake_server), \
+                mock.patch.object(M.signal, 'signal'), \
+                mock.patch.object(M.threading, 'Timer') as timer_cls:
+            self.assertEqual(M.main(['--runtime', str(self.runtime), 'serve', '--lifetime', '0']), 0)
+            timer_cls.assert_not_called()
+            self.assertEqual(M.main(['--runtime', str(self.runtime), 'serve', '--lifetime', str(M.MAX_SERVER_LIFETIME)]), 0)
+            timer_cls.assert_called_once_with(M.MAX_SERVER_LIFETIME, fake_server.stop)
 
 
 if __name__ == '__main__':

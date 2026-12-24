@@ -283,6 +283,47 @@ public class PanelUrlPolicyTest {
                 "Washer live countdown must keep 15s cadence even on unchanged bodyDigest");
         check(GenieCommandPolicy.IDLE_SCREEN_BRIGHTNESS > 0.0f && GenieCommandPolicy.IDLE_SCREEN_BRIGHTNESS <= 0.15f,
                 "Idle clock brightness must dim panel without turning display off");
+
+        // GenieKeyPolicy GLOBAL_BUTTON Home recovery checks
+        check(GenieKeyPolicy.isGlobalHomePress(null), "Absent KEY_EVENT extra must trigger Home recovery");
+        check(GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_DOWN, 0, false),
+                "Initial KEYCODE_MACRO_4 ACTION_DOWN must trigger Home recovery");
+        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_UP, 0, false),
+                "KEYCODE_MACRO_4 ACTION_UP must not double-trigger Home recovery");
+        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_DOWN, 1, false),
+                "Held KEYCODE_MACRO_4 repeat must not spam Home recovery");
+        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_DOWN, 0, true),
+                "Canceled KEYCODE_MACRO_4 must not trigger Home recovery");
+        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.ACTION_DOWN, 0, false),
+                "Unrelated keyCode must not trigger Home recovery");
+
+        // Brightness 10%..100% <-> PWM 26..255 mapping checks
+        check(GenieCommandPolicy.brightnessPercentToPwm(10) == 26, "10% brightness must map to PWM 26");
+        check(GenieCommandPolicy.brightnessPercentToPwm(100) == 255, "100% brightness must map to PWM 255");
+        for (int pct = 10; pct <= 100; pct += 10) {
+            int pwm = GenieCommandPolicy.brightnessPercentToPwm(pct);
+            check(pwm >= 26 && pwm <= 255, "PWM out of 26..255 range: " + pwm);
+            check(GenieCommandPolicy.brightnessPwmToPercent(pwm) == pct,
+                    "Brightness round-trip mismatch at " + pct + "% (pwm=" + pwm + ")");
+        }
+
+        // Idle clock IPS pixel-shift bounds (±24dp horizontal, ±16dp vertical, shifting every minute)
+        boolean sawMinX = false, sawMaxX = false, sawMinY = false, sawMaxY = false;
+        int[] prevShift = GenieCommandPolicy.idlePixelShiftDp(0L);
+        for (long m = 1; m <= 60; m++) {
+            int[] curShift = GenieCommandPolicy.idlePixelShiftDp(m);
+            check(curShift[0] >= -24 && curShift[0] <= 24, "Idle X shift out of ±24dp: " + curShift[0]);
+            check(curShift[1] >= -16 && curShift[1] <= 16, "Idle Y shift out of ±16dp: " + curShift[1]);
+            check(curShift[0] != prevShift[0] || curShift[1] != prevShift[1],
+                    "Idle clock must shift position every minute");
+            if (curShift[0] == -24) sawMinX = true;
+            if (curShift[0] == 24) sawMaxX = true;
+            if (curShift[1] == -16) sawMinY = true;
+            if (curShift[1] == 16) sawMaxY = true;
+            prevShift = curShift;
+        }
+        check(sawMinX && sawMaxX && sawMinY && sawMaxY, "Idle pixel shift must span full ±24dp × ±16dp envelope");
+
         System.out.println(checks + " HomePanelTV URL, Genie voice, & VolumePolicy cases passed");
     }
 }

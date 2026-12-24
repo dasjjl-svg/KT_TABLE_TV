@@ -309,15 +309,23 @@ public final class PanelApiClient {
         }
     }
 
+    public synchronized void clearSession() {
+        cachedOrigin = null;
+        cachedCookiePair = null;
+        cachedFullSetCookie = null;
+        cachedCsrf = null;
+    }
+
     public synchronized String ensureWebViewSetCookie(Config cfg) {
         if (cfg == null || cfg.origin == null || cfg.deviceToken.isEmpty()) return null;
-        if (cfg.origin.equals(cachedOrigin) && cachedFullSetCookie != null) {
-            return cachedFullSetCookie;
-        }
+        String base = stripTrailingSlash(cfg.origin);
         try {
             authenticateDeviceSession(cfg);
             return cachedFullSetCookie;
         } catch (Exception ignored) {
+            if (base != null && base.equals(cachedOrigin) && cachedFullSetCookie != null) {
+                return cachedFullSetCookie;
+            }
             return null;
         }
     }
@@ -373,6 +381,23 @@ public final class PanelApiClient {
     }
 
     public PanelSnapshot fetchSnapshot(Config cfg) {
+        return fetchSnapshot(cfg, false);
+    }
+
+    static String buildSnapshotApiPath(boolean useDeviceAuth, boolean fresh) {
+        String basePath = useDeviceAuth ? "/api/state" : "/api/dashboard";
+        return basePath + (fresh ? "?compact=1&fresh=1" : "?compact=1");
+    }
+
+    static boolean shouldRetryGetAuth(int httpCode, boolean useDeviceAuth, int attempt) {
+        return (httpCode == 401 || httpCode == 403) && useDeviceAuth && attempt == 0;
+    }
+
+    static boolean shouldRetryPostAuthOrCsrf(int httpCode, int attempt) {
+        return (httpCode == 401 || httpCode == 403) && attempt == 0;
+    }
+
+    public PanelSnapshot fetchSnapshot(Config cfg, boolean fresh) {
         if (cfg == null || cfg.origin == null) {
             return new PanelSnapshot(false, null, null, null, "패널 주소 미설정",
                     null, null, null, null, null, null, null, null, null, null, null, false, false, null);
@@ -383,7 +408,7 @@ public final class PanelApiClient {
             if (useDeviceAuth && (!base.equals(cachedOrigin) || cachedCookiePair == null)) {
                 authenticateDeviceSession(cfg);
             }
-            String apiPath = useDeviceAuth ? "/api/state" : "/api/dashboard";
+            String apiPath = buildSnapshotApiPath(useDeviceAuth, fresh);
             byte[] body = getBodyWithRetry(cfg, base, apiPath, useDeviceAuth);
             JSONObject json = new JSONObject(new String(body, StandardCharsets.UTF_8));
             return parseSnapshot(base, json, bodyDigest(body));
@@ -408,7 +433,7 @@ public final class PanelApiClient {
                     conn.setRequestProperty("Cookie", cachedCookiePair);
                 }
                 int code = conn.getResponseCode();
-                if (code == 401 && useDeviceAuth && attempt == 0) {
+                if (shouldRetryGetAuth(code, useDeviceAuth, attempt)) {
                     authenticateDeviceSession(cfg);
                     continue;
                 }
@@ -476,10 +501,13 @@ public final class PanelApiClient {
                         out.write(bodyBytes);
                     }
                     int code = conn.getResponseCode();
-                    // 401 occurs strictly before upstream actuation; re-authenticate once if session expired.
-                    if (code == 401 && useDeviceAuth && attempt == 0) {
-                        authenticateDeviceSession(cfg);
-                        fetchSnapshot(cfg);
+                    // 401/403 occurs strictly before upstream actuation; refresh session & X-CSRF-Token once.
+                    if (shouldRetryPostAuthOrCsrf(code, attempt)) {
+                        if (useDeviceAuth) {
+                            authenticateDeviceSession(cfg);
+                        }
+                        cachedCsrf = null;
+                        fetchSnapshot(cfg, false);
                         continue;
                     }
                     InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
@@ -540,9 +568,10 @@ public final class PanelApiClient {
         JSONObject w = d.optJSONObject("weather");
         if (w != null && w.optBoolean("available", false)) {
             wLoc = w.optString("name", "서울");
-            wCond = w.optString("condition", "");
-            wCode = w.optString("conditionCode", "");
-            wTemp = optDoubleObj(w, "temperatureC");
+            wCode = firstNonEmpty(w.optString("conditionCode", ""), w.optString("code", ""), w.optString("state", ""));
+            wCond = compactWeatherCondition(w.optString("condition", ""), wCode);
+            Double rawWTemp = optDoubleObj(w, "temperatureC");
+            wTemp = rawWTemp != null ? normalizeZero(rawWTemp) : null;
         }
 
         List<ForecastHour> hours = new ArrayList<>();
@@ -555,9 +584,9 @@ public final class PanelApiClient {
                     if (it == null) continue;
                     String hh = formatKstHour(it.optString("time", ""));
                     Double tc = optDoubleObj(it, "temperatureC");
-                    Integer tr = tc != null ? (int) Math.round(tc) : null;
-                    String cond = compactWeatherCondition(it.optString("condition", ""));
-                    String code = it.optString("conditionCode", "");
+                    Integer tr = tc != null ? (int) Math.round(normalizeZero(tc)) : null;
+                    String code = firstNonEmpty(it.optString("conditionCode", ""), it.optString("code", ""), it.optString("state", ""));
+                    String cond = compactWeatherCondition(it.optString("condition", ""), code);
                     hours.add(new ForecastHour(hh, tr, cond, code));
                 }
             }
@@ -766,23 +795,105 @@ public final class PanelApiClient {
         }
     }
 
+    public static double normalizeZero(double value) {
+        return Math.abs(value) < 0.05 ? 0.0 : value;
+    }
+
+    private static String firstNonEmpty(String a, String b, String c) {
+        if (a != null && !a.trim().isEmpty()) return a.trim();
+        if (b != null && !b.trim().isEmpty()) return b.trim();
+        if (c != null && !c.trim().isEmpty()) return c.trim();
+        return "";
+    }
+
     public static String compactWeatherCondition(String cond) {
-        if (cond == null) return "";
-        String c = cond.trim().replaceAll("\\s+", "");
-        if ("비또는눈".equals(c) || "눈또는비".equals(c)) return "진눈깨비";
-        return c;
+        return compactWeatherCondition(cond, null);
+    }
+
+    public static String compactWeatherCondition(String cond, String code) {
+        String c = cond == null ? "" : cond.trim();
+        String compact = c.replaceAll("\\s+", "");
+        String cd = code == null ? "" : code.trim().toLowerCase(Locale.ROOT);
+
+        if ("맑은밤".equals(compact) || "맑음(밤)".equals(compact)
+                || "clear-night".equals(cd) || "clear_night".equals(cd)) {
+            return "맑은 밤";
+        }
+        if ("맑음".equals(compact) || "쾌청".equals(compact)
+                || "sunny".equals(cd) || "clear".equals(cd)) {
+            return "맑음";
+        }
+        if ("구름조금".equals(compact) || "대체로맑음".equals(compact)
+                || ("partlycloudy".equals(cd) && !"구름많음".equals(compact))
+                || "partly-cloudy".equals(cd)) {
+            return "구름 조금";
+        }
+        if ("구름많음".equals(compact)) {
+            return "구름 많음";
+        }
+        if ("흐림".equals(compact) || "대체로흐림".equals(compact)
+                || "cloudy".equals(cd) || "overcast".equals(cd)) {
+            return "흐림";
+        }
+        if ("비또는눈".equals(compact) || "눈또는비".equals(compact)
+                || "진눈깨비".equals(compact) || "눈·비".equals(compact) || "비·눈".equals(compact)
+                || "비/눈".equals(compact) || "눈/비".equals(compact)
+                || "snowy-rainy".equals(cd) || "sleet".equals(cd)) {
+            return "눈·비";
+        }
+        if ("천둥번개".equals(compact) || "천둥·번개".equals(compact)
+                || "뇌우".equals(compact) || "번개".equals(compact) || "낙뢰".equals(compact)
+                || "lightning".equals(cd) || "lightning-rainy".equals(cd) || "thunderstorm".equals(cd)) {
+            return "천둥·번개";
+        }
+        if ("강한비".equals(compact) || "폭우".equals(compact) || "호우".equals(compact)
+                || "pouring".equals(cd)) {
+            return "강한 비";
+        }
+        if ("소나기".equals(compact) || "showers".equals(cd)) {
+            return "소나기";
+        }
+        if ("비".equals(compact) || "약한비".equals(compact) || "이슬비".equals(compact) || "가랑비".equals(compact)
+                || "rainy".equals(cd) || "rain".equals(cd) || "drizzle".equals(cd)) {
+            return "비";
+        }
+        if ("눈".equals(compact) || "강한눈".equals(compact) || "폭설".equals(compact) || "약한눈".equals(compact)
+                || "snowy".equals(cd) || "snow".equals(cd)) {
+            return "눈";
+        }
+        if ("안개".equals(compact) || "박무".equals(compact) || "연무".equals(compact)
+                || "fog".equals(cd) || "mist".equals(cd) || "haze".equals(cd)) {
+            return "안개";
+        }
+        if ("강풍".equals(compact) || "바람".equals(compact) || "흐리고바람".equals(compact)
+                || "windy".equals(cd) || "windy-variant".equals(cd)) {
+            return "강풍";
+        }
+        if ("우박".equals(compact) || "hail".equals(cd)) {
+            return "우박";
+        }
+        if ("특이기상".equals(compact) || "exceptional".equals(cd)) {
+            return "특이 기상";
+        }
+        return c.replaceAll("\\s+", " ");
     }
 
     public static String presetModeKorean(String mode) {
         if (mode == null) return "";
-        switch (mode) {
+        String key = mode.trim().toLowerCase(Locale.ROOT);
+        switch (key) {
             case "auto": return "자동";
             case "quiet":
             case "sleep": return "취침";
             case "low": return "약풍";
             case "medium": return "중풍";
-            case "high": return "강풍";
+            case "high":
+            case "max": return "강풍";
             case "windfree": return "무풍";
+            case "smart": return "스마트";
+            case "turbo": return "터보";
+            case "normal": return "일반";
+            case "baby": return "유아풍";
             default: return mode;
         }
     }

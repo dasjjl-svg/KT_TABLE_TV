@@ -1,8 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
-    android:title="고급 화면 설정">
-    <com.android.tv.settings.widget.SwitchWithSoundPreference
-        android:key="game_mode"
-        android:persistent="true"
-        android:title="게임 모드 허용" />
-</PreferenceScreen>
+    android:title="고급 화면 설정" />

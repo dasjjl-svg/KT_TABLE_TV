@@ -13,8 +13,17 @@ import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
 
 import java.util.HashMap;
+import java.util.Locale;
 
 public final class RemoteHangulService extends InputMethodService {
+    enum NavDecision {
+        NONE,
+        PASS_THROUGH,
+        ENTERED_KEYPAD,
+        MOVED_KEYPAD,
+        ACTIVATE_CELL
+    }
+
     private final KeyboardModel model = new KeyboardModel();
     private RemoteKeyboardView keyboard;
     private final HandledKeys handledKeys = new HandledKeys();
@@ -46,7 +55,6 @@ public final class RemoteHangulService extends InputMethodService {
     @Override
     public View onCreateInputView() {
         keyboard = new RemoteKeyboardView(this, model, this::press, this::routeKeyEvent);
-        keyboard.requestFocus();
         return keyboard;
     }
 
@@ -57,30 +65,60 @@ public final class RemoteHangulService extends InputMethodService {
         return (info.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_NULL;
     }
 
+    static boolean looksLikeUrlMetadata(CharSequence value) {
+        if (value == null) return false;
+        String lower = value.toString().toLowerCase(Locale.US);
+        return lower.contains("url") || lower.contains("uri")
+                || lower.contains("http://") || lower.contains("https://");
+    }
+
+    static KeyboardModel.Mode initialModeForEditor(int inputType, CharSequence hintText,
+                                                   CharSequence fieldName, CharSequence label,
+                                                   String subtypeLocale) {
+        int kind = inputType & InputType.TYPE_MASK_CLASS;
+        int variation = inputType & InputType.TYPE_MASK_VARIATION;
+        if (kind == InputType.TYPE_CLASS_NUMBER
+                || kind == InputType.TYPE_CLASS_PHONE
+                || kind == InputType.TYPE_CLASS_DATETIME) {
+            return KeyboardModel.Mode.SYMBOLS;
+        }
+        if (kind == InputType.TYPE_CLASS_TEXT) {
+            if (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                    || variation == InputType.TYPE_TEXT_VARIATION_URI
+                    || variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD) {
+                return KeyboardModel.Mode.ENGLISH;
+            }
+            if (variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+                    && (looksLikeUrlMetadata(hintText)
+                            || looksLikeUrlMetadata(fieldName)
+                            || looksLikeUrlMetadata(label))) {
+                return KeyboardModel.Mode.ENGLISH;
+            }
+        }
+        return subtypeLocale != null && subtypeLocale.startsWith("en")
+                ? KeyboardModel.Mode.ENGLISH : KeyboardModel.Mode.KOREAN;
+    }
+
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
         session.reset();
-        if (attribute == null) return;
-        int kind = attribute.inputType & InputType.TYPE_MASK_CLASS;
-        int variation = attribute.inputType & InputType.TYPE_MASK_VARIATION;
-        if (kind == InputType.TYPE_CLASS_NUMBER
-                || kind == InputType.TYPE_CLASS_PHONE
-                || kind == InputType.TYPE_CLASS_DATETIME) {
-            model.setMode(KeyboardModel.Mode.SYMBOLS);
-        } else if (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-                || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
-                || variation == InputType.TYPE_TEXT_VARIATION_URI
-                || variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
-                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD) {
-            model.setMode(KeyboardModel.Mode.ENGLISH);
-        } else {
-            InputMethodManager manager = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            InputMethodSubtype subtype = manager == null ? null : manager.getCurrentInputMethodSubtype();
-            model.setMode(subtype != null && subtype.getLocale().startsWith("en")
-                    ? KeyboardModel.Mode.ENGLISH : KeyboardModel.Mode.KOREAN);
+        if (!restarting) {
+            model.setKeypadFocused(false);
         }
+        if (attribute == null || (attribute.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_NULL) {
+            model.setKeypadFocused(false);
+            refresh();
+            return;
+        }
+        InputMethodManager manager = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        InputMethodSubtype subtype = manager == null ? null : manager.getCurrentInputMethodSubtype();
+        String locale = subtype == null ? null : subtype.getLocale();
+        model.setMode(initialModeForEditor(
+                attribute.inputType, attribute.hintText, attribute.fieldName, attribute.label, locale));
         model.select(0, 0);
         refresh();
     }
@@ -88,14 +126,17 @@ public final class RemoteHangulService extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        if (!restarting) {
+            model.setKeypadFocused(false);
+        }
         if (keyboard != null) {
-            keyboard.requestFocus();
             refresh();
         }
     }
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        model.setKeypadFocused(false);
         session.finish();
         super.onFinishInputView(finishingInput);
     }
@@ -143,12 +184,61 @@ public final class RemoteHangulService extends InputMethodService {
     }
 
     static int multiTapDigit(int code, boolean characterKeyboard, boolean shifted) {
-        return characterKeyboard || shifted ? -1 : digitFromKeyCode(code);
+        return multiTapDigit(code, characterKeyboard, shifted, KeyboardModel.Mode.ENGLISH);
+    }
+
+    static int multiTapDigit(int code, boolean characterKeyboard, boolean shifted, KeyboardModel.Mode mode) {
+        if (shifted) return -1;
+        if (mode == KeyboardModel.Mode.KOREAN || !characterKeyboard) {
+            return digitFromKeyCode(code);
+        }
+        return -1;
+    }
+
+    static boolean isDirectStarOrPound(int code, boolean shifted) {
+        return !shifted && (code == KeyEvent.KEYCODE_STAR || code == KeyEvent.KEYCODE_POUND);
     }
 
     static boolean activatesCell(int code, boolean characterKeyboard) {
         return code == KeyEvent.KEYCODE_DPAD_CENTER || (!characterKeyboard
                 && (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER));
+    }
+
+    static NavDecision routeKeypadNavigation(int code, boolean characterKeyboard, KeyboardModel model) {
+        if (code == KeyEvent.KEYCODE_DPAD_UP) {
+            if (!model.isKeypadFocused()) return NavDecision.PASS_THROUGH;
+            if (model.row() == 0) {
+                model.setKeypadFocused(false);
+                return NavDecision.PASS_THROUGH;
+            }
+            model.move(KeyboardModel.Direction.UP);
+            return NavDecision.MOVED_KEYPAD;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (!model.isKeypadFocused()) return NavDecision.PASS_THROUGH;
+            if (model.row() >= model.rowCount() - 1) {
+                model.setKeypadFocused(false);
+                return NavDecision.PASS_THROUGH;
+            }
+            model.move(KeyboardModel.Direction.DOWN);
+            return NavDecision.MOVED_KEYPAD;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (!model.isKeypadFocused()) return NavDecision.PASS_THROUGH;
+            model.move(code == KeyEvent.KEYCODE_DPAD_LEFT
+                    ? KeyboardModel.Direction.LEFT : KeyboardModel.Direction.RIGHT);
+            return NavDecision.MOVED_KEYPAD;
+        }
+        if (activatesCell(code, characterKeyboard)) {
+            if (model.isKeypadFocused()) return NavDecision.ACTIVATE_CELL;
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER) {
+                model.setKeypadFocused(true);
+                model.select(0, 0);
+                return NavDecision.ENTERED_KEYPAD;
+            }
+            return NavDecision.PASS_THROUGH;
+        }
+        return NavDecision.NONE;
     }
 
     // A release belongs to the same device and press, even when focus, Shift or
@@ -183,13 +273,19 @@ public final class RemoteHangulService extends InputMethodService {
         if (event.getAction() == KeyEvent.ACTION_UP) {
             return handledKeys.release(event.getDeviceId(), code, event.getDownTime());
         }
+        if (!isEditableInputConnected()) {
+            return false;
+        }
         InputDevice device = event.getDevice();
         boolean characterKeyboard = usesCharacterKeyboard(event.getDeviceId(),
                 device == null ? InputDevice.KEYBOARD_TYPE_NONE : device.getKeyboardType(),
                 event.getSource());
         if (!isInputViewShown()) {
-            if (characterKeyboard || !isDirectRemotePadKey(code) || !isEditableInputConnected()
-                    || event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed()) {
+            boolean directPad = multiTapDigit(code, characterKeyboard, event.isShiftPressed(), model.mode()) >= 0
+                    || isDirectStarOrPound(code, event.isShiftPressed())
+                    || code == KeyEvent.KEYCODE_LANGUAGE_SWITCH
+                    || (!characterKeyboard && (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_CLEAR));
+            if (!directPad || event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed()) {
                 return false;
             }
             requestShowSelf(0);
@@ -206,7 +302,7 @@ public final class RemoteHangulService extends InputMethodService {
         }
 
         // 1. Direct KT remote numeric pad (0..9, *, #, 한/영, 지우기) -> Chunjiin / ABC / 123
-        int digit = multiTapDigit(code, characterKeyboard, event.isShiftPressed());
+        int digit = multiTapDigit(code, characterKeyboard, event.isShiftPressed(), model.mode());
         if (digit >= 0) {
             if (event.getRepeatCount() == 0) {
                 long now = SystemClock.uptimeMillis();
@@ -216,7 +312,7 @@ public final class RemoteHangulService extends InputMethodService {
             }
             return true;
         }
-        if (!characterKeyboard && code == KeyEvent.KEYCODE_STAR) {
+        if (code == KeyEvent.KEYCODE_STAR && !event.isShiftPressed()) {
             if (event.getRepeatCount() == 0) {
                 long now = SystemClock.uptimeMillis();
                 model.select(3, 0);
@@ -225,7 +321,7 @@ public final class RemoteHangulService extends InputMethodService {
             }
             return true;
         }
-        if (!characterKeyboard && code == KeyEvent.KEYCODE_POUND) {
+        if (code == KeyEvent.KEYCODE_POUND && !event.isShiftPressed()) {
             if (event.getRepeatCount() == 0) {
                 model.select(3, 2);
                 edit(session::finish);
@@ -248,18 +344,19 @@ public final class RemoteHangulService extends InputMethodService {
             return true;
         }
 
-        // 2. D-pad navigation & OK on on-screen Chunjiin keypad
+        // 2. D-pad navigation & OK on on-screen Chunjiin keypad (never traps dialog forms unless explicitly entered)
         if (isInputViewShown()) {
-            KeyboardModel.Direction direction = code == KeyEvent.KEYCODE_DPAD_LEFT ? KeyboardModel.Direction.LEFT
-                    : code == KeyEvent.KEYCODE_DPAD_RIGHT ? KeyboardModel.Direction.RIGHT
-                    : code == KeyEvent.KEYCODE_DPAD_UP ? KeyboardModel.Direction.UP
-                    : code == KeyEvent.KEYCODE_DPAD_DOWN ? KeyboardModel.Direction.DOWN : null;
-            if (direction != null) {
-                model.move(direction);
+            NavDecision nav = routeKeypadNavigation(code, characterKeyboard, model);
+            if (nav == NavDecision.PASS_THROUGH) {
+                edit(session::finish);
+                refresh();
+                return false;
+            }
+            if (nav == NavDecision.ENTERED_KEYPAD || nav == NavDecision.MOVED_KEYPAD) {
                 refresh();
                 return true;
             }
-            if (activatesCell(code, characterKeyboard)) {
+            if (nav == NavDecision.ACTIVATE_CELL) {
                 if (event.getRepeatCount() == 0) press(model.selected());
                 return true;
             }
@@ -332,6 +429,7 @@ public final class RemoteHangulService extends InputMethodService {
                 enter();
                 break;
             case HIDE:
+                model.setKeypadFocused(false);
                 edit(session::finish);
                 requestHideSelf(0);
                 break;

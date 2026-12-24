@@ -46,7 +46,7 @@ static void verify_segment(vpx_codec_ctx_t *decoder, const char *path,
     if (expect_row) *allocated = 1;
     require((state->row_mt_worker_data != NULL) == *allocated, "Unexpected row workspace state");
     if (*allocated)
-      require(state->row_mt_worker_data->num_sbs <= 20 * 12, "Row workspace exceeded 720p");
+      require(state->row_mt_worker_data->num_sbs <= 30 * 17, "Row workspace exceeded 1080p");
 
     vpx_codec_iter_t it = NULL;
     vpx_image_t *image = vpx_codec_get_frame(decoder, &it);

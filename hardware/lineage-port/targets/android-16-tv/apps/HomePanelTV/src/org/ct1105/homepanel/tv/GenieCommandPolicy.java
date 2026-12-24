@@ -418,6 +418,29 @@ public final class GenieCommandPolicy {
         return Math.max(baseDelayMs, backoff);
     }
 
+    /** Maps 10%..100% display brightness linearly across hardware PWM 26..255. */
+    public static int brightnessPercentToPwm(int percent) {
+        int clamped = Math.max(10, Math.min(100, percent));
+        return Math.round(26f + ((clamped - 10) * (255f - 26f)) / 90f);
+    }
+
+    /** Snaps hardware PWM 0..255 to the nearest 10% step in 10%..100%. */
+    public static int brightnessPwmToPercent(int pwm) {
+        int clamped = Math.max(26, Math.min(255, pwm));
+        int step = Math.round(((clamped - 26f) / (255f - 26f)) * 9f);
+        return 10 + Math.max(0, Math.min(9, step)) * 10;
+    }
+
+    private static final int[] IDLE_SHIFT_X_DP = {-24, -16, -8, 0, 8, 16, 24, 16, 8, 0, -8, -16};
+    private static final int[] IDLE_SHIFT_Y_DP = {-16, -10, -3, 3, 10, 16, 10, 3, -3, -10};
+
+    /** Deterministic 60-minute pixel-shift offset [dxDp, dyDp] within ±24dp horizontal, ±16dp vertical. */
+    public static int[] idlePixelShiftDp(long epochMinute) {
+        int mx = (int) (((epochMinute % IDLE_SHIFT_X_DP.length) + IDLE_SHIFT_X_DP.length) % IDLE_SHIFT_X_DP.length);
+        int my = (int) (((epochMinute % IDLE_SHIFT_Y_DP.length) + IDLE_SHIFT_Y_DP.length) % IDLE_SHIFT_Y_DP.length);
+        return new int[]{IDLE_SHIFT_X_DP[mx], IDLE_SHIFT_Y_DP[my]};
+    }
+
     private static String stripActionSuffix(String text) {
         String result = text.trim();
         for (String suffix : ACTION_SUFFIXES) {

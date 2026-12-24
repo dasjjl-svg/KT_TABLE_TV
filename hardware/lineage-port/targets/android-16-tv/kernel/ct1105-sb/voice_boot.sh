@@ -77,6 +77,7 @@ set_remote_defaults() {
     for key in home back menu assist volume; do
         set_remote_pref 1 --lineage --user 0 system "${key}_wake_screen" || return 1
     done
+    mkdir -p "${remote_stamp%/*}" 2>/dev/null || true
     (umask 077 && : > "$remote_stamp")
 }
 
@@ -257,106 +258,81 @@ case "${1:-}" in
         exit 0 ;;
 esac
 
-evict_prev_seen=""
-evict_cached_heavy_media() {
-    bg_pids="$(pidof net.laftel.tvapp.gts org.smarttube.stable com.navercorp.game.android.community kr.co.afreecatv.atv org.ct1105.homebrowser.tv com.metrolist.music 2>/dev/null || true)"
-    if [ -z "$bg_pids" ]; then
-        evict_prev_seen=""
-        return 0
-    fi
-    [ -r /dev/cpuset/top-app/cgroup.procs ] || return 0
-
-    top_evict_list=""
-    while IFS= read -r tpid; do
-        [ -n "$tpid" ] && [ -r "/proc/$tpid/cmdline" ] || continue
-        tcmd="$(tr '\0' ' ' < "/proc/$tpid/cmdline" 2>/dev/null || true)"
-        case "$tcmd" in
-            org.ct1105.homepanel.tv*)
-                top_evict_list="net.laftel.tvapp.gts org.smarttube.stable com.navercorp.game.android.community kr.co.afreecatv.atv org.ct1105.homebrowser.tv"
-                break ;;
-            net.laftel.tvapp.gts*)
-                top_evict_list="org.smarttube.stable com.navercorp.game.android.community kr.co.afreecatv.atv com.metrolist.music org.ct1105.homebrowser.tv"
-                break ;;
-            org.smarttube.stable*)
-                top_evict_list="net.laftel.tvapp.gts com.navercorp.game.android.community kr.co.afreecatv.atv com.metrolist.music org.ct1105.homebrowser.tv"
-                break ;;
-            com.navercorp.game.android.community*)
-                top_evict_list="net.laftel.tvapp.gts org.smarttube.stable kr.co.afreecatv.atv com.metrolist.music org.ct1105.homebrowser.tv"
-                break ;;
-            kr.co.afreecatv.atv*)
-                top_evict_list="net.laftel.tvapp.gts org.smarttube.stable com.navercorp.game.android.community com.metrolist.music org.ct1105.homebrowser.tv"
-                break ;;
-            com.metrolist.music*)
-                top_evict_list="net.laftel.tvapp.gts org.smarttube.stable com.navercorp.game.android.community kr.co.afreecatv.atv org.ct1105.homebrowser.tv"
-                break ;;
+configure_metrolist_updates() {
+    ml_data="${CT1105_METROLIST_DATA_DIR:-/data/data/com.metrolist.music}"
+    [ -d "$ml_data" ] || return 0
+    ml_ds="$ml_data/files/datastore"
+    ml_pb="$ml_ds/settings.preferences_pb"
+    # Jetpack DataStore PreferencesProto$PreferenceMap entries:
+    #   checkForUpdates    = false (0a 15 0a 0f "checkForUpdates"    12 02 08 00)
+    #   autoInstallUpdates = false (0a 18 0a 12 "autoInstallUpdates" 12 02 08 00)
+    cfu_false_hex="0a150a0f636865636b466f725570646174657312020800"
+    cfu_true_hex="0a150a0f636865636b466f725570646174657312020801"
+    aiu_false_hex="0a180a126175746f496e7374616c6c5570646174657312020800"
+    aiu_true_hex="0a180a126175746f496e7374616c6c5570646174657312020801"
+    need_cfu=1
+    need_aiu=1
+    if [ -f "$ml_pb" ]; then
+        pb_hex="$(od -An -tx1 "$ml_pb" 2>/dev/null | tr -d '[:space:]')"
+        case "$pb_hex" in
+            *"$cfu_false_hex"*)
+                after_false="${pb_hex##*"$cfu_false_hex"}"
+                case "$after_false" in
+                    *"$cfu_true_hex"*) need_cfu=1 ;;
+                    *) need_cfu=0 ;;
+                esac ;;
         esac
-    done < /dev/cpuset/top-app/cgroup.procs
-
-    if [ -z "$top_evict_list" ]; then
-        evict_prev_seen=""
-        return 0
-    fi
-    next_seen=" "
-    for ev_pkg in $top_evict_list; do
-        ev_pid="$(pidof "$ev_pkg" 2>/dev/null || true)"
-        [ -n "$ev_pid" ] || continue
-        first_pid="${ev_pid%% *}"
-        adj="$(cat "/proc/$first_pid/oom_score_adj" 2>/dev/null || echo 0)"
-        case "$adj" in
-            ''|*[!0-9-]*) adj=0 ;;
+        case "$pb_hex" in
+            *"$aiu_false_hex"*)
+                after_false="${pb_hex##*"$aiu_false_hex"}"
+                case "$after_false" in
+                    *"$aiu_true_hex"*) need_aiu=1 ;;
+                    *) need_aiu=0 ;;
+                esac ;;
         esac
-        if [ "$adj" -ge 700 ]; then
-            case "$evict_prev_seen" in
-                *" $ev_pkg:$first_pid "*)
-                    am force-stop "$ev_pkg" >/dev/null 2>&1 || true
-                    ;;
-                *)
-                    next_seen="$next_seen$ev_pkg:$first_pid "
-                    ;;
-            esac
+        if [ "$need_cfu" = 0 ] && [ "$need_aiu" = 0 ]; then
+            return 0
         fi
-    done
-    evict_prev_seen="$next_seen"
-}
-
-cur_power_profile=""
-sync_idle_power_profile() {
-    want_profile="active"
-    if [ -f /data/user_de/0/org.ct1105.homepanel.tv/files/idle_power_state ] &&
-       [ -r /dev/cpuset/top-app/cgroup.procs ]; then
-        while IFS= read -r tpid; do
-            [ -n "$tpid" ] && [ -r "/proc/$tpid/cmdline" ] || continue
-            tcmd="$(tr '\0' ' ' < "/proc/$tpid/cmdline" 2>/dev/null || true)"
-            case "$tcmd" in
-                org.ct1105.homepanel.tv*)
-                    want_profile="idle"
-                    break ;;
-            esac
-        done < /dev/cpuset/top-app/cgroup.procs
     fi
-    [ "$want_profile" != "$cur_power_profile" ] || return 0
-    if [ "$want_profile" = "idle" ]; then
-        for pol in /sys/devices/system/cpu/cpufreq/policy*; do
-            [ -w "$pol/scaling_min_freq" ] && printf '400000\n' > "$pol/scaling_min_freq" 2>/dev/null || true
-            [ -w "$pol/scaling_max_freq" ] && printf '800000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
-        done
-        for df_dir in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*; do
-            [ -w "$df_dir/min_freq" ] && printf '200000000\n' > "$df_dir/min_freq" 2>/dev/null || true
-            [ -w "$df_dir/max_freq" ] && printf '200000000\n' > "$df_dir/max_freq" 2>/dev/null || true
-        done
-        log_info "Applied standby power profile (CPU 400-800 MHz, GPU 200 MHz)"
+    if [ -d /dev/socket ] && pidof com.metrolist.music >/dev/null 2>&1; then
+        return 0
+    fi
+    ml_owner=""
+    if [ -f "$ml_pb" ]; then
+        ml_owner="$(stat -c %u:%g "$ml_pb" 2>/dev/null || true)"
     else
-        for pol in /sys/devices/system/cpu/cpufreq/policy*; do
-            [ -w "$pol/scaling_max_freq" ] && printf '1596000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
-            [ -w "$pol/scaling_min_freq" ] && printf '800000\n' > "$pol/scaling_min_freq" 2>/dev/null || true
-        done
-        for df_dir in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*; do
-            [ -w "$df_dir/max_freq" ] && printf '500000000\n' > "$df_dir/max_freq" 2>/dev/null || true
-            [ -w "$df_dir/min_freq" ] && printf '400000000\n' > "$df_dir/min_freq" 2>/dev/null || true
-        done
-        log_info "Restored active power profile (CPU 800-1596 MHz, GPU 400-500 MHz)"
+        ml_owner="$(stat -c %u:%g "$ml_data" 2>/dev/null || true)"
     fi
-    cur_power_profile="$want_profile"
+    case "$ml_owner" in
+        [0-9]*:[0-9]*) ;;
+        *) ml_owner="" ;;
+    esac
+    mkdir -p "$ml_ds" 2>/dev/null || return 0
+    if [ -n "$ml_owner" ]; then
+        chown "$ml_owner" "$ml_data/files" "$ml_ds" 2>/dev/null || true
+    fi
+    chmod 0700 "$ml_data/files" "$ml_ds" 2>/dev/null || true
+    ml_tmp="$ml_pb.ct1105.$$"
+    if [ -f "$ml_pb" ]; then
+        cp -p "$ml_pb" "$ml_tmp" 2>/dev/null || cp "$ml_pb" "$ml_tmp" 2>/dev/null || return 0
+    else
+        : > "$ml_tmp" 2>/dev/null || return 0
+    fi
+    if [ "$need_cfu" = 1 ]; then
+        printf '\012\025\012\017checkForUpdates\022\002\010\000' >> "$ml_tmp" || { rm -f "$ml_tmp"; return 0; }
+        printf '\012\031\012\023updateNotifications\022\002\010\000' >> "$ml_tmp" || { rm -f "$ml_tmp"; return 0; }
+        printf '\012\031\012\023updatePromptVersion\022\002\052\000' >> "$ml_tmp" || { rm -f "$ml_tmp"; return 0; }
+        printf '\012\037\012\031cachedAvailableUpdateJson\022\002\052\000' >> "$ml_tmp" || { rm -f "$ml_tmp"; return 0; }
+    fi
+    if [ "$need_aiu" = 1 ]; then
+        printf '\012\030\012\022autoInstallUpdates\022\002\010\000' >> "$ml_tmp" || { rm -f "$ml_tmp"; return 0; }
+    fi
+    if [ -n "$ml_owner" ]; then
+        chown "$ml_owner" "$ml_tmp" 2>/dev/null || true
+    fi
+    chmod 0600 "$ml_tmp" 2>/dev/null || true
+    mv -f "$ml_tmp" "$ml_pb" 2>/dev/null || { rm -f "$ml_tmp" 2>/dev/null || true; return 0; }
+    restorecon -R "$ml_data/files" 2>/dev/null || true
 }
 
 run_widevine_or_sleep() {
@@ -379,16 +355,23 @@ run_widevine_or_sleep() {
                 touch /apex/apex-info-list.xml 2>/dev/null || true
         fi
     fi
+    if [ "$has_wv" != 1 ]; then
+        while :; do
+            sleep 86400
+        done
+    fi
     while :; do
-        if [ "$has_wv" = 1 ] && ! pidof android.hardware.drm-service.widevine >/dev/null 2>&1; then
-            log_info "Starting 32-bit Widevine L3 AIDL DRM service (IDrmFactory/widevine)"
-            nsenter -t 1 -m -- touch /apex/apex-info-list.xml 2>/dev/null ||
-                touch /apex/apex-info-list.xml 2>/dev/null || true
-            LD_LIBRARY_PATH="$wv_lib:/system/lib" "$wv_apex_bin" </dev/null >/dev/null 2>&1 &
+        if pidof android.hardware.drm-service.widevine >/dev/null 2>&1; then
+            sleep 60
+            continue
         fi
-        evict_cached_heavy_media
-        sync_idle_power_profile
-        sleep 2
+        log_info "Starting 32-bit Widevine L3 AIDL DRM service (IDrmFactory/widevine)"
+        nsenter -t 1 -m -- touch /apex/apex-info-list.xml 2>/dev/null ||
+            touch /apex/apex-info-list.xml 2>/dev/null || true
+        LD_LIBRARY_PATH="$wv_lib:/system/lib" "$wv_apex_bin" </dev/null >/dev/null 2>&1 &
+        wv_pid=$!
+        wait "$wv_pid" 2>/dev/null || true
+        sleep 5
     done
 }
 
@@ -404,12 +387,12 @@ if [ -w /sys/power/wake_lock ]; then
     printf 'ct1105_ir_wake\n' > /sys/power/wake_lock 2>/dev/null || true
 fi
 
-# Performance CPU governor (1.596 GHz) & 1 MiB USB read-ahead for fast app installs
+# Performance CPU governor (1.596 GHz) & 256 KiB USB read-ahead for fast app installs without USB 2.0 amplification
 for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
     [ -w "$gov" ] && printf 'performance\n' > "$gov" 2>/dev/null || true
 done
 for ra in /sys/block/sda/queue/read_ahead_kb /sys/block/sdb/queue/read_ahead_kb; do
-    [ -w "$ra" ] && printf '1024\n' > "$ra" 2>/dev/null || true
+    [ -w "$ra" ] && printf '256\n' > "$ra" 2>/dev/null || true
 done
 
 if [ "$(getprop persist.ct1105.uart_debug 2>/dev/null)" != 1 ] && [ -w /proc/sys/kernel/printk ]; then
@@ -534,101 +517,7 @@ install_splits_if_changed "net.laftel.tvapp.gts" "$laftel_dir" "$laftel_stamp"
 install_splits_if_changed "com.navercorp.game.android.community" "$chzzk_dir" "$chzzk_stamp"
 install_splits_if_changed "kr.co.afreecatv.atv" "$soop_dir" "$soop_stamp"
 install_if_changed "com.metrolist.music" "$metrolist_apk" "$metrolist_stamp"
-
-# Auto-install user drag-and-drop APKs & Split-APK folders from FAT32 APKS/ directory on USB (sda1 / sdb1)
-install_usb_fat_apks() {
-    usb_stamp_dir="$patches/.usb_apk_stamps"
-    mkdir -p "$usb_stamp_dir" 2>/dev/null || return 0
-    apk_fat_mnt=/dev/.ct1105_apkfat
-    for fat_dev in /dev/block/sda1 /dev/sda1 /dev/block/sdb1 /dev/sdb1; do
-        [ -b "$fat_dev" ] || continue
-        mkdir -p "$apk_fat_mnt" 2>/dev/null || continue
-        if ! mount -t vfat -o ro,shortname=mixed,utf8 "$fat_dev" "$apk_fat_mnt" >/dev/null 2>&1; then
-            rmdir "$apk_fat_mnt" 2>/dev/null || true
-            continue
-        fi
-        for apk_root in "$apk_fat_mnt/APKS" "$apk_fat_mnt/apks"; do
-            [ -d "$apk_root" ] || continue
-            # 1) Single .apk files placed directly in APKS/
-            for single_apk in "$apk_root"/*.apk "$apk_root"/*.APK; do
-                [ -r "$single_apk" ] || continue
-                base_n="$(basename "$single_apk")"
-                case "$base_n" in ._*|.*) continue ;; esac
-                safe_n="$(printf '%s' "$base_n" | tr -c 'A-Za-z0-9_.-' '_')"
-                stamp_f="$usb_stamp_dir/file_${safe_n}.stamp"
-                apk_sum="$(cksum < "$single_apk" 2>/dev/null || true)"
-                [ -n "$apk_sum" ] || continue
-                set -- $apk_sum
-                [ "$#" -eq 2 ] || continue
-                sig="$1-$2"
-                if [ "$(cat "$stamp_f" 2>/dev/null || true)" = "$sig" ]; then
-                    continue
-                fi
-                log_info "Auto-installing USB FAT32 APK: $base_n ($sig)"
-                if pm install -r -g "$single_apk" >/dev/null 2>&1 ||
-                   pm install -r -g --abi armeabi-v7a "$single_apk" >/dev/null 2>&1; then
-                    printf '%s\n' "$sig" > "$stamp_f" 2>/dev/null || true
-                    chmod 0644 "$stamp_f" 2>/dev/null || true
-                    installed_any=1
-                else
-                    log_warn "USB FAT32 APK install failed for $base_n"
-                fi
-            done
-            # 2) Subdirectories containing split APKs (e.g. APKS/chzzk_tv/*.apk)
-            for split_sub in "$apk_root"/*; do
-                [ -d "$split_sub" ] || continue
-                sub_n="$(basename "$split_sub")"
-                case "$sub_n" in ._*|.*) continue ;; esac
-                has_split=0
-                sig_acc=""
-                for sp_f in "$split_sub"/*.apk "$split_sub"/*.APK; do
-                    [ -r "$sp_f" ] || continue
-                    sp_bn="$(basename "$sp_f")"
-                    case "$sp_bn" in ._*|.*) continue ;; esac
-                    sp_sum="$(cksum < "$sp_f" 2>/dev/null || true)"
-                    [ -n "$sp_sum" ] || continue
-                    set -- $sp_sum
-                    sig_acc="${sig_acc}${sp_bn}:$1-$2;"
-                    has_split=1
-                done
-                [ "$has_split" -eq 1 ] || continue
-                safe_sub="$(printf '%s' "$sub_n" | tr -c 'A-Za-z0-9_.-' '_')"
-                stamp_d="$usb_stamp_dir/dir_${safe_sub}.stamp"
-                if [ "$(cat "$stamp_d" 2>/dev/null || true)" = "$sig_acc" ]; then
-                    continue
-                fi
-                log_info "Auto-installing USB FAT32 split APK bundle: $sub_n"
-                create_out="$(pm install-create -r -g 2>/dev/null || true)"
-                sid="$(printf '%s\n' "$create_out" | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p' | head -n 1)"
-                [ -n "$sid" ] || continue
-                w_ok=1
-                s_idx=0
-                for sp_f in "$split_sub"/*.apk "$split_sub"/*.APK; do
-                    [ -r "$sp_f" ] || continue
-                    sp_bn="$(basename "$sp_f")"
-                    case "$sp_bn" in ._*|.*) continue ;; esac
-                    sz="$(stat -c %s "$sp_f" 2>/dev/null || wc -c < "$sp_f" | tr -d '[:space:]')"
-                    if ! pm install-write -S "$sz" "$sid" "split_${s_idx}.apk" - < "$sp_f" >/dev/null 2>&1; then
-                        w_ok=0
-                        break
-                    fi
-                    s_idx=$((s_idx + 1))
-                done
-                if [ "$w_ok" -eq 1 ] && pm install-commit "$sid" >/dev/null 2>&1; then
-                    printf '%s\n' "$sig_acc" > "$stamp_d" 2>/dev/null || true
-                    chmod 0644 "$stamp_d" 2>/dev/null || true
-                    installed_any=1
-                else
-                    pm install-abandon "$sid" >/dev/null 2>&1 || true
-                    log_warn "USB FAT32 split APK install failed for $sub_n"
-                fi
-            done
-        done
-        umount "$apk_fat_mnt" >/dev/null 2>&1 || true
-        rmdir "$apk_fat_mnt" 2>/dev/null || true
-    done
-}
-install_usb_fat_apks
+configure_metrolist_updates
 
 # Remove deprecated voice recognition packages, overlays, & large unused model files on upgrade
 if [ "$(cat "$voice_removed_stamp" 2>/dev/null || true)" != v2 ]; then
@@ -679,6 +568,7 @@ fi
 wm fixed-to-user-rotation enabled >/dev/null 2>&1 || wm set-fix-to-user-rotation enabled >/dev/null 2>&1 || true
 wm set-ignore-orientation-request true >/dev/null 2>&1 || true
 svc power stayon true >/dev/null 2>&1 || true
+appops set org.ct1105.homepanel.tv WRITE_SETTINGS allow >/dev/null 2>&1 || true
 
 pm enable com.android.bluetooth >/dev/null 2>&1 || true
 pm enable com.android.tv.settings/.accessories.AddAccessoryActivity >/dev/null 2>&1 || true
@@ -761,27 +651,34 @@ if [ -d /dev/socket ] && [ "$(getprop ro.adb.secure 2>/dev/null)" = 1 ]; then
     fi
 fi
 
-# Switch post-boot steady-state CPU/GPU profile: responsive 800-1596 MHz schedutil + 400-500 MHz GPU floor with runtime PM always-on
-# (prevents Hi3798CV200 0xf9200000 AXI clock-gate bus hang under thermal devfreq polling).
+# Switch post-boot steady-state CPU/GPU profile: kernel-driven dynamic scaling
+# (CPU schedutil 800-1596 MHz with 1 ms up / 20 ms down rate limits + Panfrost
+# simple_ondemand 200-600 MHz with runtime PM always-on to prevent 0xf9200000 AXI hang).
 if [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; then
     for pol in /sys/devices/system/cpu/cpufreq/policy*; do
         if [ -r "$pol/scaling_available_governors" ] && [ -w "$pol/scaling_governor" ] &&
            grep -qw schedutil "$pol/scaling_available_governors" 2>/dev/null; then
             printf 'schedutil\n' > "$pol/scaling_governor" 2>/dev/null || true
+        elif [ -w "$pol/scaling_governor" ]; then
+            printf 'schedutil\n' > "$pol/scaling_governor" 2>/dev/null || true
         fi
+        [ -w "$pol/scaling_max_freq" ] && printf '1596000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
         [ -w "$pol/scaling_min_freq" ] && printf '800000\n' > "$pol/scaling_min_freq" 2>/dev/null || true
         [ -w "$pol/scaling_max_freq" ] && printf '1596000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
-        [ -w "$pol/schedutil/rate_limit_us" ] && printf '500\n' > "$pol/schedutil/rate_limit_us" 2>/dev/null || true
-        [ -w "$pol/schedutil/up_rate_limit_us" ] && printf '500\n' > "$pol/schedutil/up_rate_limit_us" 2>/dev/null || true
+        [ -w "$pol/schedutil/rate_limit_us" ] && printf '1000\n' > "$pol/schedutil/rate_limit_us" 2>/dev/null || true
+        [ -w "$pol/schedutil/up_rate_limit_us" ] && printf '1000\n' > "$pol/schedutil/up_rate_limit_us" 2>/dev/null || true
+        [ -w "$pol/schedutil/down_rate_limit_us" ] && printf '20000\n' > "$pol/schedutil/down_rate_limit_us" 2>/dev/null || true
     done
-    for df_gov in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*/governor; do
-        [ -w "$df_gov" ] && printf 'performance\n' > "$df_gov" 2>/dev/null || true
-    done
-    for df_min in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*/min_freq; do
-        [ -w "$df_min" ] && printf '400000000\n' > "$df_min" 2>/dev/null || true
-    done
-    for df_max in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*/max_freq; do
-        [ -w "$df_max" ] && printf '500000000\n' > "$df_max" 2>/dev/null || true
+    for df_dir in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*; do
+        if [ -r "$df_dir/available_governors" ] && [ -w "$df_dir/governor" ] &&
+           grep -qw simple_ondemand "$df_dir/available_governors" 2>/dev/null; then
+            printf 'simple_ondemand\n' > "$df_dir/governor" 2>/dev/null || true
+        elif [ -w "$df_dir/governor" ]; then
+            printf 'simple_ondemand\n' > "$df_dir/governor" 2>/dev/null || true
+        fi
+        [ -w "$df_dir/max_freq" ] && printf '600000000\n' > "$df_dir/max_freq" 2>/dev/null || true
+        [ -w "$df_dir/min_freq" ] && printf '200000000\n' > "$df_dir/min_freq" 2>/dev/null || true
+        [ -w "$df_dir/max_freq" ] && printf '600000000\n' > "$df_dir/max_freq" 2>/dev/null || true
     done
     if [ -w /sys/devices/platform/soc@f0000000/f9200000.gpu/power/control ]; then
         printf 'on\n' > /sys/devices/platform/soc@f0000000/f9200000.gpu/power/control 2>/dev/null || true
@@ -794,15 +691,31 @@ if [ -d /dev/socket ]; then
     else
         setprop persist.ct1105.vdp.overlay false 2>/dev/null || true
     fi
-    [ -w /proc/sys/vm/swappiness ] && printf '40\n' > /proc/sys/vm/swappiness 2>/dev/null || true
+    if [ -x "$patches/ct1105_resetprop" ]; then
+        "$patches/ct1105_resetprop" config.disable_cameraservice true >/dev/null 2>&1 || true
+        "$patches/ct1105_resetprop" ro.lmk.use_psi true >/dev/null 2>&1 || true
+        "$patches/ct1105_resetprop" ro.lmk.use_minfree_levels false >/dev/null 2>&1 || true
+        "$patches/ct1105_resetprop" ro.lmk.psi_partial_stall_ms 70 >/dev/null 2>&1 || true
+        "$patches/ct1105_resetprop" ro.lmk.psi_complete_stall_ms 700 >/dev/null 2>&1 || true
+        "$patches/ct1105_resetprop" ro.lmk.swap_free_low_percentage 10 >/dev/null 2>&1 || true
+    fi
+    setprop config.disable_cameraservice true 2>/dev/null || true
+    [ -w /proc/sys/vm/page-cluster ] && printf '0\n' > /proc/sys/vm/page-cluster 2>/dev/null || true
+    [ -w /proc/sys/vm/swappiness ] && printf '100\n' > /proc/sys/vm/swappiness 2>/dev/null || true
+    [ -w /proc/sys/vm/dirty_background_bytes ] && printf '4194304\n' > /proc/sys/vm/dirty_background_bytes 2>/dev/null || true
+    [ -w /proc/sys/vm/dirty_bytes ] && printf '16777216\n' > /proc/sys/vm/dirty_bytes 2>/dev/null || true
+    [ -w /proc/sys/vm/extra_free_kbytes ] && printf '24576\n' > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true
+    setprop sys.sysctl.extra_free_kbytes 24576 2>/dev/null || true
+    setprop lmkd.reinit 1 2>/dev/null || true
     [ -w /sys/kernel/mm/lru_gen/enabled ] && printf 'y\n' > /sys/kernel/mm/lru_gen/enabled 2>/dev/null || true
     [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ] && printf '1000\n' > /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null || true
-    cmd device_config put activity_manager max_cached_processes 6 >/dev/null 2>&1 || true
-    settings put global activity_manager_constants max_cached_processes=6 >/dev/null 2>&1 || true
+    cmd device_config delete activity_manager max_cached_processes >/dev/null 2>&1 || true
+    settings delete global activity_manager_constants >/dev/null 2>&1 || true
     for unused_svc in cameraserver traced traced_probes incidentd; do
         setprop ctl.stop "$unused_svc" 2>/dev/null || true
     done
     if pm path org.ct1105.homepanel.tv >/dev/null 2>&1; then
+        appops set org.ct1105.homepanel.tv WRITE_SETTINGS allow >/dev/null 2>&1 || true
         cmd package set-home-activity org.ct1105.homepanel.tv/.HomeActivity >/dev/null 2>&1 || true
         pm disable-user --user 0 org.lineageos.tv.launcher >/dev/null 2>&1 || true
         am force-stop org.lineageos.tv.launcher >/dev/null 2>&1 || true
@@ -820,13 +733,17 @@ if [ -d /dev/socket ]; then
         fi
     fi
     for pname in surfaceflinger android.hardware.graphics.composer3-service.ranchu c2_hal; do
+        target_nice=-8
+        if [ "$pname" = "c2_hal" ]; then
+            target_nice=-2
+        fi
         disp_pid="$(pidof "$pname" 2>/dev/null || true)"
         if [ -n "$disp_pid" ]; then
             for tid_dir in /proc/$disp_pid/task/*; do
                 [ -e "$tid_dir" ] || continue
                 tid="${tid_dir##*/}"
                 [ -w /dev/cpuset/foreground/tasks ] && printf '%s\n' "$tid" > /dev/cpuset/foreground/tasks 2>/dev/null || true
-                renice -n -8 -p "$tid" >/dev/null 2>&1 || true
+                renice -n "$target_nice" -p "$tid" >/dev/null 2>&1 || true
             done
         fi
     done
@@ -835,7 +752,7 @@ if [ -d /dev/socket ]; then
         [ -f "$vp_file" ] || continue
         if grep -q 'vp9,3840,2160' "$vp_file" 2>/dev/null; then
             vp_uid="$(stat -c %u:%g "$vp_file" 2>/dev/null || true)"
-            sed -e 's/0,0,null,vp9,3840,2160,60\.0,null,false,-1,false/0,0,null,vp9,1280,720,30.0,null,false,-1,false/g' \
+            sed -e 's/0,0,null,vp9,3840,2160,60\.0,null,false,-1,false/0,0,null,vp9,1920,1080,30.0,null,false,-1,false/g' \
                 -e 's/1,1,null,ac-3,-1,-1,-1\.0,null,false,-1,false/1,1,null,mp4a,-1,-1,-1.0,null,false,-1,false/g' \
                 "$vp_file" > "$vp_file.tmp" &&
                 { [ -n "$vp_uid" ] && chown "$vp_uid" "$vp_file.tmp" 2>/dev/null || true; } &&

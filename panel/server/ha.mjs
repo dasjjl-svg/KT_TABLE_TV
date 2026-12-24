@@ -7,6 +7,9 @@ export class HomeAssistant {
   constructor({url, dataDir, clientId, fetchImpl=fetch, WebSocketImpl=WebSocket}) {
     this.url = url.replace(/\/$/, ''); this.dataDir = dataDir; this.clientId = clientId; this.fetch = fetchImpl;
     this.tokens = null; this.refreshing = null; this.WebSocketImpl = WebSocketImpl;
+    this.ws = null; this.wsConnecting = null; this.wsAuthenticated = false; this.wsNextId = 1;
+    this.wsPending = new Map(); this.wsPingTimer = null; this.wsPongTimer = null; this.wsReconnectTimer = null;
+    this.closed = false;
   }
   get connected() { return !!this.tokens?.refresh_token; }
   async init() {
@@ -35,6 +38,7 @@ export class HomeAssistant {
     if(!r.ok) throw new Error('Home Assistant 로그인을 완료하지 못했습니다. 다시 연결해 주세요.');
     const result = await r.json();
     if(!result.refresh_token || !result.access_token) throw new Error('인증 응답에 필요한 정보가 없습니다.');
+    this._resetSocket(new Error('인증을 갱신했습니다.'), false);
     this.tokens = {...result,expires_at:Date.now()+result.expires_in*1000}; await this.save();
   }
   async token() {
@@ -43,7 +47,7 @@ export class HomeAssistant {
     if(!this.refreshing) this.refreshing = (async()=>{
       const r = await this.fetch(`${this.url}/auth/token`,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
         body:new URLSearchParams({grant_type:'refresh_token',refresh_token:this.tokens.refresh_token,client_id:this.clientId})});
-      if(!r.ok) { if([400,401,403].includes(r.status)) {this.tokens=null;await this.save();} throw new Error('인증을 갱신하지 못했습니다. 다시 연결해 주세요.'); }
+      if(!r.ok) { if([400,401,403].includes(r.status)) {this.tokens=null;this._resetSocket(new Error('인증이 해제되었습니다.'), false);await this.save();} throw new Error('인증을 갱신하지 못했습니다. 다시 연결해 주세요.'); }
       const result = await r.json(); this.tokens={...this.tokens,...result,expires_at:Date.now()+result.expires_in*1000}; await this.save(); return this.tokens.access_token;
     })().finally(()=>{this.refreshing=null;});
     return this.refreshing;
@@ -60,34 +64,192 @@ export class HomeAssistant {
   async reachable() {
     try {const r=await this.fetch(`${this.url}/`,{signal:AbortSignal.timeout(4000),redirect:'error'});return r.ok;}catch{return false;}
   }
-  async websocket(types, retry=true) {
-    const token=await this.token();
-    const url=new URL('/api/websocket',this.url);url.protocol=url.protocol==='https:'?'wss:':'ws:';
-    return new Promise((resolve,reject)=>{
-      const ws=new this.WebSocketImpl(url), results={}, pending=new Map(); let done=false;
-      const finish=(error)=>{if(done)return;done=true;clearTimeout(timer);ws.close();error?reject(error):resolve(results);};
-      const timer=setTimeout(()=>finish(new Error('기기 목록 조회 시간이 초과되었습니다.')),12000);
-      ws.addEventListener('error',()=>finish(new Error('Home Assistant 연결에 실패했습니다.')));
-      ws.addEventListener('close',()=>{if(!done)finish(new Error('Home Assistant 연결이 종료되었습니다.'));});
-      ws.addEventListener('message',event=>{
-        let message;try{message=JSON.parse(event.data);}catch{finish(new Error('잘못된 서버 응답입니다.'));return;}
-        if(message.type==='auth_required') ws.send(JSON.stringify({type:'auth',access_token:token}));
-        else if(message.type==='auth_invalid') {const error=new Error('인증을 다시 확인해 주세요.');error.code='AUTH_EXPIRED';finish(error);}
-        else if(message.type==='auth_ok') types.forEach((command,i)=>{const payload=typeof command==='string'?{type:command}:command;pending.set(i+1,payload.type);ws.send(JSON.stringify({...payload,id:i+1}));});
-        else if(message.type==='result' && pending.has(message.id)) {
-          const type=pending.get(message.id); pending.delete(message.id);
-          if(message.success)results[type]=message.result;
-          else if(type==='get_states') {finish(new Error('상태 조회 권한을 확인해 주세요.'));return;}
-          if(!pending.size)finish();
-        }
+  close() {
+    this.closed = true;
+    if (this.wsReconnectTimer) { clearTimeout(this.wsReconnectTimer); this.wsReconnectTimer = null; }
+    this._resetSocket(new Error('Home Assistant 연결이 종료되었습니다.'), false);
+  }
+  _clearTimers() {
+    if (this.wsPingTimer) { clearInterval(this.wsPingTimer); this.wsPingTimer = null; }
+    if (this.wsPongTimer) { clearTimeout(this.wsPongTimer); this.wsPongTimer = null; }
+  }
+  _scheduleReconnect() {
+    if (this.closed || !this.connected || this.wsReconnectTimer || this.wsConnecting || this.wsAuthenticated) return;
+    this.wsReconnectTimer = setTimeout(() => {
+      this.wsReconnectTimer = null;
+      if (!this.closed && this.connected) this._ensureSocket().catch(() => {});
+    }, 2000);
+    this.wsReconnectTimer.unref?.();
+  }
+  _resetSocket(error, allowReconnect = true) {
+    this._clearTimers();
+    const sock = this.ws;
+    const wasAuthed = this.wsAuthenticated;
+    this.ws = null;
+    this.wsConnecting = null;
+    this.wsAuthenticated = false;
+    const pending = [...this.wsPending.values()];
+    this.wsPending.clear();
+    for (const entry of pending) {
+      clearTimeout(entry.timer);
+      entry.reject(error || new Error('Home Assistant 연결이 종료되었습니다.'));
+    }
+    if (sock) {
+      try { sock.close(); } catch {}
+    }
+    if (allowReconnect && wasAuthed && !this.closed && this.connected) {
+      this._scheduleReconnect();
+    }
+  }
+  _startPing(ws) {
+    this._clearTimers();
+    this.wsPingTimer = setInterval(() => {
+      if (this.ws !== ws || !this.wsAuthenticated) return;
+      const id = this.wsNextId++;
+      if (this.wsPongTimer) clearTimeout(this.wsPongTimer);
+      this.wsPongTimer = setTimeout(() => {
+        if (this.ws === ws) this._resetSocket(new Error('Home Assistant 응답 시간이 초과되었습니다.'), true);
+      }, 10000);
+      this.wsPongTimer.unref?.();
+      try {
+        ws.send(JSON.stringify({ type: 'ping', id }));
+      } catch {
+        this._resetSocket(new Error('Home Assistant 연결에 실패했습니다.'), true);
+      }
+    }, 30000);
+    this.wsPingTimer.unref?.();
+  }
+  async _ensureSocket() {
+    if (this.closed) this.closed = false;
+    if (this.ws && this.wsAuthenticated) return this.ws;
+    if (this.wsConnecting) return this.wsConnecting;
+    if (this.wsReconnectTimer) { clearTimeout(this.wsReconnectTimer); this.wsReconnectTimer = null; }
+    const promise = (async () => {
+      const token = await this.token();
+      const url = new URL('/api/websocket', this.url);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      return await new Promise((resolve, reject) => {
+        let ws;
+        try { ws = new this.WebSocketImpl(url); }
+        catch { reject(new Error('Home Assistant 연결에 실패했습니다.')); return; }
+        this.ws = ws;
+        let settled = false;
+        const finishAuth = (err) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(authTimer);
+          if (err) {
+            if (this.ws === ws) this._resetSocket(err, false);
+            else { try { ws.close(); } catch {} }
+            reject(err);
+          } else {
+            this.wsAuthenticated = true;
+            this._startPing(ws);
+            resolve(ws);
+          }
+        };
+        const authTimer = setTimeout(() => finishAuth(new Error('기기 목록 조회 시간이 초과되었습니다.')), 12000);
+        authTimer.unref?.();
+        ws.addEventListener('error', () => {
+          const err = new Error('Home Assistant 연결에 실패했습니다.');
+          if (!settled) finishAuth(err);
+          else if (this.ws === ws) this._resetSocket(err, true);
+        });
+        ws.addEventListener('close', () => {
+          const err = new Error('Home Assistant 연결이 종료되었습니다.');
+          if (!settled) finishAuth(err);
+          else if (this.ws === ws) this._resetSocket(err, true);
+        });
+        ws.addEventListener('message', event => {
+          let message;
+          try { message = JSON.parse(event.data); }
+          catch {
+            const err = new Error('잘못된 서버 응답입니다.');
+            if (!settled) finishAuth(err);
+            else if (this.ws === ws) this._resetSocket(err, true);
+            return;
+          }
+          if (message.type === 'auth_required') {
+            try { ws.send(JSON.stringify({ type: 'auth', access_token: token })); }
+            catch { finishAuth(new Error('Home Assistant 연결에 실패했습니다.')); }
+          } else if (message.type === 'auth_invalid') {
+            const err = new Error('인증을 다시 확인해 주세요.');
+            err.code = 'AUTH_EXPIRED';
+            finishAuth(err);
+          } else if (message.type === 'auth_ok') {
+            finishAuth(null);
+          } else if (message.type === 'pong') {
+            if (this.wsPongTimer) { clearTimeout(this.wsPongTimer); this.wsPongTimer = null; }
+          } else if (message.type === 'result') {
+            if (this.wsPongTimer) { clearTimeout(this.wsPongTimer); this.wsPongTimer = null; }
+            const entry = this.wsPending.get(message.id);
+            if (!entry) return;
+            this.wsPending.delete(message.id);
+            clearTimeout(entry.timer);
+            entry.resolve(message);
+          }
+        });
       });
-    }).catch(async(error)=>{
-      if(error.code==='AUTH_EXPIRED'&&this.tokens){
-        this.tokens.expires_at=0;
-        if(retry)return this.websocket(types,false);
-        this.tokens=null;await this.save();
+    })();
+    this.wsConnecting = promise;
+    try {
+      return await promise;
+    } finally {
+      if (this.wsConnecting === promise) this.wsConnecting = null;
+    }
+  }
+  async websocket(types, retry=true) {
+    try {
+      const ws = await this._ensureSocket();
+      if (!Array.isArray(types) || types.length === 0) return {};
+      const results = {};
+      await Promise.all(types.map(command => new Promise((resolve, reject) => {
+        if (this.ws !== ws || !this.wsAuthenticated) {
+          reject(Object.assign(new Error('Home Assistant 연결이 종료되었습니다.'), { code: 'WS_CLOSED' }));
+          return;
+        }
+        const payload = typeof command === 'string' ? { type: command } : command;
+        const id = this.wsNextId++;
+        const timer = setTimeout(() => {
+          this.wsPending.delete(id);
+          reject(new Error('기기 목록 조회 시간이 초과되었습니다.'));
+        }, 12000);
+        timer.unref?.();
+        this.wsPending.set(id, {
+          type: payload.type,
+          timer,
+          resolve: message => {
+            if (message.success) {
+              results[payload.type] = message.result;
+              resolve();
+            } else if (payload.type === 'get_states') {
+              reject(new Error('상태 조회 권한을 확인해 주세요.'));
+            } else {
+              resolve();
+            }
+          },
+          reject,
+        });
+        try {
+          ws.send(JSON.stringify({ ...payload, id }));
+        } catch {
+          clearTimeout(timer);
+          this.wsPending.delete(id);
+          this._resetSocket(new Error('Home Assistant 연결에 실패했습니다.'), true);
+          reject(Object.assign(new Error('Home Assistant 연결에 실패했습니다.'), { code: 'WS_CLOSED' }));
+        }
+      })));
+      return results;
+    } catch (error) {
+      if (error.code === 'AUTH_EXPIRED' && this.tokens) {
+        this.tokens.expires_at = 0;
+        if (retry) return this.websocket(types, false);
+        this.tokens = null;
+        await this.save();
+      } else if (error.code === 'WS_CLOSED' && retry) {
+        return this.websocket(types, false);
       }
       throw error;
-    });
+    }
   }
 }

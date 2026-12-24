@@ -26,6 +26,7 @@ public final class HomePanelApp extends Application implements VolumePersistence
     private static final String EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
     private static final String VOL_FILE = "last_music_volume.txt";
     private static final String SESSION_FILE = "last_boot_session.txt";
+    private static final long VOLUME_WRITE_DEBOUNCE_MS = 600L;
 
     private Context storageCtx;
     private Handler volumeWriter;
@@ -108,10 +109,12 @@ public final class HomePanelApp extends Application implements VolumePersistence
         scheduleVolumeWrite(cur);
     }
 
-    private void scheduleVolumeWrite(int volume) {
-        if (pendingVolumeWrite != null) volumeWriter.removeCallbacks(pendingVolumeWrite);
+    private synchronized void scheduleVolumeWrite(final int volume) {
+        if (pendingVolumeWrite != null) {
+            volumeWriter.removeCallbacks(pendingVolumeWrite);
+        }
         pendingVolumeWrite = () -> storeVolume(volume);
-        volumeWriter.post(pendingVolumeWrite);
+        volumeWriter.postDelayed(pendingVolumeWrite, VOLUME_WRITE_DEBOUNCE_MS);
     }
 
     private boolean storeVolume(int value) {

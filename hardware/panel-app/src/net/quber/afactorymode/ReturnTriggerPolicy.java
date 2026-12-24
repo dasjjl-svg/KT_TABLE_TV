@@ -10,12 +10,15 @@ import java.util.Set;
 
 final class ReturnTriggerPolicy {
     static final String RETURN_SERVICE_CLASS = "net.quber.afactorymode.PanelReturnAccessibilityService";
-    static final String RETURN_SERVICE_COMPONENT = "dev.homepanel.community/" + RETURN_SERVICE_CLASS;
+    static final String RETURN_SERVICE_COMPONENT = "dev.mimi.homepanel/" + RETURN_SERVICE_CLASS;
     static final String RETURN_CODE = "9999";
     static final int CODE_LENGTH = 4;
     static final long DIGIT_MAX_GAP_MS = 2500L;
     static final long DIGIT_WINDOW_MS = 4000L;
     static final long TRIGGER_COOLDOWN_MS = 3000L;
+    static final long RETURN_POLL_BACKGROUND_BASE_MS = 2000L;
+    static final long RETURN_POLL_BACKGROUND_MAX_MS = 30000L;
+    static final long RETURN_POLL_FOREGROUND_MS = 10000L;
     static final int MAX_VOICE_RAW_LENGTH = 96;
     static final int MAX_VOICE_NORMALIZED_LENGTH = 24;
     static final int ACTION_DOWN = 0;
@@ -193,5 +196,14 @@ final class ReturnTriggerPolicy {
         if (value == null) return "unknown";
         String lowered = value.toLowerCase(Locale.US);
         return lowered.matches("[a-z0-9_]{1,40}") ? lowered : "unknown";
+    }
+
+    static long nextReturnPollDelayMs(int consecutiveFailures, boolean foreground) {
+        long delay = RETURN_POLL_BACKGROUND_BASE_MS;
+        if (consecutiveFailures > 0) {
+            int shifts = Math.min(consecutiveFailures, 4);
+            delay = Math.min(RETURN_POLL_BACKGROUND_MAX_MS, RETURN_POLL_BACKGROUND_BASE_MS << shifts);
+        }
+        return foreground ? Math.max(RETURN_POLL_FOREGROUND_MS, delay) : delay;
     }
 }

@@ -19,6 +19,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.List;
 
@@ -69,7 +70,9 @@ public final class SetupActivity extends Activity {
             if (key != KeyEvent.KEYCODE_DPAD_CENTER
                     && key != KeyEvent.KEYCODE_ENTER
                     && key != KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP) v.performClick();
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !event.isCanceled()) {
+                v.performClick();
+            }
             return true;
         });
         return b;
@@ -82,6 +85,11 @@ public final class SetupActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF07090E);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+
+        ScrollView scroller = new ScrollView(this);
+        scroller.setFillViewport(true);
+        scroller.setBackgroundColor(0xFF07090E);
+        scroller.setVerticalScrollBarEnabled(true);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -149,6 +157,7 @@ public final class SetupActivity extends Activity {
         Button openKeypadBtn = tvButton("키패드 열기·시험", true, () -> {
             if (testInput != null) {
                 testInput.requestFocus();
+                scroller.post(() -> scroller.smoothScrollTo(0, scroller.getBottom()));
                 InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
                 if (imm != null) imm.showSoftInput(testInput, InputMethodManager.SHOW_FORCED);
             }
@@ -223,8 +232,15 @@ public final class SetupActivity extends Activity {
 
         root.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroller.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroller.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (testInput != null && testInput.hasFocus() && (bottom - top) < (oldBottom - oldTop)) {
+                scroller.post(() -> scroller.smoothScrollTo(0, scroller.getBottom()));
+            }
+        });
 
-        setContentView(root);
+        setContentView(scroller);
         refreshStatusBadge();
         openKeypadBtn.requestFocus();
     }
