@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 cd "$(dirname "$0")"
-python3 -B scripts/lineage_oneclick.py prepare-extractor "$@"
+exec ./KT-TableTV-OneClick.sh prepare-extractor "$@"

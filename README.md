@@ -2,7 +2,7 @@
 
 KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 11.6" FHD 비터치 IPS 패널 · 하만카돈 전면 스피커)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
 
-> **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)는 GitHub Releases에 사전 빌드본으로 제공**되며, 본인 기기 순정 부트파일 추출부터 합체·USB 굽기·부팅까지 **파이썬 원클릭('딸깍 3번') 도구**로 자동 처리됩니다.
+> **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)와 파이썬·Rufus조차 필요 없는 독립 실행형 Rust 원클릭 실행파일(`.exe` / macOS `.app` / Linux 단일 바이너리)** 이 GitHub Releases에 제공되어, 더블클릭 **진짜 딸깍 한 번**으로 추출·합체·USB 직접 굽기·부팅까지 자동 진행됩니다.
 
 ---
 
@@ -10,24 +10,25 @@ KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 
 
 원하는 활용 범위에 따라 아래 두 가지 방식 중 하나를 선택해 설치할 수 있습니다.
 
-### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.32` 원클릭 지원)
+### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.33` 파이썬·Rufus 불필요 진짜 딸깍 1파일 지원)
 내장 플래시(`SPI NOR`, `eMMC`, `OTP`)에 **단 1바이트도 쓰지 않고**, 메인보드 `3.3V UART0` 4핀 포트(`Pin 1 GND`, `Pin 2 RX`, `Pin 3 TX`, `Pin 4 3.3V 미연결`)와 외장 USB 메모리만으로 **64비트 Linux 6.12.96 + LineageOS 23.2 (Android 16 TV)** 를 구동합니다 (USB를 빼고 전원을 켜면 즉시 100% 순정 OS로 복귀).
 
-- **원클릭('딸깍 3번') 실행 파일 (200GB AOSP 빌드·WSL2·가상머신 불필요, 표준 Python 3만 있으면 Mac · Windows · Linux 즉시 실행)**:
-  1. **`Lineage-1-ExtractStock` (`.command` / `.bat` / `.sh`)**: 순정 테이블 TV에 USB를 꽂아 본인 기기 순정 부트파일(`fastboot.bin` · `bl31.bin` · 무선 펌웨어)을 USB(`CT1105_STOCK_INPUTS/`)로 원클릭 추출
-  2. **`Lineage-2-MakeLiveUSB` (`.command` / `.bat` / `.sh`)**: 추출된 부트파일 자동 백업 + GitHub Releases 오픈소스 베이스 번들 자동 다운로드 + 합체·검증·USB 굽기 (구운 USB의 `CT1105BOOT/APKS/` 폴더에 원하는 스트리밍 APK만 드래그해 넣으면 첫 부팅 시 자동 설치!)
-  3. **`Lineage-3-ColdBoot` (`.command` / `.bat` / `.sh`)**: 시리얼 포트 자동 감지 및 `480 Mbps` 무플래싱 콜드부팅
-- **처음부터 끝까지 따라 하기**: **[`docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md` — `UART0` 납땜부터 원클릭 LineageOS 23.2 Live-USB 구동까지 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)**
-- **주요 실기 검증 기능 (`v0.31`)**:
+- **파이썬 · Git · WSL2 · Rufus 설치조차 필요 없는 올인원 단독 실행파일 (다운로드 후 더블클릭 한 번으로 끝!)**:
+  - **Windows 10/11 (64비트)**: [**`KT-TableTV-OneClick-Windows-x64.exe` 바로 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Windows-x64.exe) *(더블클릭 후 `Enter` 한 번이면 추출 → 합체 → Windows 물리 USB 직접 굽기(Rufus 불필요!) → 콜드부팅까지 한 창에서 연속 자동 진행)*
+  - **macOS (Apple Silicon & Intel 공용)**: [**`KT-TableTV-OneClick-macOS-universal.zip` 바로 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-macOS-universal.zip) *(압축 해제 후 `KT-TableTV-OneClick.app` 또는 `KT-TableTV-OneClick.command` 더블클릭)*
+  - **Linux (x86_64 정적 바이너리)**: [**`KT-TableTV-OneClick-Linux-x64.tar.gz` 바로 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Linux-x64.tar.gz) *(압축 해제 후 `KT-TableTV-OneClick-Linux-x64` 더블클릭 또는 `./KT-TableTV-OneClick-Linux-x64`)*
+  - *(저장소 ZIP을 내려받은 경우에도 루트의 `KT-TableTV-OneClick.bat` / `KT-TableTV-OneClick.command` / `KT-TableTV-OneClick.sh`만 실행하면 파이썬 없이 자동 실행됩니다.)*
+- **처음부터 끝까지 따라 하기**: **[`docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md` — `UART0` 납땜부터 파이썬 불필요 진짜 딸깍 1번 LineageOS 23.2 Live-USB 구동까지 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)**
+- **주요 실기 검증 기능 (`v0.33`)**:
   - **1080p 하드웨어 GPU & 미디어**: `Mesa3D 25.3 Panfrost` (`Mali-T720 MP3` GLES 3.0) + 네이티브 `Hi3798CV200 VDP` Atomic KMS(`G0 1920×1080@60Hz` 무복사 플립, 비블로킹 VBlank 파이프라이닝 `HWC3 v2`) + 4코어 Direct-`NV12` Vendor `Codec2` HAL + 32비트 `Widevine L3` / `ClearKey` DRM으로 **유튜브 · 라프텔 · 치지직 · SOOP · 유튜브 뮤직 · 웹 브라우저** 무왜곡 재생
   - **고속 부팅 & 저전력 대기**: USB 2.0 `480 Mbps` High-Speed InnoPHY 보정(`1분대` 부팅), `768 MiB` LZ4 `zram`, 대기 화면 진입 시 `CPU 400~800 MHz / GPU 200 MHz` 저전력 자동 전환, 순정 대비 가용 RAM `+111.1 MiB` 확장(`2,004,132 kB`)
   - **입출력·사운드·네트워크·한글 키패드**: 11.6인치 FHD 비터치 액정(`RTD2313E` 백라이트 제어) + 하만카돈(Harman/Kardon) 전면 스테레오 스피커(`AIAO`), 순정 KT 적외선(IR) 리모컨 62키 + **천지인(`3×4`) 리모컨 한글 입력기(`RemoteHangulIME`)**, 외장 USB 키보드·마우스/블루투스 입력·오디오 지원, 기가비트 유선랜(`eth0`), 듀얼밴드 Wi-Fi(`QCA6174A`), 미지원 항목을 모두 정리한 TV 설정(`TvSettingsDietOverlay v1.4`), `HomePanelTV v0.31` Home Assistant 대시보드 연동
 
 ```mermaid
 flowchart LR
-    HOST["호스트 PC (macOS / Linux / Windows)<br/>uart_usb_coldboot_usb2hs.py"] -->|"3.3V UART0 115200 8N1<br/>Pin 1 GND · Pin 2 RX · Pin 3 TX"| UBOOT["순정 Fastboot (RAM 전용)<br/>VDP 1080p + USB2 480Mbps + mmc@9830000 비활성"]
+    HOST["호스트 PC (Windows / macOS / Linux)<br/>KT-TableTV-OneClick (단독 실행파일)"] -->|"3.3V UART0 115200 8N1<br/>Pin 1 GND · Pin 2 RX · Pin 3 TX"| UBOOT["순정 Fastboot (RAM 전용)<br/>VDP 1080p + USB2 480Mbps + mmc@9830000 비활성"]
     UBOOT -->|"Live-USB CT1105BOOT<br/>recovery-panfrost.img"| KERNEL["Linux 6.12.96 (ARM64)<br/>hisi-vdp KMS · Panfrost · AIAO · IR"]
-    KERNEL --> ANDROID["LineageOS 23.2 / Android 16 TV<br/>HomePanelTV v0.31 · 스트리밍 · Home Assistant"]
+    KERNEL --> ANDROID["LineageOS 23.2 / Android 16 TV<br/>HomePanelTV v0.33 · 스트리밍 · Home Assistant"]
 ```
 
 ### 방식 B · 무분해 순정 Android 5.1.1 홈 패널 + Home Assistant 서버

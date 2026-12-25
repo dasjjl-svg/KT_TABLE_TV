@@ -1,5 +1,7 @@
 # Local configuration, credentials and generated outputs
 runtime/
+KT_TableTV_Data/
+tools/oneclick-rs/target/
 my-apks/
 backups/
 outputs/

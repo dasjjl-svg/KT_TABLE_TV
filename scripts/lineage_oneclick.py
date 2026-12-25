@@ -42,13 +42,13 @@ HOST_DIR = TARGET_DIR / "host"
 KERNEL_SB_DIR = TARGET_DIR / "kernel/ct1105-sb"
 LAUNCHER_DIR = TARGET_DIR / "launcher"
 
-RELEASE_TAG = os.environ.get("CT1105_RELEASE_TAG", "v0.32-liveusb")
+RELEASE_TAG = os.environ.get("CT1105_RELEASE_TAG", "v0.33-liveusb")
 GITHUB_RELEASE_BASE = os.environ.get(
     "CT1105_RELEASE_BASE_URL",
     f"https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/{RELEASE_TAG}",
 )
 EXTRACTOR_APK_NAME = "SmartFactory.apk"
-BASE_BUNDLE_NAME = "ct1105-lineage-23.2-opensource-base-v0.32.tar.gz"
+BASE_BUNDLE_NAME = "ct1105-lineage-23.2-opensource-base-v0.33.tar.gz"
 
 UPSTREAM_LINUX_FW_BASE = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain"
 UPSTREAM_ATH10K_FILES = (
@@ -777,7 +777,7 @@ def cmd_make_liveusb(args: argparse.Namespace) -> int:
     cache_dir = runtime_dir / "release-cache"
     fw_cache = runtime_dir / "firmware-cache"
     oneclick_dir = runtime_dir / "lineage-oneclick"
-    extracted_base = oneclick_dir / "base-v0.32"
+    extracted_base = oneclick_dir / "base-v0.33"
     candidate_out = args.output.resolve() if args.output else (oneclick_dir / "candidate-liveusb")
 
     # 1. Auto-discover or rescue stock inputs

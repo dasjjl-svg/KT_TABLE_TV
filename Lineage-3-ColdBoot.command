@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-python3 -B scripts/lineage_oneclick.py coldboot "$@"
+exec ./KT-TableTV-OneClick.command coldboot "$@"

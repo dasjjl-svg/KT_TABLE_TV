@@ -1,0 +1,176 @@
+name: Build & Publish Standalone OneClick Binaries
+
+on:
+  push:
+    tags:
+      - 'v*-liveusb'
+    paths:
+      - 'tools/oneclick-rs/**'
+      - '.github/workflows/release-oneclick.yml'
+  pull_request:
+    paths:
+      - 'tools/oneclick-rs/**'
+      - '.github/workflows/release-oneclick.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag to upload binaries to (leave empty to skip upload)'
+        required: false
+        type: string
+        default: 'v0.33-liveusb'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows x64 Standalone (.exe)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Run unit tests & build release .exe
+        working-directory: tools/oneclick-rs
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-D warnings -C target-feature=+crt-static"
+          cargo test --target x86_64-pc-windows-msvc
+          cargo build --release --target x86_64-pc-windows-msvc
+          New-Item -ItemType Directory -Force -Path ..\..\dist-oneclick | Out-Null
+          Copy-Item target\x86_64-pc-windows-msvc\release\kt-tabletv-oneclick.exe ..\..\dist-oneclick\KT-TableTV-OneClick-Windows-x64.exe
+          ..\..\dist-oneclick\KT-TableTV-OneClick-Windows-x64.exe selftest
+          $h = (Get-FileHash -Algorithm SHA256 ..\..\dist-oneclick\KT-TableTV-OneClick-Windows-x64.exe).Hash.ToLower()
+          "$h  KT-TableTV-OneClick-Windows-x64.exe`n" | Set-Content -NoNewline -Encoding utf8 ..\..\dist-oneclick\KT-TableTV-OneClick-Windows-x64.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oneclick-windows-x64
+          path: dist-oneclick/*
+
+  build-macos:
+    name: macOS Universal (.app + binary)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Run unit tests & build Universal macOS bundle
+        working-directory: tools/oneclick-rs
+        run: |
+          export RUSTFLAGS="-D warnings"
+          cargo test
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          mkdir -p ../../dist-oneclick/mac-stage
+          lipo -create \
+            target/aarch64-apple-darwin/release/kt-tabletv-oneclick \
+            target/x86_64-apple-darwin/release/kt-tabletv-oneclick \
+            -output ../../dist-oneclick/KT-TableTV-OneClick-macOS
+          chmod 0755 ../../dist-oneclick/KT-TableTV-OneClick-macOS
+          codesign --force --sign - ../../dist-oneclick/KT-TableTV-OneClick-macOS
+          ../../dist-oneclick/KT-TableTV-OneClick-macOS selftest
+
+          # Create double-clickable macOS .app + .command package
+          APP_DIR="../../dist-oneclick/mac-stage/KT-TableTV-OneClick.app/Contents"
+          mkdir -p "$APP_DIR/MacOS"
+          cp ../../dist-oneclick/KT-TableTV-OneClick-macOS "$APP_DIR/MacOS/kt-tabletv-oneclick-bin"
+          cat > "$APP_DIR/MacOS/KT-TableTV-OneClick" <<'EOF'
+          #!/bin/sh
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          BIN="$DIR/kt-tabletv-oneclick-bin"
+          DATA_DIR="$(cd "$DIR/../../.." && pwd)/KT_TableTV_Data"
+          osascript - "$BIN" "$DATA_DIR" <<'APPLESCRIPT'
+          on run argv
+            set binPath to quoted form of (item 1 of argv)
+            set dataPath to quoted form of (item 2 of argv)
+            tell application "Terminal"
+              activate
+              do script "clear; CT1105_ONECLICK_HOME=" & dataPath & " " & binPath
+            end tell
+          end run
+          APPLESCRIPT
+          EOF
+          chmod 0755 "$APP_DIR/MacOS/KT-TableTV-OneClick" "$APP_DIR/MacOS/kt-tabletv-oneclick-bin"
+          cat > "$APP_DIR/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDisplayName</key><string>KT-TableTV-OneClick</string>
+            <key>CFBundleExecutable</key><string>KT-TableTV-OneClick</string>
+            <key>CFBundleIdentifier</key><string>org.ct1105.oneclick</string>
+            <key>CFBundleName</key><string>KT-TableTV-OneClick</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.33.0</string>
+            <key>CFBundleVersion</key><string>33</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --deep --sign - "../../dist-oneclick/mac-stage/KT-TableTV-OneClick.app"
+
+          cp ../../dist-oneclick/KT-TableTV-OneClick-macOS "../../dist-oneclick/mac-stage/KT-TableTV-OneClick.command"
+          chmod 0755 "../../dist-oneclick/mac-stage/KT-TableTV-OneClick.command"
+          codesign --force --sign - "../../dist-oneclick/mac-stage/KT-TableTV-OneClick.command"
+
+          ditto -c -k --keepParent "../../dist-oneclick/mac-stage" "../../dist-oneclick/KT-TableTV-OneClick-macOS-universal.zip"
+          rm -rf "../../dist-oneclick/mac-stage"
+          (cd ../../dist-oneclick && shasum -a 256 KT-TableTV-OneClick-macOS > KT-TableTV-OneClick-macOS.sha256)
+          (cd ../../dist-oneclick && shasum -a 256 KT-TableTV-OneClick-macOS-universal.zip > KT-TableTV-OneClick-macOS-universal.zip.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oneclick-macos-universal
+          path: dist-oneclick/*
+
+  build-linux:
+    name: Linux x64 Static Binary (musl)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install musl-tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Run unit tests & build static Linux binary
+        working-directory: tools/oneclick-rs
+        run: |
+          export RUSTFLAGS="-D warnings"
+          cargo test
+          cargo build --release --target x86_64-unknown-linux-musl
+          mkdir -p ../../dist-oneclick
+          cp target/x86_64-unknown-linux-musl/release/kt-tabletv-oneclick ../../dist-oneclick/KT-TableTV-OneClick-Linux-x64
+          chmod 0755 ../../dist-oneclick/KT-TableTV-OneClick-Linux-x64
+          ../../dist-oneclick/KT-TableTV-OneClick-Linux-x64 selftest
+          (cd ../../dist-oneclick && tar -czf KT-TableTV-OneClick-Linux-x64.tar.gz KT-TableTV-OneClick-Linux-x64)
+          (cd ../../dist-oneclick && sha256sum KT-TableTV-OneClick-Linux-x64 > KT-TableTV-OneClick-Linux-x64.sha256)
+          (cd ../../dist-oneclick && sha256sum KT-TableTV-OneClick-Linux-x64.tar.gz > KT-TableTV-OneClick-Linux-x64.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oneclick-linux-x64
+          path: dist-oneclick/*
+
+  publish-release:
+    name: Upload Binaries to GitHub Release
+    needs: [build-windows, build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+        run: |
+          ls -lh release-artifacts
+          gh release upload "$TARGET_TAG" release-artifacts/* --clobber

@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+
+TAG="${CT1105_RELEASE_TAG:-v0.33-liveusb}"
+BASE="${CT1105_RELEASE_BASE_URL:-https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/$TAG}"
+BIN_DIR="runtime/bin"
+BIN="$BIN_DIR/KT-TableTV-OneClick-macOS"
+SHA_FILE="$BIN.sha256"
+
+mkdir -p "$BIN_DIR"
+if [ ! -x "$BIN" ]; then
+  echo "[KT-TableTV-OneClick] 파이썬 불필요 macOS 올인원 실행파일 다운로드 중..."
+  curl -fL "$BASE/KT-TableTV-OneClick-macOS.sha256" -o "$SHA_FILE"
+  curl -fL "$BASE/KT-TableTV-OneClick-macOS" -o "$BIN.part"
+  EXP="$(awk '{print $1}' "$SHA_FILE" | tr 'A-F' 'a-f')"
+  ACT="$(shasum -a 256 "$BIN.part" | awk '{print $1}' | tr 'A-F' 'a-f')"
+  if [ "$EXP" != "$ACT" ]; then
+    rm -f "$BIN.part"
+    echo "[!] SHA-256 무결성 검증 실패 (기대값 $EXP, 실제 $ACT)" >&2
+    exit 1
+  fi
+  mv -f "$BIN.part" "$BIN"
+  chmod 0755 "$BIN"
+  xattr -c "$BIN" 2>/dev/null || true
+fi
+
+exec "$BIN" "$@"

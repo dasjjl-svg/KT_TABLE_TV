@@ -14,6 +14,7 @@ patches=/data/local/tmp
 hp_apk="$patches/HomePanelTV.apk"
 hb_apk="$patches/HomeBrowserTV.apk"
 ime_apk="$patches/RemoteHangulIME.apk"
+tvdiet_apk="$patches/Ct1105TvSettingsDietRuntime.apk"
 smarttube_apk="$patches/media_apps/SmartTube.apk"
 metrolist_apk="$patches/media_apps/Metrolist.apk"
 laftel_dir="$patches/media_apps/laftel_tv"
@@ -509,6 +510,9 @@ if ! cmp -s "$hb_apk" /system/product/app/HomeBrowserTV/HomeBrowserTV.apk; then
 fi
 if ! cmp -s "$ime_apk" /system/product/app/RemoteHangulIME/RemoteHangulIME.apk; then
     install_if_changed "org.ct1105.input.tv" "$ime_apk" "$ime_stamp"
+fi
+if [ -r "$tvdiet_apk" ]; then
+    install_if_changed "org.ct1105.tvsettings.diet" "$tvdiet_apk" "$patches/.tvsettings_diet_v1"
 fi
 
 # Install curated TV media apps: SmartTube (YouTube), Laftel TV, CHZZK TV, SOOP TV, and Metrolist (YouTube Music)

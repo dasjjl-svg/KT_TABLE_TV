@@ -1,6 +1,6 @@
-# CT1105-SB `UART0` 납땜부터 원클릭('딸깍 3번') LineageOS 23.2 (Android 16 TV) Live-USB 구동까지 완전 가이드
+# CT1105-SB `UART0` 납땜부터 파이썬·Rufus 불필요 '진짜 딸깍 한 번' LineageOS 23.2 (Android 16 TV) Live-USB 구동 완전 가이드
 
-이 문서는 **KT 기가지니 테이블 TV (`Kaonmedia CT1105-SB`, `HiSilicon Hi3798CV200`)** 메인보드의 **`3.3V UART0` 시리얼 포트 3선 납땜**부터 **복잡한 200GB 소스 빌드 없이 '딸깍 3번'으로 LineageOS 23.2 (Android 16 TV) Live-USB를 만들고 부팅하는 전체 절차**를 단계별로 정리한 가이드입니다.
+이 문서는 **KT 기가지니 테이블 TV (`Kaonmedia CT1105-SB`, `HiSilicon Hi3798CV200`)** 메인보드의 **`3.3V UART0` 시리얼 포트 3선 납땜**부터 **파이썬 · Git · WSL2 · Rufus조차 설치할 필요 없이 단독 실행파일(`.exe` / `.app` / Linux 바이너리) 더블클릭 한 번으로 LineageOS 23.2 (Android 16 TV) Live-USB를 만들고 부팅하는 전체 절차**를 정리한 가이드입니다.
 
 > **비파괴(`0 B` Flash Write) 및 저작권·개인정보 100% 클린 설계**
 > - **내장 메모리 쓰기 `0 Byte`**: 내장 `SPI NOR`·`eMMC`·`OTP`에 단 1바이트도 기록하지 않으며, USB 메모리를 빼고 전원을 켜면 언제든 100% 원래 순정 상태로 부팅됩니다.
@@ -17,7 +17,7 @@
 | **USB-to-UART 어댑터** | **`3.3V` CMOS/TTL 전용** 시리얼 어댑터 (`FT232RL`, `CP2102`, `CH340G` 등) | **반드시 신호 전압 점퍼를 `3.3V`로 설정 (`5V` 절대 금지)** |
 | **납땜·절연 도구** | 인두기, 실납/플럭스, `AWG 26~30` 실리콘 단선 3가닥, 멀티미터, **캡톤(폴리이미드) 테이프 / 열수축 튜브** | 카본·금속 성분이 없는 **비전도성 절연재**만 사용 |
 | **USB 메모리 (1개면 충분)** | **`16 GB` 이상** USB 플래시 드라이브 (`32~128 GB` 권장, 초기 FAT32 상태) | 1단계 추출에 쓴 뒤 2단계에서 그대로 Live-USB로 변환 가능 |
-| **호스트 PC** | **Windows 10/11**, **macOS**, 또는 **Linux** (**표준 Python 3.9 이상**만 설치되어 있으면 됨) | **WSL2 · 가상머신 · 컴파일러 · AOSP 소스 일절 불필요!** |
+| **호스트 PC** | **Windows 10/11 (64비트)**, **macOS**, 또는 **Linux (x86_64)** | **파이썬 · Git · Rufus · WSL2 · 가상머신 · 컴파일러 일절 설치 불필요!** |
 | **네트워크** | 기가비트 유선 랜선 (`eth0` 자동 DHCP 권장) 또는 2.4/5 GHz Wi-Fi | 최초 부팅 및 미디어 스트리밍 확인용 |
 
 ---
@@ -68,59 +68,38 @@ flowchart LR
 
 ---
 
-## 2. '딸깍 3번'으로 끝내는 원클릭 Live-USB 제작 및 부팅
+## 2. 파이썬·Rufus 없이 '진짜 딸깍 한 번'으로 끝내는 Live-USB 제작 및 부팅
 
- 먼저 이 저장소를 PC에 내려받습니다 (**Code → Download ZIP** 후 압축 해제, 또는 `git clone https://github.com/dasjjl-svg/KT_TABLE_TV.git`).
+저장소 전체를 클론하거나 파이썬을 설치할 필요 없이, 본인 운영체제에 맞는 **단일 실행파일 1개**만 내려받아 더블클릭하면 **1단계(순정 추출) → 2단계(다운로드·합체·USB 직접 굽기) → 3단계(480Mbps 콜드부팅)** 가 하나의 창에서 끊김 없이 연속으로 자동 진행됩니다!
 
-### 딸깍 1단계 · 순정 부트파일 원클릭 추출 (최초 1회, 약 1분)
+### 2.1 내 운영체제용 올인원 실행파일 다운로드 (1개만 받으면 됨)
 
-FAT32로 포맷된 일반 USB 메모리를 PC에 꽂고 운영체제에 맞는 **1단계 실행 파일**을 더블클릭(또는 실행)합니다:
-
-- **macOS**: `Lineage-1-ExtractStock.command` 더블클릭
-- **Windows**: `Lineage-1-ExtractStock.bat` 더블클릭
-- **Linux**: `bash Lineage-1-ExtractStock.sh`
-
-1. 스크립트가 GitHub Releases에서 오픈소스 단독 추출기(`SmartFactory.apk`)를 내려받아 USB 메모리 최상위에 복사합니다 (USB 포맷 없음).
-2. USB를 꺼내서 **전원이 꺼진 순정 기가지니 테이블 TV 후면에 꽂고 전원을 켭니다**.
-3. 잠시 후 11.6인치 화면에 **`KT 테이블 TV · Live-USB 순정 부트파일 추출기`** 화면이 자동으로 뜹니다 (순정 리모컨 방향키·확인 버튼으로 조작):
-   - 먼저 **`① 개발자 옵션 열기`** 버튼을 순정 리모컨으로 선택해 **`개발자 옵션`** 과 **`USB 디버깅`** 스위치를 켜고 뒤로 돌아옵니다.
-   - **`② 순정 부트파일 USB로 추출 시작`** 버튼을 리모컨으로 선택합니다.
-   - 약 1분 뒤 **"추출 완료!"** 안내창이 뜨면(내장 플래시는 0바이트도 건드리지 않고 USB의 `CT1105_STOCK_INPUTS/` 폴더에 `fastboot.bin` · `bl31.bin` · 무선 펌웨어가 SHA-256 검증과 함께 저장됨), **본체 전원을 끄고 그 USB를 그대로 뽑아 다시 PC에 꽂습니다**.
+- **Windows 10 / 11 (64비트)**: [**`KT-TableTV-OneClick-Windows-x64.exe` 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Windows-x64.exe)
+- **macOS (M1/M2/M3/M4 & Intel 공용)**: [**`KT-TableTV-OneClick-macOS-universal.zip` 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-macOS-universal.zip) *(압축 해제 후 `KT-TableTV-OneClick.app` 또는 `KT-TableTV-OneClick.command` 실행; 최초 실행 시 보안 팝업이 뜨면 우클릭 → `열기` 선택)*
+- **Linux (Ubuntu / Debian / Fedora / Arch 등 x86_64)**: [**`KT-TableTV-OneClick-Linux-x64.tar.gz` 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Linux-x64.tar.gz) *(압축 해제 후 `KT-TableTV-OneClick-Linux-x64` 더블클릭 또는 터미널 실행)*
 
 ---
 
-### 딸깍 2단계 · 리니지OS Live-USB 자동 합체 · 굽기 & 스트리밍 APK 넣기
+### 2.2 더블클릭 후 `Enter` 한 번이면 자동으로 흘러가는 전체 과정
 
-방금 추출을 마친 USB 메모리를 PC에 꽂은 상태에서 **2단계 실행 파일**을 더블클릭합니다:
+내려받은 **`KT-TableTV-OneClick`** 파일을 더블클릭하고 **`[Enter]`** 키 한 번만 누르면 현재 상태를 자동 감지해 아래 순서대로 한 번에 안내·진행합니다:
 
-- **macOS**: `Lineage-2-MakeLiveUSB.command` 더블클릭
-- **Windows**: `Lineage-2-MakeLiveUSB.bat` 더블클릭
-- **Linux**: `bash Lineage-2-MakeLiveUSB.sh`
+1. **[자동 1단계 · 최초 1회] 순정 부트파일 추출용 USB 준비 및 자동 대기**
+   - 일반 FAT32 USB 메모리를 PC에 꽂으면 프로그램이 자동으로 감지해 단독 추출기(`SmartFactory.apk`) 1개만 복사한 뒤 **창을 닫지 않고 그대로 대기**합니다.
+   - 안내에 따라 USB를 빼서 **전원이 꺼진 순정 테이블 TV에 꽂고 전원 ON** → 순정 리모컨으로 **`① 개발자 옵션 열기`** (`개발자 옵션` + `USB 디버깅` 켜고 뒤로) → **`② 순정 부트파일 USB로 추출 시작`** 선택 (약 1분, 내장 메모리 수정 `0 Byte`).
+   - 완료 안내창이 뜨면 TV 전원을 끄고 **그 USB를 다시 PC에 꽂기만 하세요 — 아무 버튼도 누를 필요 없이 즉시 자동으로 2단계가 시작됩니다!**
 
-1. 스크립트가 자동으로 다음 작업을 전부 처리합니다:
-   - USB를 덮어쓰기 전에 USB 안의 `CT1105_STOCK_INPUTS/`를 먼저 찾아 PC(`runtime/stock-inputs/`)에 안전하게 백업합니다 (다음번엔 1단계 생략 가능!).
-   - GitHub Releases에서 사전 빌드된 **오픈소스 LineageOS 23.2 (Android 16 TV) 베이스 번들(`~701 MiB`)** 과 공식 `kernel.org` 무선 펌웨어를 자동으로 내려받아 무결성을 검증합니다.
-   - 외부 빌드 도구나 가상머신 없이 **순수 파이썬만으로 약 15~20초 만에** 내 기기 부트파일과 로컬 ADB 공개키(`~/.android/adbkey.pub`, 있을 경우)를 합체하여 검증된 `3.19 GB` Live-USB 디스크 이미지(`ct1105-lineage-23.2-candidate.img`)를 조립합니다.
-   - Mac / Linux에서는 번호만 고르면 호스트 디스크 보호 검증 후 바로 USB에 구워주며, Windows에서는 탐색기로 이미지 위치를 바로 열어주어 **Rufus (`DD 이미지 모드`)** 또는 **Win32DiskImager**로 즉시 구울 수 있습니다.
+2. **[자동 2단계 · 최초 1회] LineageOS 23.2 자동 합체 & USB 직접 굽기 (Windows도 Rufus 불필요!)**
+   - 프로그램이 USB의 `CT1105_STOCK_INPUTS/`를 먼저 PC(`KT_TableTV_Data/stock-inputs/`)에 백업한 뒤, GitHub Releases의 **오픈소스 LineageOS 23.2 (`v0.33`) 베이스 번들**과 공식 `linux-firmware`를 자동 다운로드·검증하고 **네이티브 Rust 엔진으로 약 10~20초 만에** `3.19 GB` Live-USB 이미지를 조립합니다.
+   - **Windows · macOS · Linux 모두 별도 프로그램(Rufus 등) 없이 외장 USB 메모리에 직접 기록**합니다 *(Windows에서는 자동으로 관리자 권한 UAC `예(Yes)` 팝업을 띄워 물리 USB에만 안전하게 기록하며, 시스템 드라이브 `C:`나 1TB 이상 외장하드는 원천 보호됩니다)*.
+   - **(선택) 스트리밍 앱 APK 드래그 앤 드롭**: 굽기 직후 자동으로 열리는 **`CT1105BOOT / APKS`** 폴더 안에 원하는 안드로이드 TV용 APK를 넣어두면 첫 부팅 시 자동 설치됩니다!
+     - **단일 APK** (`SmartTube.apk`, `Metrolist.apk` 등): `APKS/SmartTube.apk` 처럼 바로 복사
+     - **분할(Split) APK 묶음** (치지직 TV, SOOP TV, 라프텔 TV): `APKS/chzzk_tv/base.apk`, `config.armeabi_v7a.apk`, `config.ko.apk`, `config.xhdpi.apk` 처럼 앱별 폴더로 복사 *(32비트 `armeabi-v7a` 또는 유니버설 APK 사용)*
 
-2. **(선택) 원하는 스트리밍 앱 APK 드래그 앤 드롭 (`CT1105BOOT / APKS` 폴더)**
-   - USB 굽기가 끝나면 PC 탐색기(또는 Finder)에 **`CT1105BOOT`** 드라이브(약 95MB 여유 공간)가 열리고 그 안에 **`APKS`** 폴더가 들어 있습니다.
-   - 원하는 안드로이드 TV용 앱을 **`APKS` 폴더 안에 드래그해서 넣기만 하면** 첫 부팅 시 자동으로 설치됩니다!
-     - **단일 APK** (예: `SmartTube.apk`, `Metrolist.apk`): `APKS/SmartTube.apk` 처럼 바로 넣기
-     - **분할(Split) APK 묶음** (예: 치지직 TV, SOOP TV, 라프텔 TV): `APKS/chzzk_tv/base.apk`, `config.armeabi_v7a.apk`, `config.ko.apk`, `config.xhdpi.apk` 처럼 앱별 하위 폴더를 만들어 넣기 *(32비트 `armeabi-v7a` 또는 유니버설 APK 사용)*
-   - *(선택)* 이 저장소의 Home Assistant 홈 패널 서버와 연동하려면 `CT1105BOOT` 안의 `PANEL_CONFIG.EXAMPLE.JSON`을 `PANEL_CONFIG.JSON`으로 이름만 바꾸고 본인 서버 IP·토큰을 적어두면 부팅 즉시 자동 연동됩니다!
-
----
-
-### 딸깍 3단계 · `480 Mbps` 무플래싱 콜드부팅 시작!
-
-1. 완성된 Live-USB를 안전하게 꺼내 **전원이 꺼진 기가지니 테이블 TV 후면 USB 포트**에 꽂고, 유선 랜선(권장)을 연결합니다.
-2. `UART0` 3가닥과 연결된 **`3.3V` USB-TTL 시리얼 어댑터**를 PC에 꽂고 **3단계 실행 파일**을 더블클릭합니다:
-   - **macOS**: `Lineage-3-ColdBoot.command` 더블클릭
-   - **Windows**: `Lineage-3-ColdBoot.bat` 더블클릭
-   - **Linux**: `bash Lineage-3-ColdBoot.sh`
-3. 스크립트가 연결된 시리얼 포트(`COM3`, `/dev/cu.usbserial-*`, `/dev/ttyUSB0` 등)를 **자동으로 찾아** 대기 화면을 띄웁니다.
-4. 화면 안내에 따라 **테이블 TV 전원 플러그를 꽂으면**, 약 1분 뒤 11.6인치 FHD 화면에 **LineageOS 23.2 (Android 16 TV)** 가 부팅되고 `APKS/` 폴더에 넣어둔 앱들이 자동으로 설치됩니다!
+3. **[자동 3단계] 시리얼 포트 자동 감지 및 `480 Mbps` 무플래싱 콜드부팅!**
+   - 구운 Live-USB를 전원이 꺼진 테이블 TV 후면에 꽂고 유선 랜선(권장)과 **`3.3V` USB-TTL 어댑터**를 PC에 연결하면, 프로그램이 포트(`COM*`, `/dev/cu.*`, `/dev/ttyUSB*`)를 자동 감지해 대기합니다.
+   - **테이블 TV 전원 플러그를 꽂는 순간** 자동으로 부트로더를 캐치해 내장 플래시 쓰기 `0 Byte`로 약 1분 만에 **LineageOS 23.2 (Android 16 TV)** 부팅이 완료됩니다!
+   - *(다음번에 다시 켤 때도 똑같은 `KT-TableTV-OneClick` 실행파일만 더블클릭하고 `Enter`를 누르면 1·2단계를 건너뛰고 즉시 3단계 콜드부팅으로 직행합니다!)*
 
 > **언제든 순정 KT 기가지니로 돌아가기**: 전원을 끄고 후면의 Live-USB 메모리만 뽑은 뒤 전원을 다시 꽂으면 즉시 100% 원래 순정 OS로 부팅됩니다.
 
