@@ -17,7 +17,20 @@ KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 
 ### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.33` 파이썬·Rufus 불필요 진짜 딸깍 1파일 지원)
 내장 플래시(`SPI NOR`, `eMMC`, `OTP`)에 **단 1바이트도 쓰지 않고**, 메인보드 `3.3V UART0` 4핀 포트(`Pin 1 GND`, `Pin 2 RX`, `Pin 3 TX`, `Pin 4 3.3V 미연결`)와 외장 USB 메모리만으로 **64비트 Linux 6.12.96 + LineageOS 23.2 (Android 16 TV)** 를 구동합니다 (USB를 빼고 전원을 켜면 즉시 100% 순정 OS로 복귀).
 
-- **파이썬 · Git · WSL2 · Rufus 설치조차 필요 없는 올인원 단독 실행파일 (다운로드 후 더블클릭 한 번으로 끝!)**:
+- **한 줄로 실행하기 (내려받기 · SHA-256 확인 · 실행까지 자동, 항상 최신 릴리스 사용)**:
+
+  ```sh
+  # macOS · Linux(x86_64) 터미널
+  curl -fsSL https://github.com/dasjjl-svg/KT_TABLE_TV/releases/latest/download/KT-TableTV.sh | sh
+  ```
+
+  ```powershell
+  # Windows 10/11 PowerShell
+  irm https://github.com/dasjjl-svg/KT_TABLE_TV/releases/latest/download/KT-TableTV.ps1 | iex
+  ```
+
+  실행기는 원클릭 실행파일을 사용자 폴더의 `KT_TableTV_Data/bin/`에 받아 SHA-256을 대조한 뒤 실행하기만 합니다. USB에 쓰기 전에는 실행파일이 대상 디스크를 보여 주고 확인을 받습니다. 스크립트를 먼저 읽어 보려면 [`KT-TableTV.sh`](KT-TableTV.sh) · [`KT-TableTV.ps1`](KT-TableTV.ps1)을 확인하세요.
+- **파이썬 · Git · WSL2 · Rufus 설치조차 필요 없는 직접 내려받는 올인원 단독 실행파일 (다운로드 후 더블클릭 한 번으로 끝!)**:
   - **Windows 10/11 (64비트)**: [**`KT-TableTV-OneClick-Windows-x64.exe` 바로 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Windows-x64.exe) *(더블클릭 후 `Enter` 한 번이면 추출 → 합체 → Windows 물리 USB 직접 굽기(Rufus 불필요!) → 콜드부팅까지 한 창에서 연속 자동 진행)*
   - **macOS (Apple Silicon & Intel 공용)**: [**`KT-TableTV-OneClick-macOS-universal.zip` 바로 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-macOS-universal.zip) *(압축 해제 후 `KT-TableTV-OneClick.app` 또는 `KT-TableTV-OneClick.command` 더블클릭)*
   - **Linux (x86_64 정적 바이너리)**: [**`KT-TableTV-OneClick-Linux-x64.tar.gz` 바로 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Linux-x64.tar.gz) *(압축 해제 후 `KT-TableTV-OneClick-Linux-x64` 더블클릭 또는 `./KT-TableTV-OneClick-Linux-x64`)*

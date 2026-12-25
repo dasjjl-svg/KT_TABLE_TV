@@ -6,10 +6,14 @@ on:
       - 'v*-liveusb'
     paths:
       - 'tools/oneclick-rs/**'
+      - 'KT-TableTV.sh'
+      - 'KT-TableTV.ps1'
       - '.github/workflows/release-oneclick.yml'
   pull_request:
     paths:
       - 'tools/oneclick-rs/**'
+      - 'KT-TableTV.sh'
+      - 'KT-TableTV.ps1'
       - '.github/workflows/release-oneclick.yml'
   workflow_dispatch:
     inputs:
@@ -150,6 +154,10 @@ jobs:
           (cd ../../dist-oneclick && tar -czf KT-TableTV-OneClick-Linux-x64.tar.gz KT-TableTV-OneClick-Linux-x64)
           (cd ../../dist-oneclick && sha256sum KT-TableTV-OneClick-Linux-x64 > KT-TableTV-OneClick-Linux-x64.sha256)
           (cd ../../dist-oneclick && sha256sum KT-TableTV-OneClick-Linux-x64.tar.gz > KT-TableTV-OneClick-Linux-x64.tar.gz.sha256)
+          # One-line launchers: releases/latest/download/KT-TableTV.sh and KT-TableTV.ps1
+          sh -n ../../KT-TableTV.sh
+          LC_ALL=C grep -q '[^ -~]' ../../KT-TableTV.ps1 && { echo 'KT-TableTV.ps1 must stay ASCII'; exit 1; }
+          cp ../../KT-TableTV.sh ../../KT-TableTV.ps1 ../../dist-oneclick/
       - uses: actions/upload-artifact@v4
         with:
           name: oneclick-linux-x64
