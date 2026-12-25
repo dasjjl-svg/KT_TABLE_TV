@@ -1,5 +1,9 @@
 # KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) Live-USB 포팅
 
+> **[v0.9.0-beta · CT1105-SB eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)** · [Windows·macOS 한 줄 USB 준비 및 설치 안내](docs/EMMC_0_9_0_BETA_KO.md)
+>
+> 기존 eMMC에서 호환 LineageOS 23.2를 구동 중이고 별도 ARM64 Linux 복구 콘솔에 진입 가능한 기기 전용입니다. 순정 최초 설치와 Live-USB 전환은 지원하지 않습니다. 실물 TV 기록과 재부팅은 아직 검증하지 않았습니다. 아래 v0.33은 별도의 Live-USB 배포본입니다.
+
 KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 11.6" FHD 비터치 IPS 패널 · 하만카돈 전면 스피커)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
 
 > **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)와 파이썬·Rufus조차 필요 없는 독립 실행형 Rust 원클릭 실행파일(`.exe` / macOS `.app` / Linux 단일 바이너리)** 이 GitHub Releases에 제공되어, 더블클릭 **진짜 딸깍 한 번**으로 추출·합체·USB 직접 굽기·부팅까지 자동 진행됩니다.
