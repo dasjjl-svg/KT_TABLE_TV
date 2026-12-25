@@ -68,9 +68,14 @@ jobs:
           public final class KeyEvent {
               public static final int ACTION_DOWN = 0;
               public static final int ACTION_UP = 1;
+              public static final int KEYCODE_VOLUME_UP = 24;
               public static final int KEYCODE_F12 = 142;
               public static final int KEYCODE_MACRO_4 = 316;
               private KeyEvent() {}
+              public int getKeyCode() { return 0; }
+              public int getAction() { return 0; }
+              public int getRepeatCount() { return 0; }
+              public boolean isCanceled() { return false; }
           }
           EOF
           cat > "$RUNNER_TEMP/tv-policy-tests/stubs/org/json/JSONObject.java" <<'EOF'
