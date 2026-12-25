@@ -173,4 +173,4 @@ jobs:
           TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
         run: |
           ls -lh release-artifacts
-          gh release upload "$TARGET_TAG" release-artifacts/* --clobber
+          gh release upload "$TARGET_TAG" release-artifacts/* -R "${{ github.repository }}" --clobber
