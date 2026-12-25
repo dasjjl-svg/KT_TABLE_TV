@@ -460,13 +460,8 @@ impl PosixSerial {
             ));
         }
 
-        #[cfg(target_os = "macos")]
-        let tiocexcl: libc::c_ulong = 0x2000_740D;
-        #[cfg(target_os = "linux")]
-        let tiocexcl: libc::c_ulong = 0x540C;
-
         unsafe {
-            if libc::ioctl(fd, tiocexcl) < 0 {
+            if libc::ioctl(fd, libc::TIOCEXCL as _) < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.raw_os_error() == Some(libc::EBUSY) {
                     libc::close(fd);
@@ -507,14 +502,9 @@ impl PosixSerial {
             }
         }
 
-        #[cfg(target_os = "macos")]
-        let tiocmbic: libc::c_ulong = 0x8004_746B;
-        #[cfg(target_os = "linux")]
-        let tiocmbic: libc::c_ulong = 0x5417;
-
         let bits: libc::c_int = 0x0002 | 0x0004; // TIOCM_DTR | TIOCM_RTS
         unsafe {
-            let _ = libc::ioctl(fd, tiocmbic, &bits);
+            let _ = libc::ioctl(fd, libc::TIOCMBIC as _, &bits);
             let _ = libc::tcflush(fd, libc::TCIOFLUSH);
         }
         Ok(Self { fd })
