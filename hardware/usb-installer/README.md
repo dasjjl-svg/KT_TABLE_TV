@@ -25,7 +25,19 @@ USB 전송 단위(`max_sectors`)를 1 MiB로 올리면 처음에는 빨라지지
 - **사용자 영역 씨앗에는 `/cache` 폴더(system:cache, 0770, `cache_file` 레이블)가 있어야 합니다.** 이 시스템의 `/cache`는 `/data/cache`로 가는 링크입니다. 폴더가 없으면 첫 부팅에서 마운트 단계가 실패해 주요 서비스가 시작되지 않고, 두 번째 부팅부터만 정상이 됩니다.
 - 메타데이터(`tmpdata`)와 캐시는 빈 ext4(`CT1105_META_V6`, `CT1105_CACHE`)입니다.
 
-씨앗 이미지를 만드는 절차는 아직 이 저장소에 스크립트로 들어 있지 않습니다.
+묶음 세 개는 이 시스템이 돌고 있는 TV에서 `make_seed.sh`로 만듭니다 (루트 권한, `/data`에 300 MB쯤 필요).
+
+```bash
+sh make_seed.sh /data/seedwork/installer /data/seedwork/out
+```
+
+`/data/local/tmp`를 복사하되 다음은 넣지 않습니다.
+
+- 숨김 표시 파일: 첫 부팅 때 기본 앱이 다시 설치되게 합니다.
+- `ct1105_panel_config.json`, `adb_keys`: 그 TV 주인의 서버 주소·토큰·키입니다.
+- `display_prepare.sh`의 개발자 adb 키 등록 부분: 복사하면서 걸러 냅니다. 묶음에 키나 토큰 글자가 남아 있으면 스크립트가 실패합니다.
+
+**씨앗에는 아직 다시 배포할 수 없는 파일이 들어 있습니다** (다른 앱의 APK, Widevine, 블루투스 펌웨어). 그래서 묶음은 이 저장소와 릴리스에 올리지 않습니다.
 
 ## 파일
 
@@ -36,6 +48,7 @@ USB 전송 단위(`max_sectors`)를 1 MiB로 올리면 처음에는 빨라지지
 | `build.sh` | Android NDK로 AArch64 정적 실행 파일을 만듭니다. |
 | `gen_logo.py` | 우측 상단 로고(`logo.png`)를 헤더로 바꿉니다. |
 | `make_payload.py` | 시스템·부트 이미지·부팅 설정으로 설치 파일 폴더(`ct1105`)와 `manifest.txt`를 만듭니다. |
+| `make_seed.sh` | 초기화 설치용 묶음 세 개를 TV에서 만듭니다. |
 | `make_boot_image.py` | 기존 부트 이미지의 램디스크만 설치 프로그램으로 바꿔 `ct1105.img`를 만듭니다. |
 
 ## 빌드
