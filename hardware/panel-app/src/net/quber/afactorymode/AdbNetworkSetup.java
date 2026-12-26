@@ -299,6 +299,15 @@ public final class AdbNetworkSetup {
             }, 45000L);
         }
 
+        SystemBackupSource.Result armUsbInstall(final String apk) throws Exception {
+            if (closed) throw new IllegalStateException("backup_closed");
+            return bounded(new Callable<SystemBackupSource.Result>() {
+                public SystemBackupSource.Result call() throws Exception {
+                    return SystemBackupSource.armUsbInstall(channel, apk);
+                }
+            }, 120000L);
+        }
+
         SystemBackupSource.Result exportLiveUsbStockInputs(final String apk) throws Exception {
             if (closed) throw new IllegalStateException("backup_closed");
             return bounded(new Callable<SystemBackupSource.Result>() {

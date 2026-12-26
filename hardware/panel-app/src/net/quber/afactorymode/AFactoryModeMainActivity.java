@@ -181,6 +181,9 @@ public final class AFactoryModeMainActivity extends Activity {
             addButton(content, "② 순정 부트파일 USB로 추출 시작 (약 1분 소요)", new Runnable() {
                 public void run() { startLiveUsbStockExport(); }
             });
+            addButton(content, "③ 이 USB로 LineageOS 설치 준비 (다음 부팅 때 설치 화면)", new Runnable() {
+                public void run() { confirmUsbInstallArm(); }
+            });
             addButton(content, "종료 (순정 홈 화면으로 나가기)", new Runnable() {
                 public void run() { finish(); }
             });
@@ -189,13 +192,16 @@ public final class AFactoryModeMainActivity extends Activity {
             showMessage("LineageOS 23.2 (Android 16 TV) Live-USB 제작에 필요한 본인 기기 순정 부트파일을 추출합니다.\n"
                     + "내장 플래시는 읽기만 하며 단 1바이트도 수정하지 않습니다.\n\n"
                     + "1) 처음이라면 ①번을 눌러 '개발자 옵션'과 'USB 디버깅'을 켜고 뒤로 돌아오세요.\n"
-                    + "2) ②번을 누르면 약 1분 뒤 현재 꽂힌 USB(CT1105_STOCK_INPUTS 폴더)에 자동 저장됩니다.");
+                    + "2) ②번을 누르면 약 1분 뒤 현재 꽂힌 USB(CT1105_STOCK_INPUTS 폴더)에 자동 저장됩니다.\n"
+                    + "3) USB에 설치 묶음(ct1105.img, ct1105 폴더)이 있으면 ③번으로 설치를 시작할 수 있습니다. "
+                    + "③번은 TV의 부팅 설정을 바꾸며, 그 뒤에는 설치를 끝내야 TV가 켜집니다.");
             return;
         }
         retryButton = addButton(content, "다시 연결", new Runnable() { public void run() { attempt = 0; connect(); } });
         if (MaintenancePolicy.BOOTSTRAP_PACKAGE.equals(getPackageName())) {
             addButton(content, "원격 업데이트·자동 시작 설정", new Runnable() { public void run() { startMaintenance(); } });
             addButton(content, "Live-USB 순정 부트파일 USB로 추출", new Runnable() { public void run() { startLiveUsbStockExport(); } });
+            addButton(content, "이 USB로 LineageOS 설치 준비", new Runnable() { public void run() { confirmUsbInstallArm(); } });
         }
         addButton(content, "관리", new Runnable() { public void run() { showManagement(); } });
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
@@ -680,6 +686,25 @@ public final class AFactoryModeMainActivity extends Activity {
         boolean started = KtApkExport.startSpiSamples(getApplicationContext(), callback);
         Toast.makeText(this, started ? "주소별 작은 샘플을 비교합니다. 완료될 때까지 전원을 유지해 주세요."
                 : "이미 진단이나 백업이 진행 중입니다.", Toast.LENGTH_LONG).show();
+    }
+
+    private void confirmUsbInstallArm() {
+        new AlertDialog.Builder(this).setTitle("LineageOS 설치 준비")
+                .setMessage("TV의 부팅 설정을 LineageOS용(USB 먼저)으로 바꿉니다.\n\n"
+                        + "바꾼 뒤에는 지금의 순정 화면으로 켜지지 않습니다. USB를 꽂은 채 전원을 다시 넣어 "
+                        + "설치를 끝내야 하며, 설치 전에는 USB 없이 켜지지 않습니다.\n\n"
+                        + "순정 부트파일을 남겨 두려면 먼저 [순정 부트파일 USB로 추출]을 해 두세요.\n\n"
+                        + "끝났다는 창이 뜰 때까지 전원과 USB를 뽑지 마세요.")
+                .setPositiveButton("바꾸기", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) { startUsbInstallArm(); }
+                }).setNegativeButton("취소", null).show();
+    }
+
+    private void startUsbInstallArm() {
+        ExportCallback callback = new ExportCallback(this, "LineageOS 설치 준비 결과");
+        boolean started = UsbInstallArm.start(getApplicationContext(), callback);
+        Toast.makeText(this, started ? "부팅 설정을 바꾸는 중입니다. 완료 창이 뜰 때까지 전원과 USB를 유지해 주세요."
+                : "이미 진행 중입니다. 잠시만 기다려 주세요.", Toast.LENGTH_LONG).show();
     }
 
     private void startLiveUsbStockExport() {

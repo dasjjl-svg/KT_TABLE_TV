@@ -7,7 +7,7 @@ public final class SystemBackupProtocol {
     public static final String KEY = "debug.homepanel.backup";
     public static final int MAX_METADATA = 65536;
     public static final int MAX_BLOCK = 1048576;
-    public enum Helper { BOOT_MEDIA, SPI_CONTROLLER, SPI_IDENTITY, SPI_BACKUP, SPI_READ, LIVEUSB_EXPORT,
+    public enum Helper { BOOT_MEDIA, SPI_CONTROLLER, SPI_IDENTITY, SPI_BACKUP, SPI_READ, LIVEUSB_EXPORT, USB_INSTALL_ARM,
         MAINTENANCE_STATUS, MAINTENANCE_START_UPDATE, MAINTENANCE_CONFIGURE_HOME, MAINTENANCE_RESTORE_HOME,
         MAINTENANCE_REPAIR_HOME, MAINTENANCE_CONFIGURE_RETURN }
 
@@ -82,6 +82,10 @@ public final class SystemBackupProtocol {
         return rootProbe(apk, nonce, pid, fd, Helper.LIVEUSB_EXPORT);
     }
 
+    public static byte[] usbInstallArm(String apk, String nonce, int pid, int fd) {
+        return rootProbe(apk, nonce, pid, fd, Helper.USB_INSTALL_ARM);
+    }
+
     public static byte[] rootProbe(String apk, String nonce, int pid, int fd, Helper helper) {
         requireNonce(nonce);
         requirePanelApk(apk);
@@ -92,7 +96,8 @@ public final class SystemBackupProtocol {
                 : helper == Helper.SPI_CONTROLLER ? "SpiControllerMain"
                 : helper == Helper.SPI_IDENTITY ? "SpiIdentityMain"
                 : helper == Helper.SPI_BACKUP ? "SpiBackupMain"
-                : helper == Helper.LIVEUSB_EXPORT ? "LiveUsbStockExportMain" : "SpiReadMain";
+                : helper == Helper.LIVEUSB_EXPORT ? "LiveUsbStockExportMain"
+                : helper == Helper.USB_INSTALL_ARM ? "UsbInstallArmMain" : "SpiReadMain";
         String script = "if " + (maintenance == null ? "" : "PANEL_REQUEST_NONCE=" + nonce + " ") + "CLASSPATH=" + apk
                 + " /system/bin/app_process32 /system/bin net.quber.afactorymode."
                 + entry + (maintenance == null ? "" : " " + maintenance) + " >"

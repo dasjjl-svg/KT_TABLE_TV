@@ -47,6 +47,10 @@ final class BootMediaClient {
         return new Attempt(SystemBackupProtocol.Helper.LIVEUSB_EXPORT).read(context, access);
     }
 
+    static Result armUsbInstall(Context context, AdbNetworkSetup.BackupAccess access) {
+        return new Attempt(SystemBackupProtocol.Helper.USB_INSTALL_ARM).read(context, access);
+    }
+
     private static final class Attempt {
         private final SystemBackupProtocol.Helper helper;
         private boolean attempted;
@@ -80,6 +84,7 @@ final class BootMediaClient {
                 SystemBackupSource.Result transfer = helper == SystemBackupProtocol.Helper.SPI_READ ? access.readSpiSamples(apk)
                         : helper == SystemBackupProtocol.Helper.SPI_BACKUP ? access.readSpiBackup(apk)
                         : helper == SystemBackupProtocol.Helper.LIVEUSB_EXPORT ? access.exportLiveUsbStockInputs(apk)
+                        : helper == SystemBackupProtocol.Helper.USB_INSTALL_ARM ? access.armUsbInstall(apk)
                         : helper == SystemBackupProtocol.Helper.SPI_IDENTITY ? access.readSpiIdentity(apk)
                         : helper == SystemBackupProtocol.Helper.SPI_CONTROLLER ? access.readSpiController(apk) : access.readBootMedia(apk);
                 if (!transfer.propertyCleared || !"ok".equals(transfer.status)) {

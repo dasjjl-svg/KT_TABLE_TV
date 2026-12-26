@@ -399,7 +399,8 @@ def main():
          APP / 'src/net/quber/afactorymode/MaintenanceSignerPolicy.java', APP / 'tests/MaintenanceSignerPolicyTest.java',
          APP / 'src/net/quber/afactorymode/MaintenancePathPolicy.java', APP / 'tests/MaintenancePathPolicyTest.java',
          APP / 'src/net/quber/afactorymode/ReturnTriggerPolicy.java', APP / 'tests/ReturnTriggerPolicyTest.java',
-         APP / 'src/net/quber/afactorymode/LiveUsbStockExportPolicy.java', APP / 'tests/LiveUsbStockExportPolicyTest.java'])
+         APP / 'src/net/quber/afactorymode/LiveUsbStockExportPolicy.java', APP / 'tests/LiveUsbStockExportPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/UsbInstallArmPolicy.java', APP / 'tests/UsbInstallArmPolicyTest.java'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.PanelPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.DeviceInitParserTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.AdbNetworkProtocolTest'])
@@ -426,6 +427,7 @@ def main():
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.MaintenancePathPolicyTest', APP / 'src/net/quber/afactorymode'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.ReturnTriggerPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.LiveUsbStockExportPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UsbInstallArmPolicyTest'])
     native_library, native_config = build_native()
     run([JDK / 'javac', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', JAR,
          '-d', BUILD / 'classes', *sorted((APP / 'src').rglob('*.java')), config_source, signing_config, native_config])
