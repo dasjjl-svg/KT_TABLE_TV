@@ -1122,16 +1122,16 @@ static void backup(void)
  */
 /* ---- install: the only code that writes to the TV ---- */
 #define PAYLOAD_DIR USB_DIR "/ct1105"
-#define WIPE_BYTES (4 * MIB)
 
 /* manifest.txt line: "<sha256> <bytes> <file> <partition name>" */
 struct item { char sha[65]; uint64_t bytes; char file[48]; char target[24]; };
-static struct item items[3];
+static struct item items[6];
+static int item_count;
 static uint8_t *block2;
 
 static const struct item *item_for(const char *target)
 {
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; i < item_count; i++)
 		if (!strcmp(items[i].target, target))
 			return &items[i];
 	return NULL;
@@ -1143,6 +1143,7 @@ static int payload_read(void)
 	FILE *f = fopen(PAYLOAD_DIR "/manifest.txt", "r");
 	int count = 0;
 
+	item_count = 0;
 	if (!f)
 		return fail("USB에 설치 파일(ct1105 폴더)이 없습니다");
 	memset(items, 0, sizeof(items));
@@ -1152,7 +1153,7 @@ static int payload_read(void)
 
 		if (line[0] == '#' || line[0] == '\n')
 			continue;
-		if (count == 3 || sscanf(line, "%64s %llu %47s %23s", it.sha, &bytes, it.file, it.target) != 4 ||
+		if (count == 6 || sscanf(line, "%64s %llu %47s %23s", it.sha, &bytes, it.file, it.target) != 4 ||
 		    strlen(it.sha) != 64 || strchr(it.file, '/')) {
 			fclose(f);
 			return fail("설치 파일 목록이 손상됐습니다");
@@ -1161,6 +1162,7 @@ static int payload_read(void)
 		items[count++] = it;
 	}
 	fclose(f);
+	item_count = count;
 	if (!item_for("system") || !item_for("fastplay") || !item_for("bootargs2") ||
 	    item_for("bootargs2")->bytes != ENV_BYTES)
 		return fail("설치 파일 목록에 필요한 항목이 없습니다");
@@ -1275,9 +1277,160 @@ static int write_bytes(const char *target, const uint8_t *data, size_t len)
 	return bad;
 }
 
+/*
+ * A pack holds the 4 MiB blocks of a partition image that are not all zero:
+ *   16 bytes "CT1105PACK1", u64 image bytes, u32 block bytes, u32 block count,
+ *   one u32 block number per block, then the blocks. Little-endian.
+ */
+#define PACK_MAGIC "CT1105PACK1\0\0\0\0"
+struct pack_head { char magic[16]; uint64_t bytes; uint32_t block, count; };
+
+static uint64_t pack_len(const struct pack_head *h, uint32_t number)
+{
+	uint64_t start = (uint64_t)number * BLOCK;
+
+	return h->bytes - start < BLOCK ? h->bytes - start : BLOCK;
+}
+
+static int pack_open(const char *path, struct pack_head *h, uint32_t **numbers)
+{
+	int src = open(path, O_RDONLY | O_CLOEXEC);
+
+	*numbers = NULL;
+	if (src < 0)
+		return fail("%s 열기 실패: %s", path, strerror(errno));
+	if (full_read(src, (uint8_t *)h, sizeof(*h), 0) || memcmp(h->magic, PACK_MAGIC, 16) || h->block != BLOCK ||
+	    h->count > (h->bytes + BLOCK - 1) / BLOCK || !(*numbers = malloc(h->count * 4 + 4)) ||
+	    full_read(src, (uint8_t *)*numbers, h->count * 4, sizeof(*h))) {
+		close(src);
+		free(*numbers);
+		return fail("사용자 영역 파일이 손상됐습니다");
+	}
+	for (uint32_t i = 0; i < h->count; i++)
+		if ((uint64_t)(*numbers)[i] * BLOCK >= h->bytes || (i && (*numbers)[i] <= (*numbers)[i - 1])) {
+			close(src);
+			free(*numbers);
+			return fail("사용자 영역 파일이 손상됐습니다");
+		}
+	return src;
+}
+
+/* Zeroes the whole partition, writes the blocks of the pack, then hashes them back from the storage. */
+static int write_pack(const struct item *it)
+{
+	char path[128], got[65];
+	struct pack_head h;
+	struct sha c;
+	uint32_t *numbers;
+	uint64_t at;
+	int src, fd, bad = 0;
+
+	job_detail(it->target);
+	snprintf(path, sizeof(path), PAYLOAD_DIR "/%s", it->file);
+	src = pack_open(path, &h, &numbers);
+	if (src < 0)
+		return -1;
+	fd = target_open(it->target, h.bytes);
+	if (fd < 0) {
+		close(src);
+		free(numbers);
+		return -1;
+	}
+	for (uint64_t off = 0; off < h.bytes && !bad; off += 16 * BLOCK) {
+		uint64_t range[2] = { off, h.bytes - off < 16 * BLOCK ? h.bytes - off : 16 * BLOCK };
+
+		if (ioctl(fd, BLKZEROOUT, range))
+			bad = fail("%s 영역 지우기 오류: %s", it->target, strerror(errno));
+		job_add(range[1]);
+	}
+	at = sizeof(h) + (uint64_t)h.count * 4;
+	for (uint32_t i = 0; i < h.count && !bad; i++) {
+		uint64_t len = pack_len(&h, numbers[i]);
+
+		if (full_read(src, block, len, at))
+			bad = fail("%s 읽기 오류: %s", it->file, strerror(errno));
+		else if (full_write(fd, block, len, (uint64_t)numbers[i] * BLOCK))
+			bad = fail("%s 영역 쓰기 오류: %s", it->target, strerror(errno));
+		at += len;
+		job_add(len);
+	}
+	close(src);
+	if (!bad && (fsync(fd) || ioctl(fd, BLKFLSBUF, 0)))
+		bad = fail("%s 내려쓰기 실패: %s", it->target, strerror(errno));
+	sha_init(&c);
+	sha_update(&c, (const uint8_t *)&h, sizeof(h));
+	sha_update(&c, (const uint8_t *)numbers, (size_t)h.count * 4);
+	for (uint32_t i = 0; i < h.count && !bad; i++) {
+		uint64_t len = pack_len(&h, numbers[i]);
+
+		if (full_read(fd, block, len, (uint64_t)numbers[i] * BLOCK))
+			bad = fail("%s 영역 읽기 오류: %s", it->target, strerror(errno));
+		sha_update(&c, block, len);
+		job_add(len);
+	}
+	sha_final(&c, got);
+	if (!bad && strcmp(got, it->sha))
+		bad = fail("%s 영역을 다시 읽으니 내용이 다릅니다. 다시 설치해 보세요.", it->target);
+	close(fd);
+	free(numbers);
+	return bad;
+}
+
+/* installer --pack IMAGE OUTPUT: make a pack from a partition image (runs on any Linux or Android). */
+static int pack_make(const char *image, const char *output)
+{
+	struct pack_head h = { .block = BLOCK };
+	uint32_t *numbers;
+	struct stat st;
+	int in = open(image, O_RDONLY | O_CLOEXEC), out;
+	uint64_t blocks;
+
+	if (in < 0 || fstat(in, &st) || posix_memalign((void **)&block, 4096, BLOCK))
+		return 1;
+	memcpy(h.magic, PACK_MAGIC, 16);
+	h.bytes = st.st_size;
+	blocks = (h.bytes + BLOCK - 1) / BLOCK;
+	numbers = malloc(blocks * 4 + 4);
+	for (int pass = 0; pass < 2; pass++) {
+		uint32_t count = 0;
+
+		if (pass) {
+			out = open(output, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+			if (out < 0 || write(out, &h, sizeof(h)) != sizeof(h) ||
+			    write(out, numbers, h.count * 4) != (ssize_t)(h.count * 4))
+				return 1;
+		}
+		for (uint64_t n = 0; n < blocks; n++) {
+			uint64_t len = pack_len(&h, n);
+			size_t i = 0;
+
+			if (pass && (count == h.count || numbers[count] != n))
+				continue;
+			if (full_read(in, block, len, n * BLOCK))
+				return 1;
+			if (pass) {
+				if (write(out, block, len) != (ssize_t)len)
+					return 1;
+				count++;
+				continue;
+			}
+			while (i < len && !block[i])
+				i++;
+			if (i < len)
+				numbers[count++] = n;
+		}
+		if (!pass)
+			h.count = count;
+		else if (fsync(out) || close(out))
+			return 1;
+	}
+	printf("%s: %u of %llu blocks\n", output, h.count, (unsigned long long)blocks);
+	return 0;
+}
+
 static int install_run(int wipe)
 {
-	static const char *const wiped[] = { "tmpdata", "cache", "userdata" };
+	static const char *const reset[] = { "tmpdata", "cache", "userdata" };
 	char model[128] = "", path[128], hex[65];
 	uint8_t bcb[64] = { 0 };
 	uint64_t total = 0;
@@ -1294,12 +1447,15 @@ static int install_run(int wipe)
 		return fail("USB가 보이지 않습니다");
 	if (payload_read())
 		return -1;
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; wipe && i < 3; i++)
+		if (!item_for(reset[i]))
+			return fail("이 설치 파일로는 초기화 설치를 할 수 없습니다 (%s 파일 없음)", reset[i]);
+	for (int i = 0; i < item_count; i++)
 		total += items[i].bytes;
 
 	/* 1: every file is checked before the first byte goes to the TV. */
 	job_start("1/3  설치 파일 확인", total);
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < item_count; i++) {
 		int src;
 
 		job_detail(items[i].file);
@@ -1328,14 +1484,30 @@ static int install_run(int wipe)
 		free(env);
 		return -1;
 	}
-	if (wipe) {
-		/* Without a superblock Android formats these three on its first boot. */
-		memset(block2, 0, WIPE_BYTES);
-		for (int i = 0; i < 3; i++)
-			if (write_bytes(wiped[i], block2, WIPE_BYTES)) {
-				free(env);
-				return -1;
-			}
+	/*
+	 * A reset writes ready-made filesystems. Userdata already holds the drivers and boot scripts
+	 * this system keeps under /data. Metadata and cache are empty but formatted: when Android had
+	 * to format them itself, that first boot never started its main services.
+	 */
+	for (int i = 0; wipe && i < 3; i++) {
+		const struct item *it = item_for(reset[i]);
+		struct pack_head h;
+		uint32_t *numbers;
+		int src;
+
+		snprintf(path, sizeof(path), PAYLOAD_DIR "/%s", it->file);
+		src = pack_open(path, &h, &numbers);
+		if (src < 0) {
+			free(env);
+			return -1;
+		}
+		close(src);
+		free(numbers);
+		job_start("2/3  사용자 영역 초기화", h.bytes + (it->bytes - sizeof(h) - h.count * 4ull) * 2);
+		if (write_pack(it)) {
+			free(env);
+			return -1;
+		}
 	}
 
 	/* 3: what the bootloader reads comes last: the boot image, then the boot settings. */
@@ -1361,7 +1533,7 @@ static void install_ask_body(void)
 	text(120, 300, 34, C_WARN, "지금 TV에 들어 있는 시스템은 지워집니다.");
 	text(120, 362, 34, C_TEXT, install_keep_offered ? "초기화하면 계정·앱·설정도 지워집니다. 유지하면 시스템만 바꿉니다."
 							: "계정·앱·설정도 모두 지워집니다. 순정으로 되돌리려면 먼저 백업해 두세요.");
-	text(120, 424, 34, C_TEXT, "10분쯤 걸립니다. 끝날 때까지 USB와 전원을 뽑지 마세요.");
+	text(120, 424, 34, C_TEXT, "몇 분에서 10분쯤 걸립니다. 끝날 때까지 USB와 전원을 뽑지 마세요.");
 }
 
 static void install_done_body(void)
@@ -1432,6 +1604,8 @@ int main(int argc, char **argv)
 {
 	int selected = 0, waited = 0;
 
+	if (argc == 4 && !strcmp(argv[1], "--pack"))
+		return pack_make(argv[2], argv[3]);
 	if (argc == 3 && !strcmp(argv[1], "--render"))
 		return render_to_file(argv[2]);
 
