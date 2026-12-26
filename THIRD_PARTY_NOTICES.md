@@ -16,3 +16,14 @@
 KT APK, 상용 서드파티 스트리밍 APK, 제조사 서명 부트로더(`fastboot.bin`, `BL31`), 무선 펌웨어 바이너리, eMMC/SPI 펌웨어 이미지, 기기별 인증 저장소, 개인용 APK는 일절 포함하지 않습니다. 재사용하는 기기의 순정 시스템과 외부 소프트웨어에 대한 권리는 이 라이선스가 부여하지 않습니다.
 
 Windows 실행 경로는 [Microsoft WSL2](https://learn.microsoft.com/windows/wsl/)를 사용합니다. Linux 자동 실행은 선택적으로 systemd 사용자 서비스를 사용하며, 이 저장소는 WSL 또는 systemd 자체를 배포하지 않습니다.
+
+## USB 설치 묶음에 들어 있는 것
+
+`hardware/usb-installer`로 만드는 설치 묶음(초기화 설치용 사용자 영역)에는 이 프로젝트가 만들지 않은 다음 파일이 그대로 들어 있습니다. 소스 저장소에는 들어 있지 않습니다. 각 파일의 권리는 해당 권리자에게 있으며, 이 프로젝트의 MIT 라이선스가 적용되지 않습니다. 권리자가 요청하면 묶음에서 뺍니다.
+
+- 무선랜·블루투스 펌웨어 (Qualcomm QCA6174, `ath10k/QCA6174/hw3.0`·`qca/*_usb_00000302.bin`): [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git)에 실린 파일입니다. 그 저장소의 `WHENCE`는 재배포 가능(Redistributable)으로 적고 있으며 조건은 `LICENSE.QualcommAtheros-ath10k`와 `NOTICE.qca`에 있습니다.
+- [Metrolist](https://github.com/MetrolistGroup/Metrolist): GPL-3.0. 소스는 해당 저장소에 있습니다. 함께 든 `MetrolistTV.apk`는 그 저장소의 공식 빌드로 확인되지 않은 TV용 빌드입니다.
+- [SmartTube](https://github.com/yuliskov/SmartTube): MIT. 해당 프로젝트는 공식 배포처를 자기 GitHub 릴리스로 한정하고 있으므로, 최신판은 그곳에서 받으세요.
+- `BL31` (HiSilicon ARM Trusted Firmware 빌드): 부트 이미지 안에 들어 있는 제조사 부트 코드입니다. 이 프로젝트는 재배포 허락을 받지 않았습니다.
+- 치지직(네이버), 라프텔, SOOP의 Android TV 앱: 각 회사의 상용 앱입니다. 수정하지 않은 원본이며 이 프로젝트는 재배포 허락을 받지 않았습니다.
+- Widevine DRM 서비스(Google): Google의 비공개 바이너리이며 이 프로젝트는 재배포 허락을 받지 않았습니다.

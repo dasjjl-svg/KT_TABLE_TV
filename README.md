@@ -7,6 +7,8 @@
 KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 11.6" FHD 비터치 IPS 패널 · 하만카돈 전면 스피커)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
 
 > **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)와 파이썬·Rufus조차 필요 없는 독립 실행형 Rust 원클릭 실행파일(`.exe` / macOS `.app` / Linux 단일 바이너리)** 이 GitHub Releases에 제공되어, 더블클릭 **진짜 딸깍 한 번**으로 추출·합체·USB 직접 굽기·부팅까지 자동 진행됩니다.
+>
+> **예외 (USB 설치 묶음)**: 개발 중인 [USB 설치 프로그램](hardware/usb-installer/README.md)의 설치 묶음은 위와 다릅니다. 납땜 없이 한 번에 설치되도록 `BL31`, 무선 펌웨어, Widevine, 스트리밍 앱 APK를 넣어 배포합니다. 개인 정보·토큰·ADB 키는 이 묶음에도 넣지 않습니다. 들어 있는 항목과 권리자는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
 
 ---
 

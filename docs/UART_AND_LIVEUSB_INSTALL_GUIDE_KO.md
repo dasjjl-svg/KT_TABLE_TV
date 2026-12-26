@@ -6,6 +6,7 @@
 > - **내장 메모리 쓰기 `0 Byte`**: 내장 `SPI NOR`·`eMMC`·`OTP`에 단 1바이트도 기록하지 않으며, USB 메모리를 빼고 전원을 켜면 언제든 100% 원래 순정 상태로 부팅됩니다.
 > - **6시간 소스 빌드 불필요**: 오픈소스 구성요소(`Linux 6.12.96`, `Mesa3D 25.3 Panfrost`, `LineageOS 23.2`, 오픈소스 HAL 및 내장 TV 앱)는 모두 **GitHub Releases에 사전 빌드본으로 올라가 있습니다**.
 > - **제조사 바이너리·상용 APK 무배포**: 제조사 서명 부트파일(`fastboot.bin`, `bl31.bin`)과 기기 무선 보정값은 **1단계 추출용 USB를 순정 기기에 꽂아 순정 리모컨으로 버튼만 선택하면 본인 기기에서 직접 추출·합체**되며, 스트리밍 앱(치지직·SOOP·라프텔·SmartTube 등)은 **구운 USB의 `APKS/` 폴더에 드래그 앤 드롭**만 하면 첫 부팅 시 자동 설치됩니다.
+>   이 방침은 이 문서의 Live-USB 배포본에 해당합니다. 개발 중인 [USB 설치 프로그램](../hardware/usb-installer/README.md)의 설치 묶음에는 이 파일들이 들어 있습니다 ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)).
 
 ---
 

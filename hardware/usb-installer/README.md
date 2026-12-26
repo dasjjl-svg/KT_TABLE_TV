@@ -37,7 +37,7 @@ sh make_seed.sh /data/seedwork/installer /data/seedwork/out
 - `ct1105_panel_config.json`, `adb_keys`: 그 TV 주인의 서버 주소·토큰·키입니다.
 - `display_prepare.sh`의 개발자 adb 키 등록 부분: 복사하면서 걸러 냅니다. 묶음에 키나 토큰 글자가 남아 있으면 스크립트가 실패합니다.
 
-**씨앗에는 아직 다시 배포할 수 없는 파일이 들어 있습니다** (다른 앱의 APK, Widevine, 블루투스 펌웨어). 그래서 묶음은 이 저장소와 릴리스에 올리지 않습니다.
+씨앗에는 다른 곳에서 만든 파일도 들어갑니다 (스트리밍 앱 APK, Widevine, 무선랜·블루투스 펌웨어). 배포 묶음에 이들을 모두 넣으며, 항목과 권리자는 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)에 적습니다. 권리자가 요청하면 해당 항목을 묶음에서 뺍니다.
 
 ## 파일
 
