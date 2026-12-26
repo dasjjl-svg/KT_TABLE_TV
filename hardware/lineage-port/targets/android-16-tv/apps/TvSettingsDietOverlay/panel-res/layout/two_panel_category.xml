@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A background drawable must be present here. AndroidX otherwise applies
+     the entire row selector to this non-interactive section heading. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="@dimen/tp_preference_width"
+    android:layout_height="wrap_content"
+    android:background="@android:color/transparent"
+    android:clipToPadding="false"
+    android:paddingStart="@dimen/tp_preference_category_title_padding_start"
+    android:paddingEnd="16dp"
+    android:paddingBottom="11dp">
+    <TextView
+        android:id="@android:id/title"
+        android:textAppearance="@style/TextAppearance.TwoPanelPreference.Category"
+        android:layout_gravity="start|center_vertical"
+        android:duplicateParentState="true"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content" />
+</FrameLayout>

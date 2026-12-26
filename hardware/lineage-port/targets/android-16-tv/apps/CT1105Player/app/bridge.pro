@@ -1,0 +1,1 @@
+-keep class org.ct1105.media3.FrameBridge { *; }

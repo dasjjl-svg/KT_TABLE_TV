@@ -2,10 +2,9 @@ package org.ct1105.homebrowser.tv;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -20,8 +19,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.speech.RecognitionService;
-import android.speech.RecognizerIntent;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -32,12 +29,14 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -57,16 +56,20 @@ import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 public final class BrowserActivity extends Activity {
     private static final int MAX_TABS = 4;
-    private static final int REQ_VOICE_SEARCH = 301;
     private static final int FULLSCREEN_PROBE_RETRIES = 5;
     private static final long FULLSCREEN_CONFIRM_MS = 1000L;
+    private static final long TOP_SCROLLER_PROBE_INTERVAL_MS = 250L;
     private static final ExecutorService COOKIE_FLUSH_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "HomeBrowserCookieFlush");
         t.setDaemon(true);
@@ -92,20 +95,24 @@ public final class BrowserActivity extends Activity {
     private Button address;
     private Button back;
     private Button forward;
-    private Button toolbarVoiceBtn;
     private Button cursorToggle;
     private Button desktopToggle;
     private ProgressBar progress;
     private AlertDialog addressDialog;
     private int previousTabBeforeNew = -1;
+    private boolean resumed;
+    private boolean deferredCreateNavigation;
     private boolean pageFailed;
     private boolean desktopMode;
-    private boolean cursorMode = true;
+    private boolean cursorMode;
+    private String navigationScript;
+    private int navigationGeneration;
     private boolean immersiveAppMode;
     private boolean fullscreenVideoKeys;
     private boolean toolbarFocusAfterFullscreen;
     private boolean immersiveHintShown;
     private boolean innerScrollerAtTop = true;
+    private long lastTopProbeUptimeMs;
     private float cursorX = -1f;
     private float cursorY = -1f;
     private long lastToolbarActionMs;
@@ -141,15 +148,12 @@ public final class BrowserActivity extends Activity {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if (!cursorMode || web == null || isErrorOverlayVisible()) return;
-            if (cursorX < 0f || cursorY < 0f) {
-                cursorX = getWidth() * 0.5f;
-                cursorY = getHeight() * 0.5f;
-            }
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
             float r = dp(10);
-            canvas.drawCircle(cursorX, cursorY, r, fillPaint);
-            canvas.drawCircle(cursorX, cursorY, r, ringPaint);
-            canvas.drawCircle(cursorX, cursorY, dp(2), dotPaint);
+            canvas.drawCircle(cx, cy, r, fillPaint);
+            canvas.drawCircle(cx, cy, r, ringPaint);
+            canvas.drawCircle(cx, cy, dp(2), dotPaint);
         }
     }
 
@@ -161,10 +165,11 @@ public final class BrowserActivity extends Activity {
             backCallback = this::handleBack;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
+        cursorMode = getPreferences(MODE_PRIVATE).getBoolean("cursor_mode", false);
         createLayout();
         if (state != null) {
             desktopMode = state.getBoolean("desktop_mode", false);
-            cursorMode = state.getBoolean("cursor_mode", true);
+            cursorMode = state.getBoolean("cursor_mode", cursorMode);
             immersiveAppMode = state.getBoolean("immersive_mode", false);
             applyChromePadding();
             ArrayList<String> savedUrls = state.getStringArrayList("tab_urls");
@@ -235,9 +240,8 @@ public final class BrowserActivity extends Activity {
         if (intent.hasExtra("desktop_mode")) {
             setDesktopMode(intent.getBooleanExtra("desktop_mode", false), false);
         }
-        if (intent.hasExtra("cursor_mode")) {
-            setCursorMode(intent.getBooleanExtra("cursor_mode", true));
-        }
+        boolean preference = getPreferences(MODE_PRIVATE).getBoolean("cursor_mode", false);
+        setCursorMode(intent.getBooleanExtra("cursor_mode", immersiveAppMode || preference));
         if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             String url = BrowserUrlPolicy.navigation(intent.getDataString());
             if (url == null) message("HTTP 또는 HTTPS 주소만 열 수 있어요.");
@@ -258,7 +262,9 @@ public final class BrowserActivity extends Activity {
         page.removeAllViews();
         progress.setVisibility(View.VISIBLE);
         address.requestFocus();
+        deferredCreateNavigation = true;
         runAfterFirstFrame(() -> {
+            deferredCreateNavigation = false;
             // The tab was switched, closed or navigated meanwhile (onNewIntent, toolbar): leave it alone
             if (web != null || selected >= tabs.size() || tabs.get(selected) != tab || !url.equals(tab.url)) {
                 if (web == null) progress.setVisibility(View.GONE);
@@ -324,27 +330,6 @@ public final class BrowserActivity extends Activity {
             }
             return false;
         });
-    }
-
-    private boolean isVoiceSearchAvailable() {
-        PackageManager pm = getPackageManager();
-        if (pm == null) return false;
-        try {
-            List<ResolveInfo> activities = pm.queryIntentActivities(
-                    new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0);
-            if (activities != null && !activities.isEmpty()) return true;
-            List<ResolveInfo> services = pm.queryIntentServices(
-                    new Intent(RecognitionService.SERVICE_INTERFACE), 0);
-            return services != null && !services.isEmpty();
-        } catch (RuntimeException ignored) {
-            return false;
-        }
-    }
-
-    private void refreshVoiceAvailability() {
-        if (toolbarVoiceBtn != null) {
-            toolbarVoiceBtn.setVisibility(isVoiceSearchAvailable() ? View.VISIBLE : View.GONE);
-        }
     }
 
     private Button compactButton(String label, String description, int minWidthDp, float weight, int heightDp, Runnable action) {
@@ -433,14 +418,7 @@ public final class BrowserActivity extends Activity {
         address.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         address.setPadding(dp(10), 0, dp(10), 0);
 
-        toolbarVoiceBtn = compactButton("음성", "음성 검색", 36, 0f, 28, () -> {
-            if (!throttleToolbarAction()) voiceSearch();
-        });
-        refreshVoiceAvailability();
-        cursorToggle = compactButton(cursorLabel(), "리모컨 마우스 커서 전환", 48, 0f, 28, () -> {
-            setCursorMode(!cursorMode);
-            if (web != null && !isErrorOverlayVisible()) web.requestFocus();
-        });
+        cursorToggle = compactButton(cursorLabel(), "칸 이동과 커서 전환", 56, 0f, 28, this::toggleNavigation);
         desktopToggle = compactButton(desktopLabel(), "데스크톱 모드 전환", 46, 0f, 28, () -> setDesktopMode(!desktopMode, true));
         Button fullscreenBtn = compactButton("전체", "영상 전체화면 전환", 34, 0f, 28, () -> {
             if (!throttleToolbarAction()) executeOttAction(BrowserUrlPolicy.OttMediaAction.TOGGLE_FULLSCREEN);
@@ -456,7 +434,6 @@ public final class BrowserActivity extends Activity {
         toolbar.addView(forward);
         toolbar.addView(reloadBtn);
         toolbar.addView(address);
-        toolbar.addView(toolbarVoiceBtn);
         toolbar.addView(cursorToggle);
         toolbar.addView(desktopToggle);
         toolbar.addView(fullscreenBtn);
@@ -541,7 +518,22 @@ public final class BrowserActivity extends Activity {
                 ((ViewGroup) errorOverlay.getParent()).removeView(errorOverlay);
             }
             errorOverlay = null;
+            syncPointerOverlay();
         }
+    }
+
+    // Measure against the actual content width on every resize. A freeform
+    // launch can reuse the same activity after a fullscreen session.
+    private LinearLayout centeredCard(int maxWidthDp) {
+        return new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = dp(maxWidthDp);
+                if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                    width = Math.min(width, MeasureSpec.getSize(widthSpec));
+                }
+                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
+            }
+        };
     }
 
     private void showErrorOverlay(String titleText, String detailText) {
@@ -555,7 +547,7 @@ public final class BrowserActivity extends Activity {
         center.setBackgroundColor(0xFF07090E);
         center.setPadding(dp(32), dp(24), dp(32), dp(24));
 
-        LinearLayout card = new LinearLayout(this);
+        LinearLayout card = centeredCard(540);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         GradientDrawable cardBg = new GradientDrawable();
@@ -596,11 +588,11 @@ public final class BrowserActivity extends Activity {
         card.addView(actions);
 
         center.addView(card, new LinearLayout.LayoutParams(
-                dp(540), ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         errorOverlay = center;
         page.addView(center, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (pointerOverlay != null) pointerOverlay.invalidate();
+        syncPointerOverlay();
         retryBtn.requestFocus();
     }
 
@@ -611,7 +603,7 @@ public final class BrowserActivity extends Activity {
         center.setBackgroundColor(0xFF07090E);
         center.setPadding(dp(28), dp(20), dp(28), dp(20));
 
-        LinearLayout card = new LinearLayout(this);
+        LinearLayout card = centeredCard(620);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         GradientDrawable bg = new GradientDrawable();
@@ -629,7 +621,8 @@ public final class BrowserActivity extends Activity {
         card.addView(title);
 
         TextView guide = new TextView(this);
-        guide.setText("검색어·주소를 직접 입력하거나 자주 쓰는 사이트로 바로 이동할 수 있습니다.\n리모컨 단축키: 메뉴/0번(주소 입력)  ·  *(마우스 커서)  ·  #(PC/모바일 전환)");
+        guide.setText("방향키로 검색 결과를 한 칸씩 이동하고 확인을 눌러 여세요.\n"
+                + "＊ 칸 이동 ↔ 커서   ·   0 주소·검색   ·   빨간 버튼 상단바   ·   ＃ PC·모바일");
         guide.setTextColor(0xFF94A3B8);
         guide.setTextSize(14f);
         guide.setGravity(Gravity.CENTER);
@@ -645,16 +638,12 @@ public final class BrowserActivity extends Activity {
         Button googleBtn = cardButton("Google", false, () -> navigate("https://www.google.com/"));
         Button naverBtn = cardButton("NAVER", false, () -> navigate("https://www.naver.com/"));
         row.addView(searchBtn);
-        if (isVoiceSearchAvailable()) {
-            Button voiceBtn = cardButton("🎤 음성 검색", false, this::voiceSearch);
-            row.addView(voiceBtn);
-        }
         row.addView(googleBtn);
         row.addView(naverBtn);
         card.addView(row);
 
         center.addView(card, new LinearLayout.LayoutParams(
-                dp(620), ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         center.setTag(searchBtn);
         return center;
     }
@@ -677,13 +666,49 @@ public final class BrowserActivity extends Activity {
     }
 
     private String cursorLabel() {
-        return cursorMode ? "커서:켬" : "커서:끔";
+        return cursorMode ? "＊ 커서" : "＊ 칸 이동";
     }
 
     private void setCursorMode(boolean enabled) {
+        if (enabled && !cursorMode) clearCell();
         this.cursorMode = enabled;
         if (cursorToggle != null) cursorToggle.setText(cursorLabel());
-        if (pointerOverlay != null) pointerOverlay.invalidate();
+        syncPointerOverlay();
+    }
+
+    private void toggleNavigation() {
+        setCursorMode(!cursorMode);
+        if (!immersiveAppMode) getPreferences(MODE_PRIVATE).edit().putBoolean("cursor_mode", cursorMode).apply();
+        if (web != null && !isErrorOverlayVisible() && customVideoView == null) {
+            web.requestFocus();
+            if (!cursorMode) moveCell("enter");
+        }
+        showHudPill(cursorMode ? "커서 · 방향키로 이동하고 확인으로 클릭"
+                               : "칸 이동 · 방향키로 항목을 고르고 확인으로 열기", 1700L);
+    }
+
+    private void syncPointerOverlay() {
+        if (pointerOverlay == null) return;
+        boolean visible = cursorMode && web != null && web.hasFocus() && !isErrorOverlayVisible();
+        if (!visible) {
+            pointerOverlay.setVisibility(View.GONE);
+            return;
+        }
+        if ((cursorX < 0f || cursorY < 0f) && page != null && page.getWidth() > 0 && page.getHeight() > 0) {
+            cursorX = page.getWidth() * 0.5f;
+            cursorY = page.getHeight() * 0.5f;
+        }
+        if (cursorX < 0f || cursorY < 0f) {
+            pointerOverlay.setVisibility(View.INVISIBLE);
+            if (page != null) page.post(this::syncPointerOverlay);
+            return;
+        }
+        float half = dp(12);
+        pointerOverlay.setTranslationX(cursorX - half);
+        pointerOverlay.setTranslationY(cursorY - half);
+        if (pointerOverlay.getVisibility() != View.VISIBLE) {
+            pointerOverlay.setVisibility(View.VISIBLE);
+        }
     }
 
     private void attachPointerOverlay() {
@@ -691,9 +716,10 @@ public final class BrowserActivity extends Activity {
         if (pointerOverlay.getParent() instanceof ViewGroup) {
             ((ViewGroup) pointerOverlay.getParent()).removeView(pointerOverlay);
         }
-        page.addView(pointerOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        int size = dp(24);
+        page.addView(pointerOverlay, new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.LEFT));
         pointerOverlay.bringToFront();
+        syncPointerOverlay();
     }
 
     private void drawTabs() {
@@ -739,6 +765,7 @@ public final class BrowserActivity extends Activity {
     private void showTab(int index) {
         disposeWeb(); selected = index; page.removeAllViews();
         innerScrollerAtTop = true;
+        lastTopProbeUptimeMs = 0L;
         Tab tab = tabs.get(selected);
         if (tab.url == null) {
             View emptyView = buildEmptyTabView();
@@ -799,10 +826,16 @@ public final class BrowserActivity extends Activity {
     }
 
     private void updateControls() {
-        back.setEnabled(web != null && web.canGoBack());
-        forward.setEnabled(web != null && web.canGoForward());
-        back.setAlpha(back.isEnabled() ? 1.0f : 0.45f);
-        forward.setAlpha(forward.isEnabled() ? 1.0f : 0.45f);
+        boolean canBack = web != null && web.canGoBack();
+        boolean canForward = web != null && web.canGoForward();
+        if ((!canBack && back != null && back.hasFocus())
+                || (!canForward && forward != null && forward.hasFocus())) {
+            if (address != null) address.requestFocus();
+        }
+        back.setEnabled(canBack);
+        forward.setEnabled(canForward);
+        back.setAlpha(canBack ? 1.0f : 0.45f);
+        forward.setAlpha(canForward ? 1.0f : 0.45f);
         if (desktopToggle != null) desktopToggle.setText(desktopLabel());
         if (cursorToggle != null) cursorToggle.setText(cursorLabel());
     }
@@ -836,6 +869,14 @@ public final class BrowserActivity extends Activity {
             return false;
         }
         web = current;
+        current.setOnFocusChangeListener((view, focused) -> {
+            if (web != view) return;
+            if (!cursorMode) {
+                if (focused) moveCell("enter");
+                else clearCell();
+            }
+            syncPointerOverlay();
+        });
         current.setId(View.generateViewId()); current.setFocusable(true); current.setFocusableInTouchMode(true);
         current.setBackgroundColor(Color.BLACK);
         WebSettings settings = current.getSettings();
@@ -846,7 +887,7 @@ public final class BrowserActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setJavaScriptCanOpenWindowsAutomatically(false); settings.setSupportMultipleWindows(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setSafeBrowsingEnabled(true);
+        settings.setSafeBrowsingEnabled(false);
         settings.setGeolocationEnabled(false);
         applyUserAgent(settings);
         WebView.setWebContentsDebuggingEnabled(false);
@@ -877,10 +918,12 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
                 if (view != web) return;
+                navigationGeneration++;
                 String valid = BrowserUrlPolicy.navigation(url);
                 if (valid == null) { view.stopLoading(); return; }
                 pageFailed = false;
                 innerScrollerAtTop = true;
+                lastTopProbeUptimeMs = 0L;
                 hideErrorOverlay();
                 view.setVisibility(View.VISIBLE);
                 tabs.get(selected).url = valid; address.setText(valid); progress.setVisibility(View.VISIBLE);
@@ -890,9 +933,10 @@ public final class BrowserActivity extends Activity {
                 if (view != web) return;
                 if (!pageFailed) view.setVisibility(View.VISIBLE);
                 updateControls(); progress.setVisibility(View.GONE);
+                if (!pageFailed && !cursorMode) moveCell("enter");
                 if (immersiveAppMode && !immersiveHintShown && !pageFailed) {
                     immersiveHintShown = true;
-                    showHudPill("리모컨 단축키 · 4/6: ±10초 · 5: 전체화면 · 7: 자막 · 8/노랑: 건너뛰기 · 9: 도움말 · 메뉴: 상단바", 3200L);
+                    showHudPill("4/6 ±10초 · 5 전체화면 · 7 자막 · 8/노랑 건너뛰기 · 9 도움말 · 빨간 버튼 상단바", 3200L);
                 }
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -907,6 +951,37 @@ public final class BrowserActivity extends Activity {
                 if (view == web && request != null && request.isForMainFrame() && response != null && response.getStatusCode() >= 500) {
                     pageFailed = true;
                 }
+            }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view != web) {
+                    if (view != null) {
+                        if (view.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) view.getParent()).removeView(view);
+                        }
+                        view.destroy();
+                    }
+                    return true;
+                }
+                String lastUrl = BrowserUrlPolicy.navigation(view.getUrl());
+                if (lastUrl != null && !tabs.isEmpty() && selected < tabs.size()) {
+                    tabs.get(selected).url = lastUrl;
+                }
+                exitCustomFullscreen();
+                web = null;
+                pageFailed = true;
+                if (view.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) view.getParent()).removeView(view);
+                }
+                view.setWebChromeClient(null);
+                view.setWebViewClient(new WebViewClient());
+                view.destroy();
+                updateControls();
+                boolean crashed = detail != null && detail.didCrash();
+                showErrorOverlay(
+                        crashed ? "웹 페이지 프로세스가 종료되었어요" : "메모리 부족으로 페이지를 정리했어요",
+                        "다시 시도를 누르면 현재 페이지를 새로 불러옵니다."
+                                + (lastUrl != null ? ("\n" + lastUrl) : ""));
+                return true;
             }
         });
         current.setWebChromeClient(new WebChromeClient() {
@@ -987,6 +1062,7 @@ public final class BrowserActivity extends Activity {
         if (normalized == null) { message("주소를 확인해 주세요."); return; }
         previousTabBeforeNew = -1;
         innerScrollerAtTop = true;
+        lastTopProbeUptimeMs = 0L;
         if (openYouTubeVideo(normalized)) return;
         tabs.get(selected).url = normalized;
         address.setText(normalized);
@@ -1043,7 +1119,11 @@ public final class BrowserActivity extends Activity {
         if (!handled) {
             web.scrollBy(0, fallbackDeltaY);
         }
-        probeInnerScrollerAtTop(x, y);
+        if (fallbackDeltaY > 0) {
+            innerScrollerAtTop = false;
+        } else if (fallbackDeltaY < 0) {
+            probeInnerScrollerAtTop(x, y);
+        }
     }
 
     private void probeInnerScrollerAtTop(float viewX, float viewY) {
@@ -1051,6 +1131,15 @@ public final class BrowserActivity extends Activity {
             innerScrollerAtTop = true;
             return;
         }
+        if (web.getScrollY() > 0) {
+            innerScrollerAtTop = false;
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (now - lastTopProbeUptimeMs < TOP_SCROLLER_PROBE_INTERVAL_MS) {
+            return;
+        }
+        lastTopProbeUptimeMs = now;
         final WebView targetWeb = web;
         final float rx = Math.max(0f, Math.min(1f, viewX / (float) targetWeb.getWidth()));
         final float ry = Math.max(0f, Math.min(1f, viewY / (float) targetWeb.getHeight()));
@@ -1113,8 +1202,54 @@ public final class BrowserActivity extends Activity {
         hover.setSource(InputDevice.SOURCE_MOUSE);
         web.dispatchGenericMotionEvent(hover);
         hover.recycle();
-        if (pointerOverlay != null) pointerOverlay.invalidate();
+        syncPointerOverlay();
         return true;
+    }
+
+    private void clearCell() {
+        navigationGeneration++;
+        if (web != null && navigationScript != null) {
+            web.evaluateJavascript(navigationScript + "('clear')", null);
+        }
+    }
+
+    private void moveCell(String command) {
+        if (web == null || cursorMode || !web.hasFocus() || isErrorOverlayVisible()
+                || customVideoView != null || ("enter".equals(command) && isPageEditableFocused())) return;
+        if (navigationScript == null) {
+            try (InputStreamReader reader = new InputStreamReader(
+                    getAssets().open("spatial-navigation.js"), StandardCharsets.UTF_8)) {
+                StringBuilder script = new StringBuilder();
+                char[] buffer = new char[2048];
+                int size;
+                while ((size = reader.read(buffer)) != -1) script.append(buffer, 0, size);
+                navigationScript = script.toString();
+            } catch (IOException error) {
+                setCursorMode(true);
+                message("칸 이동을 불러오지 못해 커서로 전환했어요.");
+                return;
+            }
+        }
+        final WebView target = web;
+        final int generation = navigationGeneration;
+        target.evaluateJavascript(navigationScript + "('" + command + "')", result -> {
+            if (generation != navigationGeneration || web != target || !resumed || cursorMode || !target.hasFocus()
+                    || customVideoView != null || isErrorOverlayVisible() || !hasWindowFocus()) return;
+            if ("up".equals(command) && "\"toolbar\"".equals(result) && !immersiveAppMode) {
+                if (!focusSelectedTab()) address.requestFocus();
+            } else if ("activate".equals(command) && result != null && result.startsWith("[") && result.length() < 96) {
+                // A page can tamper with its JS state. Only OK can dispatch a tap,
+                // and only to a point strictly within the same focused WebView.
+                try {
+                    JSONArray point = new JSONArray(result);
+                    double x = point.getDouble(0), y = point.getDouble(1);
+                    if (x > 0 && x < 1 && y > 0 && y < 1) {
+                        tapWeb((float) (target.getWidth() * x), (float) (target.getHeight() * y));
+                    }
+                } catch (JSONException ignored) {
+                }
+            }
+        });
     }
 
     private void clickVirtualPointer() {
@@ -1124,14 +1259,19 @@ public final class BrowserActivity extends Activity {
             cursorY = page.getHeight() * 0.5f;
         }
         web.requestFocus();
+        tapWeb(cursorX, cursorY);
+    }
+
+    private void tapWeb(float x, float y) {
+        final WebView target = web;
         long downTime = SystemClock.uptimeMillis();
-        MotionEvent down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cursorX, cursorY, 0);
+        MotionEvent down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0);
         down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         web.dispatchTouchEvent(down);
         down.recycle();
 
         long upTime = downTime + 35L;
-        MotionEvent up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, cursorX, cursorY, 0);
+        MotionEvent up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0);
         up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         web.dispatchTouchEvent(up);
         up.recycle();
@@ -1139,7 +1279,7 @@ public final class BrowserActivity extends Activity {
         web.evaluateJavascript(
                 "(function(){var a=document.activeElement;return a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.tagName==='SELECT'||a.isContentEditable)?'1':'0';})()",
                 res -> {
-                    if ("\"1\"".equals(res)) {
+                    if (web == target && target.hasFocus() && resumed && "\"1\"".equals(res)) {
                         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
                         if (imm != null) imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
                     }
@@ -1187,7 +1327,15 @@ public final class BrowserActivity extends Activity {
         if (immersiveAppMode) state |= BrowserKeyPolicy.STATE_IMMERSIVE;
         if (customVideoView != null) state |= BrowserKeyPolicy.STATE_FULLSCREEN;
         if (fullscreenVideoKeys) state |= BrowserKeyPolicy.STATE_FULLSCREEN_VIDEO;
-        if (isPageEditableFocused()) state |= BrowserKeyPolicy.STATE_EDITABLE;
+        if (isPageEditableFocused()) {
+            state |= BrowserKeyPolicy.STATE_EDITABLE;
+            if (Build.VERSION.SDK_INT >= 30 && web != null && !cursorMode) {
+                WindowInsets insets = web.getRootWindowInsets();
+                if (insets != null && !insets.isVisible(WindowInsets.Type.ime())) {
+                    state |= BrowserKeyPolicy.STATE_IME_HIDDEN;
+                }
+            }
+        }
         if (isErrorOverlayVisible()) state |= BrowserKeyPolicy.STATE_ERROR_OVERLAY;
         return state;
     }
@@ -1211,12 +1359,8 @@ public final class BrowserActivity extends Activity {
                 address.requestFocus();
                 editAddress();
                 return;
-            case VOICE_SEARCH:
-                voiceSearch();
-                return;
             case TOGGLE_CURSOR:
-                setCursorMode(!cursorMode);
-                showHudPill(cursorMode ? "🖱 리모컨 마우스 커서 켬" : "리모컨 마우스 커서 끔", 1500L);
+                toggleNavigation();
                 return;
             case TOGGLE_DESKTOP:
                 setDesktopMode(!desktopMode, true);
@@ -1236,6 +1380,17 @@ public final class BrowserActivity extends Activity {
                 return;
             case POINTER_MOVE:
                 moveVirtualPointer(event.getKeyCode(), event.getRepeatCount());
+                return;
+            case CELL_MOVE:
+                switch (event.getKeyCode()) {
+                    case KeyEvent.KEYCODE_DPAD_LEFT: moveCell("left"); break;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT: moveCell("right"); break;
+                    case KeyEvent.KEYCODE_DPAD_UP: moveCell("up"); break;
+                    case KeyEvent.KEYCODE_DPAD_DOWN: moveCell("down"); break;
+                }
+                return;
+            case CELL_CLICK:
+                moveCell("activate");
                 return;
             case POINTER_CLICK:
                 clickVirtualPointer();
@@ -1305,7 +1460,8 @@ public final class BrowserActivity extends Activity {
         inputBg.addState(new int[]{android.R.attr.state_focused}, background(true, 8, false));
         inputBg.addState(new int[]{}, background(false, 8, false));
         input.setBackground(inputBg);
-        input.setHint("검색어 또는 주소 입력 (천지인 숫자키 지원)");
+        input.setHint("검색어 또는 주소 입력");
+        input.setSelectAllOnFocus(true);
         input.setText(tabs.get(selected).url == null ? "" : tabs.get(selected).url);
         input.selectAll();
         form.addView(input);
@@ -1390,30 +1546,6 @@ public final class BrowserActivity extends Activity {
             });
         });
         dialog.show();
-    }
-
-    private void voiceSearch() {
-        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR");
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "찾으실 주소나 검색어를 말씀해 주세요");
-        try {
-            startActivityForResult(intent, REQ_VOICE_SEARCH);
-        } catch (Exception unavailable) {
-            message("음성인식 서비스를 찾지 못했어요.");
-        }
-    }
-
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_VOICE_SEARCH && resultCode == RESULT_OK && data != null) {
-            ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (matches != null && !matches.isEmpty()) {
-                String url = BrowserUrlPolicy.input(matches.get(0));
-                if (url != null) navigate(url);
-            }
-        }
     }
 
     private void message(String value) { Toast.makeText(this, value, Toast.LENGTH_SHORT).show(); }
@@ -1507,7 +1639,7 @@ public final class BrowserActivity extends Activity {
         if (action == null || action == BrowserUrlPolicy.OttMediaAction.NONE) return;
         switch (action) {
             case SHOW_SHORTCUT_GUIDE:
-                showHudPill("OTT 단축키 · 4/6: ±10초(길게 ±30초) · 5: 전체화면 · 7: 자막·오디오 · 8/노랑: 건너뛰기 · *: 커서 · 메뉴: 상단바", 4200L);
+                showHudPill("4/6 ±10초(길게 ±30초) · 5 전체화면 · 7 자막·오디오 · 8/노랑 건너뛰기 · ＊ 칸 이동/커서 · 빨간 버튼 상단바", 4200L);
                 return;
             case TOGGLE_PLAY_PAUSE:
                 runOttScript("var v=pickVideo();if(!v)return 'NOVIDEO';"
@@ -1585,6 +1717,8 @@ public final class BrowserActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        navigationGeneration++;
+        resumed = false;
         uiHandler.removeCallbacks(hideHudRunnable);
         hideHudRunnable.run();
         if (web != null) web.onPause();
@@ -1604,10 +1738,34 @@ public final class BrowserActivity extends Activity {
         flushCookiesAsync();
         super.onStop();
     }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            for (int i = 0; i < tabs.size(); i++) {
+                if (i != selected) tabs.get(i).history = null;
+            }
+            if (web != null) {
+                web.clearCache(false);
+            }
+        }
+        if (!resumed && level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && web != null) {
+            saveTab();
+            disposeWeb();
+            syncPointerOverlay();
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
-        refreshVoiceAvailability();
-        if (web != null) web.onResume();
+        resumed = true;
+        if (web != null) {
+            web.onResume();
+        } else if (!deferredCreateNavigation && !isErrorOverlayVisible()
+                && !tabs.isEmpty() && tabs.get(selected).url != null) {
+            showTab(selected);
+        }
     }
     @Override protected void onDestroy() {
         if (addressDialog != null && addressDialog.isShowing()) {

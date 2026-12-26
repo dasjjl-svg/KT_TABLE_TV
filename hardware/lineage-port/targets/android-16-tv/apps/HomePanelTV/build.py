@@ -83,7 +83,7 @@ def build_app(build, output, stock):
         # Stock installs as an ordinary application; only compile the launcher
         # and its shared policies. No system integration classes enter the DEX.
         sources = [common / (name + ".java") for name in (
-            "HomeActivity", "PanelApiClient", "PanelUrlPolicy", "GenieCommandPolicy",
+            "HomeActivity", "HomeLayoutEditor", "LivingAirView", "PanelActivity", "StandbyClockView", "HomeRemotePolicy", "PanelApiClient", "PanelUrlPolicy", "GenieCommandPolicy",
             "VolumePolicy", "VolumePersistence")]
     else:
         sources = sorted((APP / "src").rglob("*.java"))
@@ -92,7 +92,7 @@ def build_app(build, output, stock):
     test_classes = build / "test-classes"
     test_classes.mkdir()
     policies = [common / (name + ".java") for name in (
-        "PanelUrlPolicy", "PanelApiClient", "GenieCommandPolicy", "GenieKeyPolicy", "VolumePolicy")]
+        "PanelUrlPolicy", "PanelApiClient", "GenieCommandPolicy", "GenieKeyPolicy", "HomeRemotePolicy", "VolumePolicy")]
     run([JDK / "javac", "--release", "8", "-encoding", "UTF-8", "-d", test_classes,
          "-classpath", ANDROID, *policies, *tests])
     test_output = run([JDK / "java", "-cp", os.pathsep.join((str(test_classes), str(ANDROID))),

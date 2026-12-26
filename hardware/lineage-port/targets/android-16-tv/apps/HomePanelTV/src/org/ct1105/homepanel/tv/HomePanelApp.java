@@ -50,7 +50,7 @@ public final class HomePanelApp extends Application implements VolumePersistence
         HandlerThread writer = new HandlerThread("volume-store");
         writer.start();
         volumeWriter = new Handler(writer.getLooper());
-        ensureStartupVolumeRestored();
+        volumeWriter.post(this::ensureStartupVolumeRestored);
         IntentFilter filter = new IntentFilter(ACTION_VOLUME_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED);
@@ -89,11 +89,9 @@ public final class HomePanelApp extends Application implements VolumePersistence
             }
             int actual = am.getStreamVolume(AudioManager.STREAM_MUSIC);
             if (actual != target || am.isStreamMute(AudioManager.STREAM_MUSIC)) return;
-            volumeWriter.post(() -> {
-                if (storeVolume(actual) && !bootId.isEmpty()) {
-                    writeAtomicFsync(new File(storageCtx.getFilesDir(), SESSION_FILE), bootId);
-                }
-            });
+            if (storeVolume(actual) && !bootId.isEmpty()) {
+                writeAtomicFsync(new File(storageCtx.getFilesDir(), SESSION_FILE), bootId);
+            }
         } else if (VolumePolicy.shouldPersistVolume(cur, muted) && cur != saved) {
             scheduleVolumeWrite(cur);
         }

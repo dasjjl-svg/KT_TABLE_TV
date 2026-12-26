@@ -18,6 +18,7 @@ cp "$WSL_K/drivers/hisi_ct1105_vdp_handoff.c" "$WORK_HOST/inputs/"
 cp "$WSL_K/drivers/snd_ct1105_aiao.c" "$WORK_HOST/inputs/"
 cp "$WSL_K/drivers/rc-kt-ct1105.c" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/hisi_ct1105_usb_init.c" "$WORK_HOST/inputs/"
+cp "$SB_K/drivers/ct1105_panel_bus.h" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/hisi_ct1105_pm_thermal.c" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-bringup.dts" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-bringup-usb2hs.dts" "$WORK_HOST/inputs/"
@@ -68,7 +69,7 @@ CONFIG_SERIAL_DEV_BUS=y
 CONFIG_SERIAL_DEV_CTRL_TTYPORT=y
 CONFIG_UHID=y
 
-# External USB HID / I2C-HID input drivers (CT1105-SB built-in 11.6" panel is non-touch)
+# External USB HID / I2C-HID input drivers (non-touch CT1105-SB panel)
 CONFIG_INPUT_TOUCHSCREEN=y
 CONFIG_HID_MULTITOUCH=y
 CONFIG_I2C_HID_CORE=y
@@ -221,6 +222,7 @@ done
 install -m 0644 "$IN/hisi_ct1105_vdp_handoff.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_vdp_handoff.c"
 install -m 0644 "$IN/snd_ct1105_aiao.c" "$K/common/drivers/soc/hisilicon/snd_ct1105_aiao.c"
 install -m 0644 "$IN/hisi_ct1105_usb_init.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_usb_init.c"
+install -m 0644 "$IN/ct1105_panel_bus.h" "$K/common/drivers/soc/hisilicon/ct1105_panel_bus.h"
 install -m 0644 "$IN/hisi_ct1105_pm_thermal.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_pm_thermal.c"
 install -m 0644 "$IN/rc-kt-ct1105.c" "$K/common/drivers/media/rc/keymaps/rc-kt-ct1105.c"
 

@@ -41,6 +41,7 @@ public final class BrowserKeyPolicy {
     public static final int STATE_FULLSCREEN_VIDEO = 1 << 6;  // ... and it shows a video of the top document
     public static final int STATE_EDITABLE = 1 << 7;          // an editable element of the page (any frame) has the focus
     public static final int STATE_ERROR_OVERLAY = 1 << 8;     // the error card covers the page
+    public static final int STATE_IME_HIDDEN = 1 << 9;        // page field still has focus after dismissing its keyboard
 
     /** A held seek key acts on every n-th auto-repeat event only (0.4 s apart at the framework's 50 ms repeat). */
     public static final int SEEK_REPEAT_STEP = 8;
@@ -59,7 +60,6 @@ public final class BrowserKeyPolicy {
         NONE,
         FOCUS_TOOLBAR,
         EDIT_ADDRESS,
-        VOICE_SEARCH,
         TOGGLE_CURSOR,
         TOGGLE_DESKTOP,
         RELOAD,
@@ -67,8 +67,10 @@ public final class BrowserKeyPolicy {
         PAGE_UP,
         PAGE_DOWN,
         POINTER_MOVE,
+        CELL_MOVE,
         /** Runs when the key is released, see {@link Router}. */
         POINTER_CLICK,
+        CELL_CLICK,
         FOCUS_PAGE,
         MEDIA
     }
@@ -143,6 +145,8 @@ public final class BrowserKeyPolicy {
         // As before, the cursor owns the D-pad wherever the focus is, except in the toolbar
         boolean pointer = web && !fullscreen && !toolbar && !overlay && has(state, STATE_CURSOR_MODE);
         boolean typing = page && has(state, STATE_EDITABLE);
+        boolean fieldExit = has(state, STATE_IME_HIDDEN) && (keyCode == KEY_DPAD_UP || keyCode == KEY_DPAD_DOWN);
+        boolean cells = page && !toolbar && !fullscreen && !pointer && (!typing || fieldExit);
         boolean first = repeatCount == 0;
 
         // 1. Menu / bookmark / red key: jump to top toolbar from the page (or unhide it in OTT app mode),
@@ -168,10 +172,11 @@ public final class BrowserKeyPolicy {
             }
         }
 
-        // 3. D-pad and OK: remote mouse cursor on the page, the focused view everywhere else
+        // 3. Two page modes. Keep text editing and fullscreen player navigation native.
         if (keyCode == KEY_DPAD_UP || keyCode == KEY_DPAD_DOWN
                 || keyCode == BrowserUrlPolicy.KEY_DPAD_LEFT || keyCode == BrowserUrlPolicy.KEY_DPAD_RIGHT) {
             if (pointer) return consume(Command.POINTER_MOVE);
+            if (cells) return consume(repeatCount % 3 == 0 ? Command.CELL_MOVE : Command.NONE);
             if (keyCode == KEY_DPAD_DOWN && toolbar && web && !overlay) {
                 return consume(first ? Command.FOCUS_PAGE : Command.NONE);
             }
@@ -183,6 +188,7 @@ public final class BrowserKeyPolicy {
             if (pointer && (keyCode == BrowserUrlPolicy.KEY_DPAD_CENTER || !typing)) {
                 return consume(Command.POINTER_CLICK);
             }
+            if (cells) return consume(Command.CELL_CLICK);
             return VIEW;
         }
 
@@ -197,8 +203,8 @@ public final class BrowserKeyPolicy {
             if (immersive || fullscreen) return DEFAULT;
             return consume(first ? Command.EDIT_ADDRESS : Command.NONE);
         }
-        if (keyCode == KEY_VOICE_ASSIST || keyCode == KEY_ASSIST || keyCode == KEY_SEARCH) {
-            return consume(first ? Command.VOICE_SEARCH : Command.NONE);
+        if (keyCode == KEY_SEARCH) {
+            return consume(first ? Command.EDIT_ADDRESS : Command.NONE);
         }
         if (keyCode == KEY_STAR) {
             return consume(first ? Command.TOGGLE_CURSOR : Command.NONE);
@@ -236,7 +242,8 @@ public final class BrowserKeyPolicy {
         private static final int PASSED_DEFAULT = 0;
         private static final int PASSED_VIEW = 1;
         private static final int OWNED = 2;
-        private static final int OWNED_CLICK = 3;
+        private static final int POINTER_PRESS = 3;
+        private static final int CELL_PRESS = 4;
 
         private final HashMap<Integer, long[]> presses = new HashMap<>();
 
@@ -246,24 +253,27 @@ public final class BrowserKeyPolicy {
             if (action == ACTION_DOWN) {
                 if (known && press[1] < OWNED) return press[1] == PASSED_VIEW ? VIEW : DEFAULT;
                 Decision decision = press(keyCode, repeatCount, state);
-                boolean click = decision.command == Command.POINTER_CLICK;
+                boolean click = decision.command == Command.POINTER_CLICK || decision.command == Command.CELL_CLICK;
                 if (known) {
                     // Held key the activity already took: act on what the state says now, never hand it back
-                    return decision.route == Route.CONSUME && !click ? decision : consume(Command.NONE);
+                    if (press[1] >= POINTER_PRESS || click || decision.route != Route.CONSUME) return consume(Command.NONE);
+                    return decision;
                 }
                 // A key that was already held when the window got the focus is taken without a click
                 int kind = decision.route != Route.CONSUME
                         ? (decision.route == Route.VIEW ? PASSED_VIEW : PASSED_DEFAULT)
-                        : (click && repeatCount == 0 ? OWNED_CLICK : OWNED);
+                        : (click && repeatCount == 0 ? (decision.command == Command.CELL_CLICK ? CELL_PRESS : POINTER_PRESS) : OWNED);
                 presses.put(keyCode, new long[]{downTime, kind});
                 return click ? consume(Command.NONE) : decision;
             }
             if (action != ACTION_UP || !known) return DEFAULT;
             presses.remove(keyCode);
             if (press[1] < OWNED) return press[1] == PASSED_VIEW ? VIEW : DEFAULT;
-            boolean click = press[1] == OWNED_CLICK && !canceled
-                    && press(keyCode, 0, state).command == Command.POINTER_CLICK;
-            return consume(click ? Command.POINTER_CLICK : Command.NONE);
+            Command click = press[1] == CELL_PRESS ? Command.CELL_CLICK : Command.POINTER_CLICK;
+            if (press[1] >= POINTER_PRESS && !canceled && press(keyCode, 0, state).command == click) {
+                return consume(click);
+            }
+            return consume(Command.NONE);
         }
     }
 

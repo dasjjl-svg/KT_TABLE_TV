@@ -18,10 +18,12 @@ import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.widget.ImageView;
 import android.widget.Toast;
 
 abstract class HomePlatform extends Activity {
-    static final boolean SHOW_LAUNCHER_TOOLS = false;
+    // Stock Android 5.1 has no CT1105 Display & Sound integration.
+    static final boolean BRIGHTNESS_IN_HOME_MENU = true;
 
     @Override protected void attachBaseContext(Context base) {
         Configuration display = new Configuration(base.getResources().getConfiguration());
@@ -29,8 +31,19 @@ abstract class HomePlatform extends Activity {
         super.attachBaseContext(base.createConfigurationContext(display));
     }
 
+    final boolean supportsPanelWindow() { return false; }
+
+    final boolean supportsQuickPanel() { return false; }
+    final void quickPanelArea(int[] bounds, boolean open) {}
+
+    final void announcePanelWindow(Intent target, int[] bounds, String title, ImageView logo) {}
+
+    final android.os.Bundle mediaOptions(android.app.ActivityOptions options, int[] bounds) {
+        return options.toBundle();
+    }
+
     final boolean openStockBrowserTile(int id) {
-        if (id != 0 && id != 2 && id != 4) return false;
+        if (id != 0 && id != 1 && id != 4) return false;
         Uri url = Uri.parse(GenieCommandPolicy.TILE_FALLBACK_URLS[id]);
         Intent open = new Intent(Intent.ACTION_VIEW, url)
                 .addCategory(Intent.CATEGORY_BROWSABLE)
@@ -45,7 +58,7 @@ abstract class HomePlatform extends Activity {
         return true;
     }
 
-    static final int[] MEDIA_TILES = {0, 2, 4};
+    static final int[] MEDIA_TILES = {0, 1, 4};
 
     final Drawable normalizeAppIconToRoundedSquare(Drawable src, int sizePx) {
         if (src == null || sizePx <= 0) return src;
@@ -73,17 +86,8 @@ abstract class HomePlatform extends Activity {
         registerReceiver(receiver, filter);
     }
 
-    final boolean matchesSigningCertificate(String pkg, byte[] fingerprint) {
-        return false;
-    }
-
     final SharedPreferences panelStoragePreferences() {
         return getPreferences(MODE_PRIVATE);
-    }
-
-    // Android 5.1 has no direct boot: the user is always unlocked while this activity runs.
-    final boolean userUnlocked() {
-        return true;
     }
 
     final void recordIdlePowerState(boolean idleActive) {}
@@ -115,5 +119,29 @@ abstract class HomePlatform extends Activity {
 
     final Intent buildManageWriteSettingsIntent() {
         return null;
+    }
+
+    interface MediaSessionListener {
+        void onMediaSessionChanged(boolean visible, boolean playing, String displayLabel, String packageName);
+    }
+
+    final void startMediaSessionTracking(MediaSessionListener listener) {
+        if (listener != null) {
+            listener.onMediaSessionChanged(false, false, "", "");
+        }
+    }
+
+    final void stopMediaSessionTracking() {}
+
+    final boolean toggleTrackedMediaPlayPause() {
+        return false;
+    }
+
+    final boolean skipTrackedMediaPrevious() {
+        return false;
+    }
+
+    final boolean skipTrackedMediaNext() {
+        return false;
     }
 }

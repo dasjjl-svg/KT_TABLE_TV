@@ -6,8 +6,9 @@
  * ARMv8-A Cortex-A53 SIMD + Direct-to-NV12 CMA DMA-BUF video decoders:
  *   - c2.ct1105.avc.decoder  (video/avc, rank 8, KEEP_THREADS_ACTIVE=1, IV_YUV_420SP_UV)
  *   - c2.ct1105.hevc.decoder (video/hevc, rank 8, KEEP_THREADS_ACTIVE=1, IV_YUV_420SP_UV)
+ *   - c2.ct1105.vp8.decoder  (video/x-vnd.on2.vp8, rank 8, FFmpeg frame threads + NV12)
  *   - c2.ct1105.vp9.decoder  (video/x-vnd.on2.vp9, rank 8, 4-thread NEON + I420ToNV12)
- *   - c2.ct1105.av1.decoder  (video/av01, rank 8, 4-thread NEON libgav1 + I420ToNV12)
+ *   - c2.ct1105.av1.decoder  (video/av01, rank 6, 4-thread NEON dav1d + I420ToNV12)
  *
  * Pairs with Hi3798CV200 Native VDP KMS (hisi-vdp V0 hardware underlay + ZME + CBM)
  * and v7 minigbm/hwc3 for zero-copy 1080p60 scanout.
@@ -42,6 +43,8 @@ extern "C" ::C2ComponentFactory* CreateCt1105AvcFactory(
     const std::shared_ptr<C2ReflectorHelper>& helper);
 extern "C" ::C2ComponentFactory* CreateCt1105HevcFactory(
     const std::shared_ptr<C2ReflectorHelper>& helper);
+extern "C" ::C2ComponentFactory* CreateCt1105Vp8Factory(
+    const std::shared_ptr<C2ReflectorHelper>& helper);
 extern "C" ::C2ComponentFactory* CreateCt1105Vp9Factory(
     const std::shared_ptr<C2ReflectorHelper>& helper);
 extern "C" ::C2ComponentFactory* CreateCt1105Av1Factory(
@@ -64,9 +67,11 @@ constexpr ComponentEntry kDecoders[] = {
      &CreateCt1105AvcFactory},
     {"c2.ct1105.hevc.decoder", "video/hevc", "OMX.ct1105.hevc.decoder", 8u,
      &CreateCt1105HevcFactory},
+    {"c2.ct1105.vp8.decoder", "video/x-vnd.on2.vp8", "OMX.ct1105.vp8.decoder", 8u,
+     &CreateCt1105Vp8Factory},
     {"c2.ct1105.vp9.decoder", "video/x-vnd.on2.vp9", "OMX.ct1105.vp9.decoder", 8u,
      &CreateCt1105Vp9Factory},
-    {"c2.ct1105.av1.decoder", "video/av01", "OMX.ct1105.av1.decoder", 8u,
+    {"c2.ct1105.av1.decoder", "video/av01", "OMX.ct1105.av1.decoder", 6u,
      &CreateCt1105Av1Factory},
 };
 
@@ -254,7 +259,7 @@ int main(int /*argc*/, char** /*argv*/) {
     }
 
     LOG(INFO) << "Registered " << instance
-              << " (c2.ct1105.{avc,hevc,vp9,av1}.decoder, ARMv8-A Cortex-A53 SIMD + Direct NV12)";
+              << " (c2.ct1105.{avc,hevc,vp8,vp9,av1}.decoder, ARMv8-A Cortex-A53 SIMD + Direct NV12)";
     ABinderProcess_joinThreadPool();
     return 0;
 }

@@ -342,6 +342,25 @@ print("[guest] Enabled property-gated Mali-T720 single-RT OpenGL ES 3.0 support 
 PY
 fi
 
+# Apply to previously cached CT1105 sources as well as fresh copies.
+python3 - "$MSRC" <<'PAN_BLOCK_ALIGNMENT'
+from pathlib import Path
+import sys
+
+header = Path(sys.argv[1]) / "src/panfrost/shared/pan_tiling.h"
+source = header.read_text()
+old = """    else if (pixel_size == 16)
+        return __builtin_assume_aligned(ptr, 16);"""
+new = """    else if (pixel_size == 16)
+        /* A 16-byte block may start at an unaligned client address.
+         * Let memcpy select safe ARMv7 loads and stores in both directions. */
+        return ptr;"""
+if source.count(old) == 1 and new not in source:
+    header.write_text(source.replace(old, new))
+elif source.count(new) != 1 or old in source:
+    raise SystemExit("Unexpected Panfrost block alignment code in " + str(header))
+PAN_BLOCK_ALIGNMENT
+
 # Stage ARM32 NDK CRT + vendor libraries for cross-linking
 cp "$BTW/sysroot/usr/lib/arm-linux-androideabi/31/"*.so "$MENV/lib/"
 cp "$BTW/sysroot/usr/lib/arm-linux-androideabi/31/"*.o "$MENV/lib/"

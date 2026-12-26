@@ -4,11 +4,12 @@
 # Matches ir-hix5hd2 (Vendor 0x0001, Product 0x0001, Version 0x0100, name "hix5hd2-ir")
 # and all 62 NECX scancodes in drivers/rc-kt-ct1105.c.
 
-# The product maps MACRO_4 to the Genie shortcut after a wake key has been consumed.
+# GenieKeyReceiver dispatches MACRO_4 by scan code after the wake key is consumed.
+# 116/142 control the standby clock, 102 is reserved for voice, 582/428 open Settings.
 
 # Power & Core Navigation
-key 116   POWER               WAKE
-key 142   POWER               WAKE
+key 116   MACRO_4             WAKE
+key 142   MACRO_4             WAKE
 key 103   DPAD_UP             WAKE
 key 108   DPAD_DOWN           WAKE
 key 105   DPAD_LEFT           WAKE
@@ -28,7 +29,7 @@ key 114   VOLUME_DOWN         WAKE
 key 402   PAGE_UP             WAKE
 key 403   PAGE_DOWN           WAKE
 
-# Numeric Pad & Text Input (RemoteHangulIME Chunjiin / HomeBrowserTV / HomePanelTV)
+# Numeric pad for apps (the on-screen QWERTY IME uses D-pad and OK)
 key 2     1                   WAKE
 key 3     2                   WAKE
 key 4     3                   WAKE

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="40dp" android:height="40dp"
+    android:viewportWidth="40" android:viewportHeight="40">
+    <path android:pathData="M20,0A20,20 0,1 1,20,40A20,20 0,1 1,20,0">
+        <aapt:attr name="android:fillColor">
+            <selector>
+                <item android:state_focused="true" android:color="#FF004A77" />
+                <item android:color="#0ADFF3FF" />
+            </selector>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#E4F3FF"
+        android:pathData="M20,9L8,19h4v11h6v-7h4v7h6V19h4L20,9z" />
+</vector>

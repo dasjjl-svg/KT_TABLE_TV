@@ -122,8 +122,8 @@ public final class BrowserKeyPolicyTest {
         // --- The page has focus: shortcuts no longer wait behind the WebView ---------------------------------
         for (int state : new int[]{W | P | C, W | P}) {
             runs(Command.FOCUS_TOOLBAR, state, 0, MENU, BOOKMARK, RED);
-            runs(Command.EDIT_ADDRESS, state, 0, K0, BrowserKeyPolicy.KEY_NUMPAD_0);
-            runs(Command.VOICE_SEARCH, state, 0, SEARCH, BrowserKeyPolicy.KEY_ASSIST, BrowserKeyPolicy.KEY_VOICE_ASSIST);
+            runs(Command.EDIT_ADDRESS, state, 0, K0, BrowserKeyPolicy.KEY_NUMPAD_0, SEARCH);
+            untouched(state, 0, BrowserKeyPolicy.KEY_ASSIST, BrowserKeyPolicy.KEY_VOICE_ASSIST);
             runs(Command.TOGGLE_CURSOR, state, 0, STAR);
             runs(Command.TOGGLE_DESKTOP, state, 0, POUND, BLUE);
             runs(Command.RELOAD, state, 0, GREEN);
@@ -176,8 +176,18 @@ public final class BrowserKeyPolicyTest {
         }
         runs(Command.POINTER_CLICK, W | P | C, 0, ENTER, NUMPAD_ENTER);
         runs(Command.POINTER_CLICK, W | C, 0, ENTER, NUMPAD_ENTER);
-        // Cursor off: the focused view gets D-pad and OK (WebView spatial navigation, tab bar buttons)
-        toView(W | P, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER, NUMPAD_ENTER);
+        // Cell navigation is explicit even on sites without native WebView focus handling.
+        for (int state : new int[]{W | P, W | P | I}) {
+            runs(Command.CELL_MOVE, state, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT);
+            runs(Command.NONE, state, 1, DPAD_UP, DPAD_DOWN, LEFT, RIGHT);
+            runs(Command.CELL_MOVE, state, 3, DPAD_UP, DPAD_DOWN, LEFT, RIGHT);
+            runs(Command.CELL_CLICK, state, 0, OK, ENTER, NUMPAD_ENTER);
+        }
+        toView(W | P | E, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER, NUMPAD_ENTER);
+        int dismissedKeyboard = W | P | E | BrowserKeyPolicy.STATE_IME_HIDDEN;
+        runs(Command.CELL_MOVE, dismissedKeyboard, 0, DPAD_UP, DPAD_DOWN);
+        toView(dismissedKeyboard, 0, LEFT, RIGHT, OK, ENTER, NUMPAD_ENTER, K0, STAR, POUND);
+        runs(Command.POINTER_MOVE, dismissedKeyboard | C, 0, DPAD_UP, DPAD_DOWN);
         toView(W, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER, NUMPAD_ENTER);
         toView(W | P | I | E, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER);
 
@@ -191,7 +201,7 @@ public final class BrowserKeyPolicyTest {
             untouched(state, 0, DEL, LETTER_A, BACK, VOLUME_UP);
             // Keys that cannot type keep working
             runs(Command.FOCUS_TOOLBAR, state, 0, MENU, BOOKMARK, RED);
-            runs(Command.VOICE_SEARCH, state, 0, SEARCH);
+            runs(Command.EDIT_ADDRESS, state, 0, SEARCH);
             // ... except reload, desktop mode and new tab, which would drop the typed text
             toView(state, 0, GREEN, BLUE);
             toView(state, 3, GREEN, BLUE);
@@ -239,7 +249,7 @@ public final class BrowserKeyPolicyTest {
             toView(state, 0, DPAD_UP, DPAD_DOWN, LEFT, RIGHT, OK, ENTER);
             runs((state & I) != 0 && (state & T) == 0 ? Command.FOCUS_TOOLBAR : Command.EDIT_ADDRESS,
                     state, 0, MENU, BOOKMARK, RED);
-            runs(Command.VOICE_SEARCH, state, 0, SEARCH);
+            runs(Command.EDIT_ADDRESS, state, 0, SEARCH);
             runs(Command.TOGGLE_CURSOR, state, 0, STAR);
             runs(Command.TOGGLE_DESKTOP, state, 0, POUND, BLUE);
             runs(Command.RELOAD, state, 0, GREEN);
@@ -307,7 +317,8 @@ public final class BrowserKeyPolicyTest {
         runs(Command.POINTER_MOVE, W | P | C | V, 0, LEFT, RIGHT);
         runs(Command.POINTER_CLICK, W | P | C | V, 0, OK);
         untouched(W | P | C | V, 0, K4, K5);
-        toView(W | P | V, 0, LEFT, RIGHT, OK);
+        runs(Command.CELL_MOVE, W | P | V, 0, LEFT, RIGHT);
+        runs(Command.CELL_CLICK, W | P | V, 0, OK);
 
         // --- Held keys --------------------------------------------------------------------------------------------------
         // One-shot shortcuts run once; the held key stays consumed without running again
@@ -420,6 +431,15 @@ public final class BrowserKeyPolicyTest {
         step("ok up after a fullscreen view appeared", router, OK, UP, 0, 530L, W | C | F | V, Route.CONSUME, Command.NONE);
         step("ok down", router, OK, DOWN, 0, 540L, W | P | C, Route.CONSUME, Command.NONE);
         step("ok up after the cursor was switched off", router, OK, UP, 0, 540L, W | P, Route.CONSUME, Command.NONE);
+        step("cell ok down", router, OK, DOWN, 0, 541L, W | P, Route.CONSUME, Command.NONE);
+        step("held cell ok", router, OK, DOWN, 2, 541L, W | P, Route.CONSUME, Command.NONE);
+        step("cell ok up", router, OK, UP, 0, 541L, W | P, Route.CONSUME, Command.CELL_CLICK);
+        for (int state : new int[]{W | P | C, W | T, W | X, W | P | F | V, W | P | E}) {
+            step("cell ok down", router, OK, DOWN, 0, 542L, W | P, Route.CONSUME, Command.NONE);
+            step("cell ok up after focus or mode change", router, OK, UP, 0, 542L, state, Route.CONSUME, Command.NONE);
+        }
+        step("cell ok down", router, OK, DOWN, 0, 543L, W | P, Route.CONSUME, Command.NONE);
+        step("canceled cell ok up", router, OK, UP, 0, 543L, true, W | P, Route.CONSUME, Command.NONE, OttMediaAction.NONE);
         step("ok down", router, OK, DOWN, 0, 545L, W | P | C, Route.CONSUME, Command.NONE);
         step("ok up with the toolbar focused", router, OK, UP, 0, 545L, W | T | C, Route.CONSUME, Command.NONE);
         step("enter down", router, ENTER, DOWN, 0, 550L, W | P | C, Route.CONSUME, Command.NONE);

@@ -1,0 +1,61 @@
+plugins { id 'com.android.application' version '9.5.3' }
+android {
+    namespace = 'org.ct1105.av1player'
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    defaultConfig {
+        applicationId = 'org.ct1105.av1player'
+        minSdk = 36
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1'
+    }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.12.0-rc01'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.12.0-rc01'
+}
+android {
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.debug
+            debuggable = false
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'bridge.pro'
+        }
+    }
+}
+android.sourceSets.main.java.srcDir '../library/renderer/src/main/java'
+
+// Compile the native reader and SurfaceControl bridge from the adjacent C++ sources.
+// The 32-bit Android ABI runs on the CT1105 ARMv8-A processor.
+def sdkRoot = System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+def ndkRoot = System.getenv('ANDROID_NDK_HOME') ?: System.getenv('ANDROID_NDK_ROOT')
+if (!ndkRoot && sdkRoot) {
+    ndkRoot = new File(sdkRoot, 'ndk/30.0.16248370').path
+}
+if (!ndkRoot) {
+    throw new GradleException('Set ANDROID_NDK_HOME to the Android NDK r30 directory.')
+}
+def host = System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT)
+def tag = host.contains('mac') ? 'darwin-x86_64' :
+          host.contains('windows') ? 'windows-x86_64' : 'linux-x86_64'
+def compiler = new File(ndkRoot, "toolchains/llvm/prebuilt/${tag}/bin/clang++" +
+                       (host.contains('windows') ? '.exe' : ''))
+if (!compiler.isFile()) {
+    throw new GradleException('NDK clang++ is unavailable. Check ANDROID_NDK_HOME.')
+}
+def outputDir = layout.buildDirectory.dir('ct1105/jni').get().asFile
+def outputLib = new File(outputDir, 'armeabi-v7a/libctbridge.so')
+def bridgeArgs = ["-std=c++17", "-O3", "-march=armv8-a", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-s", "-fvisibility=hidden", "-static-libstdc++", "-Werror", "-Wall", "-Wextra", "-fPIC", "-shared", "-Wl,-z,defs,-z,max-page-size=16384,-soname,libctbridge.so", "bridge.cpp", "-o", "@OUTPUT@", "-landroid", "-lmediandk", "-lsync", "-llog"]
+android.sourceSets.main.jniLibs.srcDir(outputDir)
+def compileBridge = tasks.register('compileCt1105Bridge', Exec) {
+    inputs.files(file('../bridge.cpp'), file('../stats.h'), new File(ndkRoot, 'source.properties'))
+    inputs.property('flags', bridgeArgs)
+    outputs.file(outputLib)
+    workingDir file('..')
+    doFirst { outputLib.parentFile.mkdirs() }
+    commandLine([compiler.path, '--target=armv7a-linux-androideabi36'] +
+                bridgeArgs.collect { it == '@OUTPUT@' ? outputLib.path : it })
+}
+tasks.named('preBuild').configure { dependsOn(compileBridge) }

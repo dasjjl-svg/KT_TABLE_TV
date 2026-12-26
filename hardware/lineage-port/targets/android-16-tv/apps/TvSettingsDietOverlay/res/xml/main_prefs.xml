@@ -10,6 +10,13 @@
             android:key="network"
             android:title="네트워크 및 인터넷"
             android:fragment="com.android.tv.settings.connectivity.NetworkFragment" />
+        <!-- CT1105 hides channels and uses the vendor fragment to preview channels_and_inputs_vendor.xml. -->
+        <Preference
+            android:icon="@drawable/ic_home"
+            android:key="ct1105_home_settings"
+            android:title="홈설정"
+            android:summary="패널 주소, 연결 상태, 데이터 새로고침"
+            android:fragment="com.android.tv.settings.vendor.ChannelsAndInputFragment" />
         <Preference
             android:icon="@drawable/ic_policy"
             android:key="privacy"
@@ -31,19 +38,5 @@
             android:key="device_pref"
             android:title="시스템"
             android:fragment="com.android.tv.settings.device.DevicePrefFragment" />
-        <Preference
-            android:icon="@drawable/ic_accessibility_new"
-            android:key="accessibility"
-            android:title="접근성"
-            android:fragment="com.android.tv.settings.accessibility.AccessibilityFragment" />
-        <Preference
-            android:icon="@drawable/ic_remotes_and_accessories"
-            android:key="remotes_and_accessories"
-            android:title="리모컨 및 액세서리"
-            android:fragment="com.android.tv.settings.accessories.AccessoriesFragment">
-            <intent
-                android:targetClass="com.android.tv.settings.accessories.AddAccessoryActivity"
-                android:targetPackage="com.android.tv.settings" />
-        </Preference>
     </PreferenceCategory>
 </PreferenceScreen>

@@ -1,0 +1,102 @@
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.Context;
+import android.os.Handler;
+import android.os.UserManager;
+import android.view.View;
+import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
+import com.android.tv.settings.ct1105.InlineBluetoothPreference;
+
+public class InlineBluetoothTest {
+    public static void main(String[] args) {
+        Context c = new Context();
+        BluetoothAdapter radio = c.radio.adapter;
+        InlineBluetoothPreference group = new InlineBluetoothPreference(c, null);
+        assert group.rows.isEmpty() && c.requests == 0 && c.receiver == null;
+        for (String restriction : new String[]{UserManager.DISALLOW_BLUETOOTH, UserManager.DISALLOW_CONFIG_BLUETOOTH}) {
+            c.user.restriction = restriction;
+            group.click();
+            assert group.rows.get(0).summary.equals("CT1105-SB");
+            assert group.rows.get(1).summary.contains("제한") && !group.rows.get(1).selectable;
+            assert c.requests == 0 && c.receiver == null;
+            group.click();
+        }
+        c.user.restriction = null;
+        c.name = "거실 TV";
+        c.radio.adapter = null;
+        group.click();
+        assert group.rows.get(0).summary.equals(c.name) && group.rows.get(1).summary.contains("어댑터");
+        group.click();
+        c.radio.adapter = radio;
+        radio.state = BluetoothAdapter.STATE_OFF;
+        group.click();
+        Preference search = group.rows.get(1);
+        PreferenceCategory saved = (PreferenceCategory) group.rows.get(2);
+        assert search.title.equals("블루투스 켜기") && radio.enabled == 0 && radio.scans == 0;
+        search.click();
+        assert radio.enabled == 1 && radio.scans == 0;
+        radio.name = "내 블루투스 TV";
+        radio.state = BluetoothAdapter.STATE_ON;
+        c.send(BluetoothAdapter.ACTION_STATE_CHANGED, null);
+        assert radio.scans == 1 && search.summary.contains("검색 중");
+        assert group.rows.get(0).summary.equals(radio.name);
+        BluetoothDevice device = new BluetoothDevice();
+        c.send(BluetoothDevice.ACTION_FOUND, device);
+        Preference row = group.rows.get(2);
+        assert row.title.contains("이름 없는 기기") && row.title.contains("AB:CD");
+        device.name = "헤드폰";
+        c.send(BluetoothDevice.ACTION_FOUND, device);
+        assert row == group.rows.get(2) && group.rows.size() == 4 && row.title.equals(device.name);
+        assert row.fragment == null && device.attempts == 0;
+        row.click();
+        row.click();
+        assert radio.cancels == 1 && device.attempts == 1 && row.summary.contains("페어링 중");
+        c.send(BluetoothDevice.ACTION_BOND_STATE_CHANGED, device);
+        assert row.summary.contains("실패");
+        row.click();
+        device.state = BluetoothDevice.BOND_BONDED;
+        c.send(BluetoothDevice.ACTION_BOND_STATE_CHANGED, device);
+        assert saved.visible && group.rows.size() == 3 && saved.rows.size() == 1;
+        Preference bonded = saved.rows.get(0);
+        assert bonded.fragment.endsWith(".BluetoothAccessoryFragment") && bonded.summary.equals("페어링됨");
+        device.connected = true;
+        c.send(BluetoothDevice.ACTION_ACL_CONNECTED, device);
+        assert saved.rows.get(0) == bonded && bonded.summary.equals("연결됨");
+        device.state = BluetoothDevice.BOND_NONE;
+        c.send(BluetoothDevice.ACTION_BOND_STATE_CHANGED, device);
+        assert !saved.visible && saved.rows.isEmpty();
+
+        search.click();
+        radio.scanning = false;
+        c.send(BluetoothAdapter.ACTION_DISCOVERY_FINISHED, null);
+        assert search.summary.contains("없습니다") && Handler.pending == null;
+        search.click();
+        View panel = group.host.getView();
+        panel.tree.focus.changed(panel, new View());
+        assert radio.scanning;
+        panel.focused = false;
+        panel.tree.focus.changed(panel, new View());
+        assert !radio.scanning;
+        panel.focused = true;
+        search.click();
+        panel.tree.window.changed(false);
+        assert !radio.scanning;
+        search.click();
+        Handler.pending.run();
+        assert !radio.scanning;
+        search.click();
+        group.click();
+        assert !radio.scanning && c.receiver == null && Handler.pending == null && group.rows.isEmpty();
+        assert panel.tree.focus == null && panel.tree.window == null;
+        radio.scanning = true;
+        group.click();
+        group.onDetached();
+        assert radio.scanning && c.receiver == null; // Another client owns this scan.
+        radio.scanning = false;
+        radio.denied = true;
+        group.click();
+        assert group.rows.get(1).summary.contains("권한") && c.receiver == null;
+        group.onDetached();
+    }
+}

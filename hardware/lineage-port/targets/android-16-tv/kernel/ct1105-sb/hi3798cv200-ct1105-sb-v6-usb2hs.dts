@@ -24,14 +24,14 @@
 
 	reserved-memory {
 		/*
-		 * 16 MiB < 1 GiB restricted DMA + SWIOTLB pool for 30-bit hisi-gmac
+		 * 4 MiB < 1 GiB restricted DMA + SWIOTLB pool for 30-bit hisi-gmac
 		 * (0xf9841000), allowing /soc@f0000000 to run without a 1 GiB cap so
 		 * Mali-T720 Panfrost maps all 2 GiB DDR4 1:1 while eth0 bounces > 1 GiB
-		 * skbs and allocates coherent descriptor rings inside 0x37000000..0x37ffffff.
+		 * skbs and allocates coherent descriptor rings inside 0x37c00000..0x37ffffff.
 		 */
 		eth_dma_pool: restricted-dma@37000000 {
 			compatible = "restricted-dma-pool";
-			reg = <0x0 0x37000000 0x0 0x01000000>;
+			reg = <0x0 0x37c00000 0x0 0x00400000>;
 		};
 	};
 

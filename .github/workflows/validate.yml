@@ -59,16 +59,21 @@ jobs:
           python3 -B -m unittest discover -s hardware/tests
           python3 -B -m unittest discover -s hardware/lineage-port/tools -p "test_*.py"
           python3 -B -m unittest discover -s hardware/lineage-port/targets/android-16-tv/host -p "test_*.py"
-      - name: LineageOS 23.2 TV policy and Chunjiin IME unit tests
+      - name: LineageOS 23.2 TV policies, remote controls and QWERTY IME tests
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/tv-policy-tests/stubs/android/view" "$RUNNER_TEMP/tv-policy-tests/stubs/org/json"
-          cat > "$RUNNER_TEMP/tv-policy-tests/stubs/android/view/KeyEvent.java" <<'EOF'
+          apps=hardware/lineage-port/targets/android-16-tv/apps
+          classes="$RUNNER_TEMP/tv-policy-tests"
+          mkdir -p "$classes/stubs/android/view" "$classes/stubs/org/json"
+          cat > "$classes/stubs/android/view/KeyEvent.java" <<'EOF'
           package android.view;
           public final class KeyEvent {
               public static final int ACTION_DOWN = 0;
               public static final int ACTION_UP = 1;
+              public static final int KEYCODE_BACK = 4;
               public static final int KEYCODE_VOLUME_UP = 24;
+              public static final int KEYCODE_MENU = 82;
+              public static final int KEYCODE_PROG_GREEN = 184;
               public static final int KEYCODE_F12 = 142;
               public static final int KEYCODE_MACRO_4 = 316;
               private KeyEvent() {}
@@ -78,13 +83,14 @@ jobs:
               public boolean isCanceled() { return false; }
           }
           EOF
-          cat > "$RUNNER_TEMP/tv-policy-tests/stubs/org/json/JSONObject.java" <<'EOF'
+          cat > "$classes/stubs/org/json/JSONObject.java" <<'EOF'
           package org.json;
           public class JSONObject {
               public JSONObject() {}
               public JSONObject(String s) {}
               public boolean isNull(String k) { return true; }
               public boolean has(String k) { return false; }
+              public Object opt(String k) { return null; }
               public boolean optBoolean(String k) { return false; }
               public boolean optBoolean(String k, boolean d) { return d; }
               public double optDouble(String k) { return Double.NaN; }
@@ -97,7 +103,7 @@ jobs:
               public JSONObject put(String k, Object v) { return this; }
           }
           EOF
-          cat > "$RUNNER_TEMP/tv-policy-tests/stubs/org/json/JSONArray.java" <<'EOF'
+          cat > "$classes/stubs/org/json/JSONArray.java" <<'EOF'
           package org.json;
           public class JSONArray {
               public int length() { return 0; }
@@ -105,30 +111,46 @@ jobs:
               public String optString(int i, String d) { return d; }
           }
           EOF
-          javac --release 8 -encoding UTF-8 -d "$RUNNER_TEMP/tv-policy-tests" \
-            "$RUNNER_TEMP/tv-policy-tests/stubs/android/view/KeyEvent.java" \
-            "$RUNNER_TEMP/tv-policy-tests/stubs/org/json/JSONObject.java" \
-            "$RUNNER_TEMP/tv-policy-tests/stubs/org/json/JSONArray.java" \
-            hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/src/org/ct1105/homepanel/tv/PanelUrlPolicy.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/src/org/ct1105/homepanel/tv/PanelApiClient.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/src/org/ct1105/homepanel/tv/GenieCommandPolicy.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/src/org/ct1105/homepanel/tv/GenieKeyPolicy.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/src/org/ct1105/homepanel/tv/VolumePolicy.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/tests/PanelApiClientTimeTest.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/tests/PanelUrlPolicyTest.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomeBrowserTV/src/org/ct1105/homebrowser/tv/BrowserUrlPolicy.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomeBrowserTV/tests/BrowserUrlPolicyTest.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomeBrowserTV/src/org/ct1105/homebrowser/tv/BrowserKeyPolicy.java \
-            hardware/lineage-port/targets/android-16-tv/apps/HomeBrowserTV/tests/BrowserKeyPolicyTest.java \
-            hardware/lineage-port/targets/android-16-tv/apps/VoiceServiceTV/src/org/ct1105/voice/tv/VoicePolicy.java \
-            hardware/lineage-port/targets/android-16-tv/apps/VoiceServiceTV/tests/VoicePolicyTest.java \
-            hardware/lineage-port/targets/android-16-tv/apps/RemoteHangulIME/src/org/ct1105/input/tv/ChunjiinComposer.java \
-            hardware/lineage-port/targets/android-16-tv/apps/RemoteHangulIME/tests/ChunjiinComposerTest.java
-          java -cp "$RUNNER_TEMP/tv-policy-tests" PanelUrlPolicyTest
-          java -cp "$RUNNER_TEMP/tv-policy-tests" BrowserUrlPolicyTest
-          java -cp "$RUNNER_TEMP/tv-policy-tests" BrowserKeyPolicyTest
-          java -cp "$RUNNER_TEMP/tv-policy-tests" VoicePolicyTest
-          java -cp "$RUNNER_TEMP/tv-policy-tests" ChunjiinComposerTest
+          javac --release 8 -encoding UTF-8 -d "$classes" \
+            "$classes/stubs/android/view/KeyEvent.java" \
+            "$classes/stubs/org/json/JSONObject.java" \
+            "$classes/stubs/org/json/JSONArray.java" \
+            "$apps/HomePanelTV/src/org/ct1105/homepanel/tv/"{PanelUrlPolicy,PanelApiClient,GenieCommandPolicy,GenieKeyPolicy,HomeRemotePolicy,VolumePolicy}.java \
+            "$apps/HomePanelTV/tests/"{PanelApiClientTimeTest,PanelUrlPolicyTest}.java \
+            "$apps/HomeBrowserTV/src/org/ct1105/homebrowser/tv/"{BrowserUrlPolicy,BrowserKeyPolicy}.java \
+            "$apps/HomeBrowserTV/tests/"{BrowserUrlPolicyTest,BrowserKeyPolicyTest}.java \
+            "$apps/VoiceServiceTV/src/org/ct1105/voice/tv/VoicePolicy.java" \
+            "$apps/VoiceServiceTV/tests/VoicePolicyTest.java" \
+            "$apps/RemoteKeysTV/src/org/ct1105/remotekeys/tv/"*Policy.java \
+            "$apps/RemoteKeysTV/tests/"{RemotePolicyTest,ShufflePolicyTest}.java \
+            "$apps/RemoteHangulIME/src/org/ct1105/input/tv/"{HangulComposer,InputSession,KeyboardModel}.java \
+            "$apps/RemoteHangulIME/tests/QwertyInputTest.java"
+          java -ea -cp "$classes" PanelUrlPolicyTest
+          java -ea -cp "$classes" BrowserUrlPolicyTest
+          java -ea -cp "$classes" BrowserKeyPolicyTest
+          java -ea -cp "$classes" VoicePolicyTest
+          java -ea -cp "$classes" org.ct1105.remotekeys.tv.RemotePolicyTest
+          java -ea -cp "$classes" org.ct1105.remotekeys.tv.ShufflePolicyTest
+          java -ea -cp "$classes" org.ct1105.input.tv.QwertyInputTest
+
+          # KeyRoutingTest also exercises the Android service. Isolate it from the host stubs.
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          android_jar=""
+          for api in {36..28}; do
+            if [[ -n "$sdk" && -f "$sdk/platforms/android-$api/android.jar" ]]; then
+              android_jar="$sdk/platforms/android-$api/android.jar"
+              break
+            fi
+          done
+          if [[ -n "$android_jar" ]]; then
+            mkdir -p "$classes/ime"
+            javac --release 8 -encoding UTF-8 -cp "$android_jar" -d "$classes/ime" \
+              "$apps/RemoteHangulIME/src/org/ct1105/input/tv/"*.java \
+              "$apps/RemoteHangulIME/tests/KeyRoutingTest.java"
+            java -ea -cp "$classes/ime:$android_jar" org.ct1105.input.tv.KeyRoutingTest
+          else
+            echo "::notice::KeyRoutingTest needs an Android SDK platform in the supported API 28–36 range."
+          fi
 
   windows-syntax:
     name: Windows PowerShell syntax (WSL runtime not exercised)

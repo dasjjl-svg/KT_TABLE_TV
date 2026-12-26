@@ -7,16 +7,6 @@
         android:key="about_device"
         android:title="정보" />
     <Preference
-        android:fragment="com.android.tv.settings.device.display.daydream.DaydreamFragment"
-        android:icon="@drawable/ic_settings_system_daydream"
-        android:key="daydream"
-        android:title="화면 보호기" />
-    <Preference
-        android:fragment="com.android.tv.settings.device.eco.PowerAndEnergyFragment"
-        android:icon="@drawable/ic_settings_power_and_energy"
-        android:key="power_and_energy"
-        android:title="전원 및 에너지" />
-    <Preference
         android:fragment="com.android.tv.settings.system.DateTimeFragment"
         android:icon="@drawable/ic_access_time"
         android:key="date_time"
@@ -32,21 +22,21 @@
         android:key="keyboard"
         android:title="키보드" />
     <Preference
+        android:icon="@drawable/ic_accessibility_new"
+        android:key="accessibility"
+        android:title="접근성"
+        android:fragment="com.android.tv.settings.accessibility.AccessibilityFragment" />
+    <Preference
         android:fragment="com.android.tv.settings.device.StorageSummaryFragmentX"
         android:icon="@drawable/ic_storage"
         android:key="storage"
         android:title="저장소" />
     <Preference
-        android:fragment="com.android.tv.settings.device.display.daydream.EnergySaverFragment"
-        android:icon="@drawable/ic_settings_energy_saver"
-        android:key="energysaver"
-        android:title="절전 모드" />
-    <Preference
         android:fragment="com.android.tv.settings.system.development.DevelopmentFragment"
         android:icon="@drawable/ic_developer_mode"
         android:key="developer"
         android:title="개발자 옵션" />
-    <Preference
+    <com.android.tv.settings.LongClickPreference
         android:fragment="com.android.tv.settings.about.RebootConfirmFragment"
         android:icon="@drawable/ic_restart_alt"
         android:key="reboot"

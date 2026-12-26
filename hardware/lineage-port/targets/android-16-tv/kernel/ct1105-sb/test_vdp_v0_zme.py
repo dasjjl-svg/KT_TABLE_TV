@@ -14,6 +14,7 @@ class V0ZmeUnderlayTests(unittest.TestCase):
         kernel = (
             part("#define VDP_V0_CTRL", "/* VDP VP0") +
             part("#define VDP_VP0_CTRL", "/* VDP G0") +
+            part("#define VDP_CBM_BKG1", "/* VDP DHD0") +
             part("#define VDP_STRIDE_ALIGN", "#define VDP_VBLANK_NS") +
             part("static inline u32 vdp_pack_reso", "static int ct1105_vdp_g0_ifmt") +
             part("/* ---------- Hardware Video Underlay Plane (V0 -> VP0) ---------- */",
@@ -30,6 +31,7 @@ typedef uint16_t u16;
 typedef int16_t s16;
 typedef uint32_t u32;
 typedef uint64_t u64, dma_addr_t;
+#define __iomem
 struct page;
 #define U32_MAX UINT32_MAX
 #define BIT(n) (UINT32_C(1) << (n))
@@ -160,9 +162,26 @@ int main(void)
 
     /* VDP_V0_CROP must place (src_w - 1) = 1279 (0x4ff) in bits [23:12], NOT [27:16]! */
     assert(REG(VDP_V0_CROP) == (1279U << 12));
+    assert((REG(VDP_V0_DRAW_MODE) & V0_DRAW_MODE_MASK) == 0U);
+    assert(REG(VDP_V0_DFPOS) == REG(VDP_V0_VFPOS) && REG(VDP_V0_DLPOS) == REG(VDP_V0_VLPOS));
+    assert(REG(VDP_V0_BK) == CBM_BKG_YUV_BLACK && (REG(VDP_V0_BK_ALPHA) & 0xffU) == 0xffU);
     assert(!(REG(VDP_V0_CTRL) & (V0_CTRL_TILE_EN | V0_CTRL_READ_MODE_MASK)));
-    assert((REG(VDP_V0_CTRL) & (V0_CTRL_SURFACE_EN | V0_CTRL_UVORDER_NV12)) ==
-           (V0_CTRL_SURFACE_EN | V0_CTRL_UVORDER_NV12));
+    assert((REG(VDP_V0_CTRL) & (V0_CTRL_SURFACE_EN | V0_CTRL_UVORDER_NV12 | V0_CTRL_IFIR_MODE_MASK)) ==
+           (V0_CTRL_SURFACE_EN | V0_CTRL_UVORDER_NV12 | V0_CTRL_IFIR_MODE_6TAPFIR));
+    assert((REG(VDP_VDM_CTRL) & VDM_CTRL_SDR_MASK) == VDM_CTRL_SDR_V0_YUV10);
+    assert((REG(VDP_VDM_YUV2RGB_CTRL) & VDM_YUV2RGB_CTRL_MASK) == (VDM_YUV2RGB_EN | VDM_YUV2RGB_V0_EN));
+    assert((REG(VDP_VDM_IMAP0_YUV2RGB(0)) & 0xffffU) == 1024U);
+    assert((REG(VDP_VDM_IMAP0_YUV2RGB(4)) & 0xffffU) == 1024U);
+    assert((REG(VDP_VDM_IMAP0_YUV2RGB(8)) & 0xffffU) == 1024U);
+    assert((REG(VDP_VDM_YUV2RGB_SCALE2P) & 0x1fU) == 10U);
+    assert((REG(VDP_VCVM_LMS2IPT_CTRL) & VCVM_LMS2IPT_EN) == VCVM_LMS2IPT_EN);
+    assert((REG(VDP_VCVM_IMAP_LMS2IPT(0)) & 0xffffU) == 16384U);
+    assert((REG(VDP_VCVM_LMS2IPT_SCALE2P) & 0x3fU) == 47U);
+    assert((REG(VDP_VDM_LMS2IPT_MAX) & 0xffffU) == 0x7fffU);
+    assert(VDP_MIXV0_BKG == 0xb000U && VDP_MIXV0_PRIO == 0xb008U);
+    assert(VDP_MIXG0_BKG_ALPHA == 0xb204U);
+    assert(VDP_CBM_BKG1 == 0xb400U && VDP_CBM_MIX1 == 0xb408U);
+    assert(PERI_CRG211_VDP_CLKS_EN == 0x00727fffU);
     assert(REG(VDP_V0_HLCOEFAD) == 0x28400000U);
     assert(REG(VDP_V0_HCCOEFAD) == 0x28400100U);
     assert(REG(VDP_V0_VLCOEFAD) == 0x28400200U);
@@ -174,6 +193,40 @@ int main(void)
            (V0_ZME_VSP_VLFIR_EN | V0_ZME_VSP_VCFIR_EN));
     assert(REG(VDP_V0_ZME2_HSP) == 0x00100000U && REG(VDP_V0_ZME2_VSR) == 0x00001000U);
     assert(ct1105_vdp_v0_formats[0] == DRM_FORMAT_NV12 && v0_filter_page == NULL);
+
+    /*
+     * Verify CHZZK Back mini-player 4.0x downscale:
+     * 1920x1080 -> [1408, 778, 1888, 1048] (480x270) must enable 1/2 vertical
+     * DMA pre-decimation (ver_draw=1 -> V0_DRAW_MODE=0x5, zme_in_h=540, vratio=2.0x)
+     * and clip DFPOS..DLPOS strictly to [1408, 778]..[1887, 1047].
+     */
+    struct drm_framebuffer fb1080 = {.pitches={1920, 1920}, .offsets={0, 1920*1088}, .format=&nv12};
+    y_gem.base.size = 1920*1088*3/2;
+    uv_gem = y_gem;
+    ps.fb = &fb1080;
+    ps.src = (struct drm_rect){0, 0, 1920<<16, 1080<<16};
+    ps.dst = (struct drm_rect){1408, 778, 1888, 1048};
+    REG(VDP_V0_ZME_VSP) |= V0_ZME_VSP_VTAP_REDUCE;
+    assert(ct1105_vdp_v0_atomic_check(&plane, &st) == 0);
+    ct1105_vdp_v0_atomic_update(&plane, &st);
+    assert((REG(VDP_V0_DRAW_MODE) & V0_DRAW_MODE_MASK) == 0x5U);
+    assert(REG(VDP_V0_IRESO) == (((540U - 1U) << 12) | (1920U - 1U)));
+    assert(REG(VDP_V0_ORESO) == (((270U - 1U) << 12) | (480U - 1U)));
+    assert((REG(VDP_V0_ZME_VSR) & 0xffffU) == 0x2000U);
+    assert(!(REG(VDP_V0_ZME_VSP) & V0_ZME_VSP_VTAP_REDUCE));
+    assert(REG(VDP_V0_DFPOS) == ((778U << 12) | 1408U));
+    assert(REG(VDP_V0_DLPOS) == ((1047U << 12) | 1887U));
+    assert(REG(VDP_V0_VFPOS) == REG(VDP_V0_DFPOS));
+    assert(REG(VDP_V0_VLPOS) == REG(VDP_V0_DLPOS));
+
+    /* Verify non-16-byte-aligned horizontal crop (src_x=8 -> crop_x=8) */
+    ps.src = (struct drm_rect){8<<16, 0, 1912<<16, 1080<<16};
+    ps.dst = (struct drm_rect){0, 0, 1904, 1080};
+    ct1105_vdp_v0_atomic_update(&plane, &st);
+    assert((REG(VDP_V0_DRAW_MODE) & V0_DRAW_MODE_MASK) == 0U);
+    assert(REG(VDP_V0_IRESO) == (((1080U - 1U) << 12) | (8U + 1904U - 1U)));
+    assert(REG(VDP_V0_CROP) == (((8U + 1904U - 1U) << 12) | 8U));
+
     ct1105_vdp_v0_atomic_disable(&plane, &st);
     assert(!vdp.v0_enabled && !(REG(VDP_V0_CTRL) & V0_CTRL_SURFACE_EN));
     return 0;

@@ -120,6 +120,7 @@
 #define CT1105_CAPTURE_HW_RATE	16000U
 #define CT1105_CHANNELS		2U
 #define CT1105_FRAME_BYTES	4U
+#define CT1105_SPEAKER_IDLE_OFF_MS	1200U
 
 /* Dedicated 128-byte-aligned <1 GiB hardware rings for AIAO TX2 and RX0 DMA */
 #define HW_RING_BYTES		65536U
@@ -157,9 +158,13 @@ struct ct1105_amp {
 struct ct1105_aiao_chip {
 	struct ct1105_amp *amp;
 	struct work_struct speaker_work;
+	struct delayed_work speaker_idle_work;
 	u64 speaker_epoch, speaker_on_epoch;
 	ktime_t speaker_progress;
-	bool speaker_wanted, speaker_blocked, speaker_suspended;
+	ktime_t last_audible_pcm_kt;
+	bool has_audible_pcm;
+	bool speaker_wanted, speaker_blocked, speaker_suspended, speaker_idle_off;
+	bool speaker_gain_limited; /* One-way policy latch protected by lock. */
 	bool speaker_off, speaker_warm; /* Worker-owned; read by PM after flush_work. */
 	struct platform_device *pdev;
 	struct snd_card *card;
@@ -641,11 +646,12 @@ fail:
  * and an empty buffer may have the same byte offset in runtime->dma_area. */
 static void ct1105_feed_hw_ring_locked(struct ct1105_aiao_chip *chip,
 				       struct snd_pcm_runtime *runtime,
-				       u32 rptr, u32 target_ahead)
+				       u32 rptr, u32 target_ahead, ktime_t now)
 {
 	snd_pcm_uframes_t appl, committed, fed = chip->alsa_feed_frame;
 	u32 queued, bytes, src, left;
 	u32 alsa_bytes = frames_to_bytes(runtime, runtime->buffer_size);
+	bool audible = false;
 
 	if (!chip->hw_ring_area || !runtime->dma_area || !alsa_bytes)
 		return;
@@ -665,12 +671,30 @@ static void ct1105_feed_hw_ring_locked(struct ct1105_aiao_chip *chip,
 	for (left = bytes; left; ) {
 		u32 chunk = min3(left, HW_RING_BYTES - chip->hw_wptr, alsa_bytes - src);
 
+		if (!audible) {
+			const u8 *p = runtime->dma_area + src;
+			u32 off;
+
+			for (off = 0; off + CT1105_FRAME_BYTES <= chunk;
+			     off += CT1105_FRAME_BYTES) {
+				const s16 *s = (const s16 *)(p + off);
+
+				if (s[0] > 2 || s[0] < -2 || s[1] > 2 || s[1] < -2) {
+					audible = true;
+					break;
+				}
+			}
+		}
 		memcpy(chip->hw_ring_area + chip->hw_wptr, runtime->dma_area + src, chunk);
 		chip->hw_wptr = (chip->hw_wptr + chunk) & (HW_RING_BYTES - 1U);
 		src += chunk;
 		if (src == alsa_bytes)
 			src = 0;
 		left -= chunk;
+	}
+	if (audible) {
+		chip->last_audible_pcm_kt = now;
+		chip->has_audible_pcm = true;
 	}
 	/* One complete stereo frame is the minimum publishable unit. */
 	dma_wmb();
@@ -818,6 +842,28 @@ static snd_pcm_uframes_t ct1105_drain_hw_rx_ring_locked(struct ct1105_aiao_chip 
 	return produced;
 }
 
+static void ct1105_adac_set_idle_mute(struct ct1105_aiao_chip *chip, bool mute)
+{
+	u32 reg;
+
+	if (!chip->domain_ready || !chip->peri)
+		return;
+	mutex_lock(&chip->domain_lock);
+	if (mute) {
+		reg = readl(chip->peri + 0x110);
+		writel(reg | 0x00007f7fU, chip->peri + 0x110);
+	} else {
+		ct1105_apply_adac_volume_locked(chip);
+	}
+	mutex_unlock(&chip->domain_lock);
+}
+
+static inline bool ct1105_pcm_is_audible(const struct ct1105_aiao_chip *chip, ktime_t now)
+{
+	return chip->has_audible_pcm &&
+	       ktime_ms_delta(now, chip->last_audible_pcm_kt) <= 1200;
+}
+
 static void ct1105_amp_settle_ms(unsigned int ms)
 {
 	msleep(ms);
@@ -901,6 +947,20 @@ static int ct1105_amp_power_down(struct ct1105_amp *amp)
 	return rc;
 }
 
+static void ct1105_schedule_speaker_idle_off(struct ct1105_aiao_chip *chip)
+{
+	if (chip->amp && !chip->speaker_suspended)
+		mod_delayed_work(system_wq, &chip->speaker_idle_work,
+				 msecs_to_jiffies(CT1105_SPEAKER_IDLE_OFF_MS));
+}
+
+static void ct1105_cancel_speaker_idle_off(struct ct1105_aiao_chip *chip)
+{
+	chip->speaker_idle_off = false;
+	if (chip->amp)
+		cancel_delayed_work(&chip->speaker_idle_work);
+}
+
 /* Called under the TX spinlock. An in-flight I2C transaction may complete
  * after STOP. Keep the upstream TX muted until the same stream is confirmed. */
 static void ct1105_speaker_stop_locked(struct ct1105_aiao_chip *chip)
@@ -912,6 +972,7 @@ static void ct1105_speaker_stop_locked(struct ct1105_aiao_chip *chip)
 	chip->speaker_epoch++;
 	chip->speaker_wanted = false;
 	schedule_work(&chip->speaker_work);
+	ct1105_schedule_speaker_idle_off(chip);
 }
 
 static bool ct1105_speaker_output_enabled(struct ct1105_aiao_chip *chip)
@@ -960,22 +1021,65 @@ static bool ct1105_speaker_ready(struct ct1105_aiao_chip *chip, u64 epoch)
 	return ready;
 }
 
-static int ct1105_speaker_warm_unmute(struct ct1105_aiao_chip *chip, u64 epoch)
+/* Stock libampctl uses 24 - index / 2 dB for the two SMA1502 channels.
+ * Keep its analog table intact by default. A limited cold start substitutes
+ * 0 dB in place, before enabling the bridge. A warm transition may only
+ * attenuate the known +5 dB setting, never raise an unknown lower gain. */
+#define SMA1502_GAIN_LEFT	0x0a
+#define SMA1502_GAIN_RIGHT	0x0b
+#define SMA1502_GAIN_STOCK	0x26
+#define SMA1502_GAIN_UNITY	0x30
+
+static int ct1105_speaker_unmute(struct ct1105_aiao_chip *chip, u64 epoch, bool limited)
 {
 	struct ct1105_amp *amp = chip->amp;
+	int rc;
+
+	if (limited) {
+		rc = ct1105_amp_check(amp, SMA1502_GAIN_LEFT, SMA1502_GAIN_UNITY);
+		if (!rc)
+			rc = ct1105_amp_check(amp, SMA1502_GAIN_RIGHT, SMA1502_GAIN_UNITY);
+		if (rc)
+			return rc;
+	}
+	if (!ct1105_speaker_ready(chip, epoch))
+		return -ECANCELED;
+	rc = regmap_write(amp->map, 0x0e, 0x30);
+	return rc ? rc : ct1105_amp_check(amp, 0x0e, 0x30);
+}
+
+static int ct1105_speaker_warm_unmute(struct ct1105_aiao_chip *chip, u64 epoch, bool limited)
+{
+	struct ct1105_amp *amp = chip->amp;
+	unsigned int reg, gain;
 	int rc = ct1105_amp_check(amp, 0x0e, 0x0f);
 
 	if (!rc)
 		rc = ct1105_amp_check(amp, 0x10, 0x10);
 	if (!rc)
 		rc = ct1105_amp_analog_route(amp);
-	if (rc || !ct1105_speaker_ready(chip, epoch))
-		return rc ? rc : -ECANCELED;
-	rc = regmap_write(amp->map, 0x0e, 0x30);
-	return rc ? rc : ct1105_amp_check(amp, 0x0e, 0x30);
+	if (rc)
+		return rc;
+	if (limited) {
+		for (reg = SMA1502_GAIN_LEFT; reg <= SMA1502_GAIN_RIGHT; reg++) {
+			rc = regmap_read(amp->map, reg, &gain);
+			if (rc)
+				return rc;
+			if (gain == SMA1502_GAIN_UNITY)
+				continue;
+			if (gain != SMA1502_GAIN_STOCK)
+				return -EIO;
+			if (!ct1105_speaker_ready(chip, epoch))
+				return -ECANCELED;
+			rc = regmap_write(amp->map, reg, SMA1502_GAIN_UNITY);
+			if (rc)
+				return rc;
+		}
+	}
+	return ct1105_speaker_unmute(chip, epoch, limited);
 }
 
-static int ct1105_speaker_power_up(struct ct1105_aiao_chip *chip, u64 epoch)
+static int ct1105_speaker_power_up(struct ct1105_aiao_chip *chip, u64 epoch, bool limited)
 {
 	struct ct1105_amp *amp = chip->amp;
 	unsigned int i;
@@ -988,9 +1092,18 @@ static int ct1105_speaker_power_up(struct ct1105_aiao_chip *chip, u64 epoch)
 	if (!rc)
 		rc = ct1105_amp_analog_route(amp);
 	for (i = 0; !rc && i < ARRAY_SIZE(ct1105_amp_analog); i++) {
+		unsigned int reg = ct1105_amp_analog[i].reg;
+		unsigned int value = ct1105_amp_analog[i].def;
+
 		if (!ct1105_speaker_ready(chip, epoch))
 			return -ECANCELED;
-		rc = regmap_write(amp->map, ct1105_amp_analog[i].reg, ct1105_amp_analog[i].def);
+		if (limited && (reg == SMA1502_GAIN_LEFT || reg == SMA1502_GAIN_RIGHT)) {
+			rc = ct1105_amp_check(amp, 0x0e, 0x0f);
+			if (rc)
+				return rc;
+			value = SMA1502_GAIN_UNITY;
+		}
+		rc = regmap_write(amp->map, reg, value);
 	}
 	if (!rc)
 		rc = ct1105_amp_check(amp, 0x0e, 0x0f);
@@ -1010,24 +1123,24 @@ static int ct1105_speaker_power_up(struct ct1105_aiao_chip *chip, u64 epoch)
 	if (rc)
 		return rc;
 	chip->speaker_warm = true;
-	if (!ct1105_speaker_ready(chip, epoch))
-		return -ECANCELED;
-	rc = regmap_write(amp->map, 0x0e, 0x30);
-	return rc ? rc : ct1105_amp_check(amp, 0x0e, 0x30);
+	return ct1105_speaker_unmute(chip, epoch, limited);
 }
 
 static void ct1105_speaker_work(struct work_struct *work)
 {
 	struct ct1105_aiao_chip *chip = container_of(work, struct ct1105_aiao_chip, speaker_work);
 	unsigned long flags;
-	bool suspended, quiet_ok;
+	bool suspended, idle_off, want_now, quiet_ok, limited;
 	u64 epoch;
 	int rc = 0;
 
 	spin_lock_irqsave(&chip->lock, flags);
 	epoch = chip->speaker_epoch;
+	limited = chip->speaker_gain_limited;
 	suspended = chip->speaker_suspended;
-	if (!suspended && chip->speaker_on_epoch == epoch &&
+	want_now = chip->speaker_wanted;
+	idle_off = chip->speaker_idle_off && !want_now;
+	if (!suspended && !idle_off && chip->speaker_on_epoch == epoch &&
 	    ct1105_speaker_ready_locked(chip, epoch)) {
 		spin_unlock_irqrestore(&chip->lock, flags);
 		return;
@@ -1037,20 +1150,25 @@ static void ct1105_speaker_work(struct work_struct *work)
 	spin_unlock_irqrestore(&chip->lock, flags);
 
 	/*
-	 * Match stock CT1105-SB adacmon: once SMA1502 has completed its settled cold
-	 * bring-up, normal runtime STOP / MUTE / re-arm transitions soft-mute only
-	 * (0x0e=0x0f) while keeping 0x00=0x29 and 0x10=0x10 biased so subsequent
-	 * unmutes never cause Class-D H-bridge pops. Deep suspend/shutdown/remove and
-	 * any bus/verification fault always execute full verified ct1105_amp_off.
+	 * Sub-second STOP / MUTE / re-arm transitions soft-mute (0x0e=0x0f) so rapid
+	 * UI sounds unmute without cold settle pops. Once idle >= 1.2 s (idle_off) or
+	 * on suspend/shutdown/fault, execute full ct1105_amp_off (0x10=0x00, 0x0e=0xaf)
+	 * + internal ADAC mute (0x7f7f) so idle standby has zero Class-D white noise.
 	 */
-	if (suspended || (!chip->speaker_off && !chip->speaker_warm)) {
+	if (suspended || idle_off || (!chip->speaker_off && !chip->speaker_warm)) {
 		if (!chip->speaker_off) {
 			rc = ct1105_amp_power_down(chip->amp);
 			chip->speaker_off = !rc;
 			chip->speaker_warm = false;
 			chip->speaker_on_epoch = 0;
 		}
-	} else if (chip->speaker_warm) {
+		if (chip->speaker_off) {
+			spin_lock_irqsave(&chip->lock, flags);
+			chip->speaker_idle_off = false;
+			spin_unlock_irqrestore(&chip->lock, flags);
+			ct1105_adac_set_idle_mute(chip, true);
+		}
+	} else if (chip->speaker_warm && !(want_now && chip->speaker_on_epoch == 0)) {
 		rc = ct1105_amp_soft_mute(chip->amp);
 		chip->speaker_on_epoch = 0;
 		if (rc) {
@@ -1063,26 +1181,34 @@ static void ct1105_speaker_work(struct work_struct *work)
 
 	spin_lock_irqsave(&chip->lock, flags);
 	suspended = chip->speaker_suspended;
-	if (suspended || !ct1105_speaker_ready_locked(chip, epoch)) {
+	idle_off = chip->speaker_idle_off && !chip->speaker_wanted;
+	if (suspended || idle_off || !ct1105_speaker_ready_locked(chip, epoch)) {
 		if (!suspended && chip->speaker_epoch == epoch && chip->speaker_wanted)
 			ct1105_speaker_stop_locked(chip);
 		spin_unlock_irqrestore(&chip->lock, flags);
-		if (suspended && !chip->speaker_off) {
+		if ((suspended || idle_off) && !chip->speaker_off) {
 			rc = ct1105_amp_power_down(chip->amp);
 			chip->speaker_off = !rc;
 			chip->speaker_warm = false;
+			if (chip->speaker_off) {
+				spin_lock_irqsave(&chip->lock, flags);
+				chip->speaker_idle_off = false;
+				spin_unlock_irqrestore(&chip->lock, flags);
+				ct1105_adac_set_idle_mute(chip, true);
+			}
 		}
 		goto done;
 	}
 	spin_unlock_irqrestore(&chip->lock, flags);
 
+	ct1105_adac_set_idle_mute(chip, false);
 	if (chip->speaker_warm) {
-		rc = ct1105_speaker_warm_unmute(chip, epoch);
+		rc = ct1105_speaker_warm_unmute(chip, epoch, limited);
 	} else {
 		rc = ct1105_amp_verified_off(chip->amp);
 		chip->speaker_off = false;
 		if (!rc)
-			rc = ct1105_speaker_power_up(chip, epoch);
+			rc = ct1105_speaker_power_up(chip, epoch, limited);
 	}
 	spin_lock_irqsave(&chip->lock, flags);
 	if (!rc && ct1105_speaker_ready_locked(chip, epoch)) {
@@ -1140,6 +1266,7 @@ static void ct1105_speaker_tick_locked(struct ct1105_aiao_chip *chip, bool progr
 	if (progress)
 		chip->speaker_progress = now;
 	if (clock_ok && audible && progress) {
+		ct1105_cancel_speaker_idle_off(chip);
 		if (!chip->speaker_wanted) {
 			chip->speaker_wanted = true;
 			schedule_work(&chip->speaker_work);
@@ -1148,6 +1275,23 @@ static void ct1105_speaker_tick_locked(struct ct1105_aiao_chip *chip, bool progr
 		   ktime_ms_delta(now, chip->speaker_progress) > 200)) {
 		ct1105_speaker_stop_locked(chip);
 	}
+}
+
+static void ct1105_speaker_idle_work_fn(struct work_struct *work)
+{
+	struct ct1105_aiao_chip *chip =
+		container_of(to_delayed_work(work), struct ct1105_aiao_chip, speaker_idle_work);
+	unsigned long flags;
+	bool do_off = false;
+
+	spin_lock_irqsave(&chip->lock, flags);
+	if (chip->amp && !chip->speaker_wanted && !chip->speaker_suspended) {
+		chip->speaker_idle_off = true;
+		do_off = true;
+	}
+	spin_unlock_irqrestore(&chip->lock, flags);
+	if (do_off)
+		schedule_work(&chip->speaker_work);
 }
 
 static enum hrtimer_restart ct1105_aiao_timer_fn(struct hrtimer *timer)
@@ -1181,9 +1325,9 @@ static enum hrtimer_restart ct1105_aiao_timer_fn(struct hrtimer *timer)
 		} else {
 			chip->hw_last_rptr = rptr;
 			delta_frames = delta_bytes / CT1105_FRAME_BYTES;
-			ct1105_feed_hw_ring_locked(chip, runtime, rptr, HW_RING_TARGET_AHEAD);
+			ct1105_feed_hw_ring_locked(chip, runtime, rptr, HW_RING_TARGET_AHEAD, now);
 			ct1105_start_primed_tx_locked(chip, rptr);
-			ct1105_speaker_tick_locked(chip, delta_bytes != 0, now);
+			ct1105_speaker_tick_locked(chip, delta_bytes != 0 && ct1105_pcm_is_audible(chip, now), now);
 		}
 	}
 
@@ -1340,8 +1484,6 @@ static int ct1105_pcm_close(struct snd_pcm_substream *substream)
 	chip->hw_tx_active = false;
 	chip->substream = NULL;
 	spin_unlock_irqrestore(&chip->lock, flags);
-	if (chip->amp)
-		flush_work(&chip->speaker_work);
 	return 0;
 }
 
@@ -1350,7 +1492,10 @@ static int ct1105_pcm_prepare(struct snd_pcm_substream *substream)
 	struct ct1105_aiao_chip *chip = snd_pcm_substream_chip(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	unsigned long flags;
+	bool hw_ready = false;
 	u64 p_ns;
+
+	hrtimer_cancel(&chip->timer);
 
 	p_ns = div_u64((u64)runtime->period_size * NSEC_PER_SEC, CT1105_RATE);
 	if (p_ns < 1000000ULL)
@@ -1361,30 +1506,39 @@ static int ct1105_pcm_prepare(struct snd_pcm_substream *substream)
 
 	spin_lock_irqsave(&chip->lock, flags);
 	chip->running = false;
+	chip->hw_tx_started = false;
+	chip->hw_tx_active = false;
+	ct1105_speaker_stop_locked(chip);
+	spin_unlock_irqrestore(&chip->lock, flags);
+
+	if (chip->domain_ready && chip->aiao && chip->hw_ring_area) {
+		if (ct1105_tx2_ensure_stopped(chip) == 0) {
+			memset(chip->hw_ring_area, 0, HW_RING_BYTES);
+			dma_wmb();
+			hw_ready = true;
+		}
+	}
+
+	spin_lock_irqsave(&chip->lock, flags);
+	chip->running = false;
 	chip->alsa_hw_ptr = 0;
 	chip->period_accum = 0;
-	ct1105_speaker_stop_locked(chip);
 	chip->alsa_feed_frame = 0;
+	chip->has_audible_pcm = false;
 	chip->hw_tx_started = false;
 	chip->hw_wptr = 0;
 	chip->hw_last_rptr = 0;
 	chip->frac_ns = 0;
 	chip->period_ns = ns_to_ktime(p_ns);
 
-	if (chip->domain_ready && chip->aiao && chip->hw_ring_area) {
-		if (ct1105_tx2_ensure_stopped(chip) == 0) {
-			memset(chip->hw_ring_area, 0, HW_RING_BYTES);
-			dma_wmb();
-			writel((u32)chip->hw_ring_phys, chip->aiao + TX_BUFF_SADDR);
-			ct1105_rmw(chip->aiao, TX_BUFF_SIZE, AIAO_LOW24, HW_RING_BYTES);
-			ct1105_rmw(chip->aiao, TX_BUFF_WPTR, AIAO_LOW24, 0);
-			ct1105_rmw(chip->aiao, TX_BUFF_RPTR, AIAO_LOW24, 0);
-			ct1105_rmw(chip->aiao, TX_BUFF_ALEMPTY_TH, AIAO_LOW24, HW_RING_PERIOD_BYTES);
-			ct1105_rmw(chip->aiao, TX_TRANS_SIZE, AIAO_LOW24, HW_RING_PERIOD_BYTES);
-			chip->hw_tx_active = true;
-		} else {
-			chip->hw_tx_active = false;
-		}
+	if (hw_ready) {
+		writel((u32)chip->hw_ring_phys, chip->aiao + TX_BUFF_SADDR);
+		ct1105_rmw(chip->aiao, TX_BUFF_SIZE, AIAO_LOW24, HW_RING_BYTES);
+		ct1105_rmw(chip->aiao, TX_BUFF_WPTR, AIAO_LOW24, 0);
+		ct1105_rmw(chip->aiao, TX_BUFF_RPTR, AIAO_LOW24, 0);
+		ct1105_rmw(chip->aiao, TX_BUFF_ALEMPTY_TH, AIAO_LOW24, HW_RING_PERIOD_BYTES);
+		ct1105_rmw(chip->aiao, TX_TRANS_SIZE, AIAO_LOW24, HW_RING_PERIOD_BYTES);
+		chip->hw_tx_active = true;
 	} else {
 		chip->hw_tx_active = false;
 	}
@@ -1423,7 +1577,8 @@ static int ct1105_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 					chip->hw_last_rptr = rptr;
 				}
 				ct1105_feed_hw_ring_locked(chip, runtime, rptr,
-							   HW_RING_PRIME_BYTES);
+							   HW_RING_PRIME_BYTES,
+							   chip->last_tick_kt);
 				ct1105_start_primed_tx_locked(chip, rptr);
 			}
 			chip->running = true;
@@ -1454,8 +1609,6 @@ static int ct1105_pcm_sync_stop(struct snd_pcm_substream *substream)
 	struct ct1105_aiao_chip *chip = snd_pcm_substream_chip(substream);
 
 	hrtimer_cancel(&chip->timer);
-	if (chip->amp)
-		flush_work(&chip->speaker_work);
 	return 0;
 }
 
@@ -1531,7 +1684,10 @@ static int ct1105_pcm_cap_prepare(struct snd_pcm_substream *substream)
 	unsigned long flags;
 	u32 rate = runtime->rate ? runtime->rate : CT1105_CAPTURE_HW_RATE;
 	u32 channels = runtime->channels ? runtime->channels : 1U;
+	bool hw_ready = false;
 	u64 p_ns;
+
+	hrtimer_cancel(&chip->cap_timer);
 
 	p_ns = div_u64((u64)runtime->period_size * NSEC_PER_SEC, rate);
 	if (p_ns < 1000000ULL)
@@ -1544,6 +1700,18 @@ static int ct1105_pcm_cap_prepare(struct snd_pcm_substream *substream)
 		p_ns = 2000000ULL;
 	else if (p_ns >= 4000000ULL)
 		p_ns /= 2ULL;
+
+	spin_lock_irqsave(&chip->cap_lock, flags);
+	chip->cap_running = false;
+	chip->hw_rx_active = false;
+	spin_unlock_irqrestore(&chip->cap_lock, flags);
+
+	if (chip->domain_ready && chip->aiao && chip->hw_rx_ring_area) {
+		ct1105_rx0_clock_init_16k(chip);
+		memset(chip->hw_rx_ring_area, 0, HW_RING_BYTES);
+		dma_wmb();
+		hw_ready = true;
+	}
 
 	spin_lock_irqsave(&chip->cap_lock, flags);
 	chip->cap_running = false;
@@ -1565,10 +1733,7 @@ static int ct1105_pcm_cap_prepare(struct snd_pcm_substream *substream)
 	chip->cap_frac_ns = 0;
 	chip->cap_period_ns = ns_to_ktime(p_ns);
 
-	if (chip->domain_ready && chip->aiao && chip->hw_rx_ring_area) {
-		ct1105_rx0_clock_init_16k(chip);
-		memset(chip->hw_rx_ring_area, 0, HW_RING_BYTES);
-		dma_wmb();
+	if (hw_ready) {
 		writel((u32)chip->hw_rx_ring_phys, chip->aiao + RX_BUFF_SADDR);
 		ct1105_rmw(chip->aiao, RX_BUFF_SIZE, AIAO_LOW24, HW_RING_BYTES);
 		ct1105_rmw(chip->aiao, RX_BUFF_WPTR, AIAO_LOW24, 0);
@@ -1786,6 +1951,71 @@ static int ct1105_vol_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_val
 	return changed;
 }
 
+/* This control reports the requested ceiling, including while the amp is
+ * off. Never power up a quiet speaker just to apply the policy. Once set,
+ * the ceiling lasts for the lifetime of this card, including suspend. */
+static int ct1105_gain_limit_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
+{
+	struct ct1105_aiao_chip *chip = snd_kcontrol_chip(kcontrol);
+	unsigned long flags;
+
+	spin_lock_irqsave(&chip->lock, flags);
+	ucontrol->value.integer.value[0] = chip->speaker_gain_limited;
+	spin_unlock_irqrestore(&chip->lock, flags);
+	return 0;
+}
+
+static int ct1105_gain_limit_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
+{
+	struct ct1105_aiao_chip *chip = snd_kcontrol_chip(kcontrol);
+	long requested = ucontrol->value.integer.value[0];
+	unsigned long flags;
+	bool wait = false;
+	int rc = 0;
+
+	if (requested != 0 && requested != 1)
+		return -EINVAL;
+	spin_lock_irqsave(&chip->lock, flags);
+	if (!chip->amp) {
+		rc = -ENODEV;
+	} else if (!requested) {
+		rc = chip->speaker_gain_limited ? -EPERM : 0;
+	} else if (chip->speaker_suspended) {
+		rc = -EBUSY;
+	} else if (!chip->speaker_gain_limited) {
+		chip->speaker_gain_limited = true;
+		rc = 1;
+		if (chip->speaker_wanted) {
+			/* Invalidate any in-flight unmute before it can release TX.
+			 * Only the worker touches the amp, always with TX muted. */
+			if (chip->hw_tx_active && chip->aiao)
+				ct1105_rmw(chip->aiao, TX_DSP_CTRL, TX_CTRL_MUTE_EN, TX_CTRL_MUTE_EN);
+			chip->speaker_epoch++;
+			schedule_work(&chip->speaker_work);
+			wait = true;
+		}
+	}
+	spin_unlock_irqrestore(&chip->lock, flags);
+
+	if (wait) {
+		flush_work(&chip->speaker_work);
+		spin_lock_irqsave(&chip->lock, flags);
+		/* A failed verification must not roll back to the higher gain. */
+		if (chip->speaker_blocked)
+			rc = -EIO;
+		spin_unlock_irqrestore(&chip->lock, flags);
+	}
+	return rc;
+}
+
+static const struct snd_kcontrol_new ct1105_gain_limit_ctl = {
+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+	.name = "Speaker 0dB Limit",
+	.info = ct1105_sw_info,
+	.get = ct1105_gain_limit_get,
+	.put = ct1105_gain_limit_put,
+};
+
 static const struct snd_kcontrol_new ct1105_mixer_ctls[] = {
 	{
 		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
@@ -1850,6 +2080,7 @@ static int ct1105_aiao_probe(struct platform_device *pdev)
 	chip->card = card;
 	chip->amp = dev_get_platdata(&pdev->dev);
 	INIT_WORK(&chip->speaker_work, ct1105_speaker_work);
+	INIT_DELAYED_WORK(&chip->speaker_idle_work, ct1105_speaker_idle_work_fn);
 	if (chip->amp) {
 		/* Preserve microphone capture if a warm restart left the speaker's
 		 * power state unknown. Playback must verify OFF before arming. */
@@ -1918,6 +2149,11 @@ static int ct1105_aiao_probe(struct platform_device *pdev)
 		if (rc < 0)
 			goto err_free_card;
 	}
+	if (chip->amp) {
+		rc = snd_ctl_add(card, snd_ctl_new1(&ct1105_gain_limit_ctl, chip));
+		if (rc < 0)
+			goto err_free_card;
+	}
 
 	/* Bring up AIAO + I2S0 4.096 MHz MCLK at probe so CX20921 DSP has valid clocks from boot */
 	mutex_lock(&chip->domain_lock);
@@ -1925,6 +2161,8 @@ static int ct1105_aiao_probe(struct platform_device *pdev)
 		ct1105_aiao_domain_init_48k(chip);
 	mutex_unlock(&chip->domain_lock);
 
+	if (chip->domain_ready)
+		ct1105_adac_set_idle_mute(chip, true);
 	rc = snd_card_register(card);
 	if (rc < 0)
 		goto err_free_card;
@@ -1947,12 +2185,14 @@ static void ct1105_speaker_quiesce(struct ct1105_aiao_chip *chip)
 
 	if (!chip || !chip->amp)
 		return;
+	cancel_delayed_work_sync(&chip->speaker_idle_work);
 	spin_lock_irqsave(&chip->lock, flags);
 	if (!chip->speaker_suspended)
 		ct1105_speaker_stop_locked(chip);
 	chip->speaker_suspended = true;
 	schedule_work(&chip->speaker_work);
 	spin_unlock_irqrestore(&chip->lock, flags);
+	cancel_delayed_work_sync(&chip->speaker_idle_work);
 	flush_work(&chip->speaker_work);
 }
 
@@ -2010,8 +2250,10 @@ static void ct1105_aiao_remove(struct platform_device *pdev)
 		ct1105_tx2_ensure_stopped(chip);
 		ct1105_rx0_ensure_stopped(chip);
 	}
-	if (chip->amp)
+	if (chip->amp) {
+		cancel_delayed_work_sync(&chip->speaker_idle_work);
 		flush_work(&chip->speaker_work);
+	}
 	platform_set_drvdata(pdev, NULL);
 	snd_card_free(chip->card);
 }

@@ -1,11 +1,11 @@
-import java.util.Arrays;
-import org.ct1105.homepanel.tv.GenieKeyPolicy;
 import android.view.KeyEvent;
+import java.util.Arrays;
 import org.ct1105.homepanel.tv.GenieCommandPolicy;
-import org.ct1105.homepanel.tv.GenieCommandPolicy.ActionType;
-import org.ct1105.homepanel.tv.GenieCommandPolicy.CoupangRoute;
-import org.ct1105.homepanel.tv.GenieCommandPolicy.ParsedCommand;
+import org.ct1105.homepanel.tv.GenieCommandPolicy.HeaderConnection;
+import org.ct1105.homepanel.tv.GenieKeyPolicy;
+import org.ct1105.homepanel.tv.HomeRemotePolicy;
 import org.ct1105.homepanel.tv.PanelUrlPolicy;
+import org.ct1105.homepanel.tv.VolumePolicy;
 
 public class PanelUrlPolicyTest {
     private static int checks;
@@ -44,209 +44,119 @@ public class PanelUrlPolicyTest {
         check(!PanelUrlPolicy.isValidOptionalDeviceToken(new String(new char[257]).replace('\0', 'a')),
                 "Oversized 257-char token rejected");
 
-        // Verify exact header icon & media tile ordering (App Drawer removed; CHZZK & SOOP added)
+        check("설정".equals(GenieCommandPolicy.SETTINGS_LABEL), "Gear must have a spoken name");
         check(Arrays.equals(
-                new String[]{"대기 화면", "홈설정", "설정"},
-                GenieCommandPolicy.HEADER_LABELS), "Header icon order mismatch");
-        check(Arrays.equals(
-                new String[]{"유튜브", "넷플릭스", "라프텔", "쿠팡플레이", "유튜브 뮤직", "인터넷", "치지직", "SOOP"},
+                new String[]{"유튜브", "라프텔", "치지직", "SOOP", "유튜브 뮤직", "인터넷"},
                 GenieCommandPolicy.TILE_LABELS), "Media tile order mismatch");
         check(GenieCommandPolicy.TILE_DESKTOP_MODE[4] && !GenieCommandPolicy.TILE_DESKTOP_MODE[0],
                 "YouTube Music desktop mode flag mismatch");
+        check(GenieCommandPolicy.TILE_IMMERSIVE_WEB[1] && !GenieCommandPolicy.TILE_IMMERSIVE_WEB[5],
+                "Immersive web fallback flag mismatch");
 
-        // Verify "지니야" wake-word & command routing
-        ParsedCommand wakeOnly = GenieCommandPolicy.parse("지니야!", true);
-        check(wakeOnly.type == ActionType.WAKE_ONLY && wakeOnly.wakeWordMatched, "Wake-only failed");
+        int[] catalog = GenieCommandPolicy.androidTvTileOrder();
+        check(Arrays.equals(catalog, new int[]{0, 1, 2, 3, 4, 5}),
+                "Default numeric shortcuts must follow the six visible tiles");
+        check(GenieCommandPolicy.TILE_LABELS.length == catalog.length
+                && GenieCommandPolicy.TILE_PACKAGES.length == catalog.length
+                && GenieCommandPolicy.TILE_FALLBACK_URLS.length == catalog.length
+                && GenieCommandPolicy.TILE_DESKTOP_MODE.length == catalog.length
+                && GenieCommandPolicy.TILE_IMMERSIVE_WEB.length == catalog.length,
+                "All media tile fields must be indexed by the same stable IDs");
+        check(Arrays.equals(catalog, GenieCommandPolicy.restoreTileOrder(catalog, "0,1,6,2,3,4,5")),
+                "Remove retired ID 6 from the seven-tile default order");
+        for (String prior : new String[]{"6,4,0,2,5,1,3", "4,0,6,2,5,1,3", "4,0,2,5,1,3,6",
+                "6,4,0,2,5,6,1,3,6", "4,0,2,5,1,3"}) {
+            int[] migrated = GenieCommandPolicy.restoreTileOrder(catalog, prior);
+            check("4,0,2,5,1,3".equals(GenieCommandPolicy.saveTileOrder(migrated)),
+                    "Keep every other shortcut in its saved order when migrating " + prior);
+        }
+        int[] order = GenieCommandPolicy.restoreTileOrder(catalog, null);
+        check(order != catalog && Arrays.equals(order, catalog), "Default order must be an editable copy");
+        check(GenieCommandPolicy.moveTile(order, 0, 4)
+                && Arrays.equals(order, new int[]{1, 2, 3, 4, 0, 5}), "Move right without swapping");
+        check(GenieCommandPolicy.moveTile(order, 5, 0)
+                && Arrays.equals(order, new int[]{5, 1, 2, 3, 4, 0}), "Move left across the whole row");
+        for (int[] move : new int[][]{{0, 0}, {-1, 0}, {0, -1}, {6, 1}, {1, 6}}) {
+            check(!GenieCommandPolicy.moveTile(order, move[0], move[1]), "Reject invalid or unchanged move");
+        }
+        String saved = GenieCommandPolicy.saveTileOrder(order);
+        check("5,1,2,3,4,0".equals(saved), "Rejected moves leave stable tile IDs unchanged");
+        check(Arrays.equals(order, GenieCommandPolicy.restoreTileOrder(catalog, saved)), "Restore edited order");
+        check(Arrays.equals(new int[]{4, 0, 1, 2, 3, 5}, GenieCommandPolicy.restoreTileOrder(
+                catalog, "bad, 4,4,,6,99,-1,0,9999999999999")), "Skip damaged entries and append new tiles");
+        check(Arrays.equals(new int[]{1, 4, 0}, GenieCommandPolicy.restoreTileOrder(
+                new int[]{0, 1, 4}, saved)), "Stock catalog must retain only supported tiles");
+        check(Arrays.equals(catalog, GenieCommandPolicy.restoreTileOrder(catalog, "")), "Empty preference");
+        check("".equals(GenieCommandPolicy.saveTileOrder(new int[0])), "Empty catalog");
 
-        ParsedCommand ignoredAmbient = GenieCommandPolicy.parse("유튜브 틀어줘", true);
-        check(ignoredAmbient.type == ActionType.IGNORED, "Ambient speech without wake word must be ignored in standby");
+        check(Arrays.equals(new int[]{472, 262, 1880, 1054},
+                GenieCommandPolicy.fitAppWindow(472, 262, 1880, 1054)),
+                "The TV picture must fill the space between the title bar and the bedroom card baseline");
+        check(Arrays.equals(new int[]{661, 288, 1877, 972},
+                GenieCommandPolicy.fitAppWindow(659, 206, 1880, 1054)),
+                "Right panel must center a width-limited 1216x684 window");
+        check(Arrays.equals(new int[]{117, 45, 933, 504},
+                GenieCommandPolicy.fitAppWindow(73, 44, 978, 506)),
+                "Height-limited window must leave odd extra pixels on right and bottom");
+        check(Arrays.equals(new int[]{4, 7, 20, 16}, GenieCommandPolicy.fitAppWindow(4, 7, 20, 16)),
+                "Smallest exact 16:9 fit must preserve all edges");
+        check(Arrays.equals(new int[]{-9, 0, 7, 9},
+                GenieCommandPolicy.fitAppWindow(Integer.MIN_VALUE, 0, Integer.MAX_VALUE, 9)),
+                "Subtracting window edges must not overflow");
+        for (int[] r : new int[][]{{0, 0, 15, 90}, {0, 0, 160, 8}, {5, 5, 5, 50},
+                {5, 5, 50, 5}, {50, 5, 5, 50}, {5, 50, 50, 5}}) {
+            check(GenieCommandPolicy.fitAppWindow(r[0], r[1], r[2], r[3]) == null,
+                    "Reject undersized, empty or inverted bounds " + Arrays.toString(r));
+        }
 
-        ParsedCommand yt = GenieCommandPolicy.parse("지니야 유튜브 틀어줘", true);
-        check(yt.type == ActionType.LAUNCH_TILE && yt.tileIndex == 0, "Wake + YouTube failed");
-
-        ParsedCommand ytm = GenieCommandPolicy.parse("지니야, 유튜브 뮤직 틀어 줘!", true);
-        check(ytm.type == ActionType.LAUNCH_TILE && ytm.tileIndex == 4, "Wake + YouTube Music must route to index 4");
-
-        ParsedCommand nf = GenieCommandPolicy.parse("지니야 넷플릭스 켜줘", true);
-        check(nf.type == ActionType.LAUNCH_TILE && nf.tileIndex == 1, "Wake + Netflix failed");
-
-        ParsedCommand lf = GenieCommandPolicy.parse("지니야 라프텔 열어줘", true);
-        check(lf.type == ActionType.LAUNCH_TILE && lf.tileIndex == 2, "Wake + Laftel failed");
-
-        ParsedCommand cp = GenieCommandPolicy.parse("지니야 쿠팡플레이 실행해줘", true);
-        check(cp.type == ActionType.LAUNCH_TILE && cp.tileIndex == 3, "Wake + Coupang Play failed");
-
-        ParsedCommand web = GenieCommandPolicy.parse("지니야 인터넷 열어", true);
-        check(web.type == ActionType.LAUNCH_TILE && web.tileIndex == 5, "Wake + Internet failed");
-
-        ParsedCommand chzzk = GenieCommandPolicy.parse("지니야 치지직 틀어줘", true);
-        check(chzzk.type == ActionType.LAUNCH_TILE && chzzk.tileIndex == 6, "Wake + CHZZK failed");
-
-        ParsedCommand soop = GenieCommandPolicy.parse("지니야 SOOP 틀어줘", true);
-        check(soop.type == ActionType.LAUNCH_TILE && soop.tileIndex == 7 && "SOOP".equals(soop.argument),
-                "Wake + SOOP failed");
-
-        ParsedCommand soopKo = GenieCommandPolicy.parse("지니야 숲 열어줘", true);
-        check(soopKo.type == ActionType.LAUNCH_TILE && soopKo.tileIndex == 7, "Wake + 숲 alias failed");
-
-        ParsedCommand afreeca = GenieCommandPolicy.parse("지니야 아프리카티비 틀어줘", true);
-        check(afreeca.type == ActionType.LAUNCH_TILE && afreeca.tileIndex == 7, "Wake + AfreecaTV alias failed");
-
-        ParsedCommand appDrawer = GenieCommandPolicy.parse("지니야 앱서랍 열어줘", true);
-        check(appDrawer.type == ActionType.OPEN_APP_DRAWER, "Wake + App drawer failed");
-
-        ParsedCommand idle = GenieCommandPolicy.parse("지니야 대기 화면", true);
-        check(idle.type == ActionType.SHOW_IDLE, "Wake + Idle failed");
-
-        ParsedCommand homeCfg = GenieCommandPolicy.parse("지니야 홈설정 열어줘", true);
-        check(homeCfg.type == ActionType.OPEN_HOME_SETTINGS, "Wake + Home settings failed");
-
-        ParsedCommand status = GenieCommandPolicy.parse("지니야 연결 상태 확인", true);
-        check(status.type == ActionType.CHECK_STATUS, "Wake + Status check failed");
-
-        ParsedCommand sysCfg = GenieCommandPolicy.parse("지니야 설정 열어줘", true);
-        check(sysCfg.type == ActionType.OPEN_ANDROID_SETTINGS, "Wake + Android settings failed");
-
-        ParsedCommand retHome = GenieCommandPolicy.parse("지니야 홈패널로 복귀", true);
-        check(retHome.type == ActionType.RETURN_HOME_PANEL, "Wake + Return home failed");
-
-        ParsedCommand search = GenieCommandPolicy.parse("지니야 오늘 서울 날씨 검색해줘", true);
-        check(search.type == ActionType.WEB_SEARCH && "오늘 서울 날씨".equals(search.argument),
-                "Wake + Web search query failed: " + search.argument);
-
-        ParsedCommand manualDirect = GenieCommandPolicy.parse("넷플릭스", false);
-        check(manualDirect.type == ActionType.LAUNCH_TILE && manualDirect.tileIndex == 1,
-                "Manual mic button without wake prefix failed");
-
-        // Phonetic homophone wake words ("진이야", "진희야") & Smart Home voice commands
-        ParsedCommand homophoneYt = GenieCommandPolicy.parse("진이야 유튜브 틀어줘", true);
-        check(homophoneYt.type == ActionType.LAUNCH_TILE && homophoneYt.tileIndex == 0,
-                "Homophone wake word 진이야 failed");
-
-        ParsedCommand acOn = GenieCommandPolicy.parse("지니야 거실 에어컨 켜줘", true);
-        check(acOn.type == ActionType.RUN_SCENE && "scene.geosil_eeokeon_kyeogi".equals(acOn.argument),
-                "Living AC on voice command failed");
-
-        ParsedCommand acTemp = GenieCommandPolicy.parse("지니야 거실 에어컨 24도로 맞춰줘", true);
-        check(acTemp.type == ActionType.SET_AIRCON_TEMP && "geosil:24".equals(acTemp.argument),
-                "Living AC temp voice command failed: " + acTemp.argument);
-
-        ParsedCommand bedAcOff = GenieCommandPolicy.parse("지니야 안방 에어컨 꺼줘", true);
-        check(bedAcOff.type == ActionType.RUN_SCENE && "scene.anbang_eeokeon_ggeugi".equals(bedAcOff.argument),
-                "Bedroom AC off voice command failed");
-
-        ParsedCommand purifierOff = GenieCommandPolicy.parse("지니야 공기청정기 꺼줘", true);
-        check(purifierOff.type == ActionType.CONTROL_PURIFIER && "turn_off".equals(purifierOff.argument),
-                "Air purifier off voice command failed");
-
-        ParsedCommand awayMode = GenieCommandPolicy.parse("지니야 외출 모드 실행해줘", true);
-        check(awayMode.type == ActionType.RUN_ROUTINE && "away".equals(awayMode.argument),
-                "Away routine voice command failed");
-
-        ParsedCommand fanOn = GenieCommandPolicy.parse("지니야 선풍기 켜줘", true);
-        check(fanOn.type == ActionType.CONTROL_FAN && "turn_on".equals(fanOn.argument),
-                "Fan on voice command failed");
-
-        ParsedCommand fanOsc = GenieCommandPolicy.parse("지니야 선풍기 회전 켜줘", true);
-        check(fanOsc.type == ActionType.CONTROL_FAN && "oscillate".equals(fanOsc.argument),
-                "Fan oscillate voice command failed");
-
-        ParsedCommand fanOff = GenieCommandPolicy.parse("선풍기 꺼줘", false);
-        check(fanOff.type == ActionType.CONTROL_FAN && "turn_off".equals(fanOff.argument),
-                "Fan off voice command failed");
-
-        // Startup volume memory & non-zero floor checks
-        check("net.laftel.tvapp.gts".equals(GenieCommandPolicy.TILE_PACKAGES[2][0]),
-                "Laftel Android TV package must be first priority");
+        // Media package priority checks
         check("org.smarttube.stable".equals(GenieCommandPolicy.TILE_PACKAGES[0][0]),
                 "YouTube must prefer SmartTube Android TV app");
-        check("com.metrolist.music".equals(GenieCommandPolicy.TILE_PACKAGES[4][0]),
-                "YouTube Music must prefer Metrolist app");
+        check("net.laftel.tvapp.gts".equals(GenieCommandPolicy.TILE_PACKAGES[1][0]),
+                "Laftel Android TV package must be first priority");
+        check("com.navercorp.game.android.community".equals(GenieCommandPolicy.TILE_PACKAGES[2][0]),
+                "CHZZK tile must launch official CHZZK Android TV package");
+        check("kr.co.afreecatv.atv".equals(GenieCommandPolicy.TILE_PACKAGES[3][0]),
+                "SOOP tile must prefer official SOOP Android TV package");
+        String tvMetrolist = "com.metrolist.music.ct1105";
+        String originalMetrolist = "com.metrolist.music";
+        check(tvMetrolist.equals(GenieCommandPolicy.TILE_PACKAGES[4][0])
+                && originalMetrolist.equals(GenieCommandPolicy.TILE_PACKAGES[4][1]),
+                "YouTube Music must try TV Metrolist first and fall back to the original app");
         check("org.ct1105.homebrowser.tv".equals(GenieCommandPolicy.TILE_PACKAGES[5][0]),
                 "Internet tile must launch HomeBrowserTV app directly");
-        check("com.navercorp.game.android.community".equals(GenieCommandPolicy.TILE_PACKAGES[6][0]),
-                "CHZZK tile must launch official CHZZK Android TV package");
-        check("kr.co.afreecatv.atv".equals(GenieCommandPolicy.TILE_PACKAGES[7][0]),
-                "SOOP tile must prefer official SOOP Android TV package");
-        check(Arrays.equals(new String[]{"com.coupang.mobile.play"}, GenieCommandPolicy.TILE_PACKAGES[3]),
-                "Coupang must use the official app before the web fallback");
-        check(Arrays.equals(new CoupangRoute[]{CoupangRoute.WEBSITE, CoupangRoute.PLAY_STORE},
-                GenieCommandPolicy.coupangFallbackRoutes(false)), "Missing or untrusted app must offer official site and Play");
-        check(Arrays.equals(new CoupangRoute[]{CoupangRoute.WEBSITE, CoupangRoute.PLAY_STORE, CoupangRoute.MOBILE},
-                GenieCommandPolicy.coupangFallbackRoutes(true)), "Mobile-only install must retain the official TV store route");
-        check("https://play.google.com/store/apps/details?id=com.coupang.mobile.play".equals(
-                GenieCommandPolicy.COUPANG_PLAY_STORE_URL), "Play handoff must identify the publisher's package");
-        check(GenieCommandPolicy.TILE_IMMERSIVE_WEB[3] && GenieCommandPolicy.TILE_DESKTOP_MODE[3],
-                "Coupang Play web fallback must use desktop + immersive mode");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveSpeakerStartupVolume(13, 15, 25) == 13,
+
+        // Startup volume memory & non-zero floor checks
+        check(VolumePolicy.resolveSpeakerStartupVolume(13, 15, 25) == 13,
                 "Use the last speaker level when the launcher missed a change");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveSpeakerStartupVolume(0, 11, 25) == 11,
+        check(VolumePolicy.resolveSpeakerStartupVolume(0, 11, 25) == 11,
                 "Restore the remembered level after starting muted");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveSpeakerStartupVolume(-1, -1, 25) > 0,
+        check(VolumePolicy.resolveSpeakerStartupVolume(-1, -1, 25) > 0,
                 "Start above zero on a fresh install");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveStartupVolume(-1, 25) == 15,
+        check(VolumePolicy.resolveStartupVolume(-1, 25) == 15,
                 "Fresh boot volume should default to 15/25 (60%)");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveStartupVolume(0, 25) == 15,
+        check(VolumePolicy.resolveStartupVolume(0, 25) == 15,
                 "Zero saved volume must never start at 0");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveStartupVolume(18, 25) == 18,
+        check(VolumePolicy.resolveStartupVolume(18, 25) == 18,
                 "Saved non-zero volume 18 must be restored");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveStartupVolume(3, 25) == 3,
+        check(VolumePolicy.resolveStartupVolume(3, 25) == 3,
                 "Saved low non-zero volume 3 must be restored");
-        check(org.ct1105.homepanel.tv.VolumePolicy.resolveStartupVolume(99, 25) == 25,
+        check(VolumePolicy.resolveStartupVolume(99, 25) == 25,
                 "Saved volume exceeding max must clamp to max");
-        check(!org.ct1105.homepanel.tv.VolumePolicy.shouldPersistVolume(0, false),
+        check(!VolumePolicy.shouldPersistVolume(0, false),
                 "Volume 0 must not overwrite remembered non-zero volume");
-        check(!org.ct1105.homepanel.tv.VolumePolicy.shouldPersistVolume(14, true),
+        check(!VolumePolicy.shouldPersistVolume(14, true),
                 "Muted state must not overwrite remembered non-zero volume");
-        check(org.ct1105.homepanel.tv.VolumePolicy.shouldPersistVolume(14, false),
+        check(VolumePolicy.shouldPersistVolume(14, false),
                 "Unmuted positive volume must persist");
 
-        int genie = KeyEvent.KEYCODE_MACRO_4;
-        check(!GenieKeyPolicy.isVoicePress(genie, KeyEvent.ACTION_DOWN, 0, false, true), "Wake G is silent");
-        check(!GenieKeyPolicy.isVoicePress(genie, KeyEvent.ACTION_UP, 0, false, true), "Wake release is silent");
-        check(GenieKeyPolicy.isVoicePress(genie, KeyEvent.ACTION_DOWN, 0, false, false), "Immediate next G starts voice");
-        check(GenieKeyPolicy.isVoicePress(genie, KeyEvent.ACTION_DOWN, 0, false, false), "Two awake presses remain independent");
-        check(!GenieKeyPolicy.isVoicePress(genie, KeyEvent.ACTION_UP, 0, false, false), "Release cannot launch twice");
-        check(!GenieKeyPolicy.isVoicePress(genie, KeyEvent.ACTION_DOWN, 1, false, false), "Held G is silent");
-        check(!GenieKeyPolicy.isVoicePress(genie, KeyEvent.ACTION_DOWN, 0, true, false), "Canceled G is silent");
-        check(!GenieKeyPolicy.isVoicePress(KeyEvent.KEYCODE_F12, KeyEvent.ACTION_DOWN, 0, false, false), "Ordinary F12 stays independent");
-
-        // "지니야" standby retry pacing: HOME resumes before user 0 is unlocked and before a late voice service
-        check(GenieCommandPolicy.wakeRetryDelayMs(600L, 0) == 600L && GenieCommandPolicy.wakeRetryDelayMs(8000L, 0) == 8000L,
-                "A session that was listening keeps its usual re-arm delay");
-        long[] wakeBackoff = {1000L, 2000L, 4000L, 8000L, 15000L, 15000L};
-        for (int failed = 1; failed <= wakeBackoff.length; failed++) {
-            check(GenieCommandPolicy.wakeRetryDelayMs(0L, failed) == wakeBackoff[failed - 1],
-                    "Unexpected standby retry delay after " + failed + " failed starts");
-        }
-        check(GenieCommandPolicy.wakeRetryDelayMs(600L, 1) == 1000L && GenieCommandPolicy.wakeRetryDelayMs(600L, 9) == 15000L,
-                "A recognizer that never got ready must not be retried at the 600ms listening pace");
-        check(GenieCommandPolicy.wakeRetryDelayMs(8000L, 1) == 8000L && GenieCommandPolicy.wakeRetryDelayMs(8000L, 9) == 15000L,
-                "Microphone errors keep at least their 8s delay");
-        check(GenieCommandPolicy.wakeRetryDelayMs(0L, Integer.MAX_VALUE) == GenieCommandPolicy.WAKE_RETRY_MAX_MS,
-                "Standby retry never gives up and never slows below one look per 15s");
-        for (long usableAtMs : new long[]{0L, 2000L, 6000L, 20000L, 47000L, 600000L}) {
-            long now = 450L; // first look after onResume
-            int failed = 0;
-            int looksInFirstMinute = 1;
-            boolean spins = false;
-            while (now < usableAtMs) {
-                long delay = GenieCommandPolicy.wakeRetryDelayMs(0L, ++failed);
-                spins |= delay < 1000L;
-                now += delay;
-                if (now <= 60000L) looksInFirstMinute++;
-            }
-            check(!spins && looksInFirstMinute <= 8, "Standby retry must not spin while the recognizer is unusable");
-            check(now - usableAtMs <= GenieCommandPolicy.WAKE_RETRY_MAX_MS,
-                    "Standby must arm within 15s of the recognizer becoming usable at " + usableAtMs + "ms");
-        }
         // Background heavy media eviction policy for 1.9 GB RAM protection
         java.util.List<String> evictForLaftel = GenieCommandPolicy.backgroundMediaPackagesToEvict("net.laftel.tvapp.gts");
         check(!evictForLaftel.contains("net.laftel.tvapp.gts"), "Target Laftel package must never evict itself");
         check(evictForLaftel.contains("org.smarttube.stable")
-                && evictForLaftel.contains("com.metrolist.music")
+                && !evictForLaftel.contains("com.metrolist.music")
                 && evictForLaftel.contains("org.ct1105.homebrowser.tv"),
-                "Launching Laftel must evict competing background video/music/browser apps");
+                "Launching Laftel must preserve the background music queue");
         java.util.List<String> evictForYt = GenieCommandPolicy.backgroundMediaPackagesToEvict("org.smarttube.stable");
         check(!evictForYt.contains("org.smarttube.stable") && evictForYt.contains("net.laftel.tvapp.gts"),
                 "Launching SmartTube must evict background Laftel without evicting itself");
@@ -265,6 +175,16 @@ public class PanelUrlPolicyTest {
                 && !homeResumeEvict.contains("me.knighthat.kreate"),
                 "Returning to Home must preserve background music playback");
 
+        for (String pkg : GenieCommandPolicy.TILE_PACKAGES[4]) {
+            check(GenieCommandPolicy.isMusicPackage(pkg) && !homeResumeEvict.contains(pkg)
+                    && !evictForLaftel.contains(pkg), "Protect music during home/app changes");
+            check(GenieCommandPolicy.scoreMediaSessionCandidate(pkg, 2, "track") > 0,
+                    "Paused music queue must remain accessible without auto-playing");
+        }
+        check(!GenieCommandPolicy.backgroundMediaPackagesToEvict(tvMetrolist).contains(originalMetrolist)
+                && !GenieCommandPolicy.backgroundMediaPackagesToEvict(originalMetrolist).contains(tvMetrolist),
+                "Switching between Metrolist builds must preserve both queues");
+
         // Adaptive panel HTTP polling backoff checks
         check(GenieCommandPolicy.panelPollDelayMs(false, 0, 0, false) == 60000L,
                 "Unconfigured panel must poll only every 60s");
@@ -280,22 +200,47 @@ public class PanelUrlPolicyTest {
         check(GenieCommandPolicy.panelPollDelayMs(true, 0, 4, false) == 30000L,
                 "4+ unchanged snapshots without live countdown must relax to 30s");
         check(GenieCommandPolicy.panelPollDelayMs(true, 0, 10, true) == 15000L,
-                "Washer live countdown must keep 15s cadence even on unchanged bodyDigest");
+                "Washer live countdown must keep 15s cadence even on unchanged uiDigest");
         check(GenieCommandPolicy.IDLE_SCREEN_BRIGHTNESS > 0.0f && GenieCommandPolicy.IDLE_SCREEN_BRIGHTNESS <= 0.15f,
                 "Idle clock brightness must dim panel without turning display off");
 
-        // GenieKeyPolicy GLOBAL_BUTTON Home recovery checks
-        check(GenieKeyPolicy.isGlobalHomePress(null), "Absent KEY_EVENT extra must trigger Home recovery");
-        check(GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_DOWN, 0, false),
-                "Initial KEYCODE_MACRO_4 ACTION_DOWN must trigger Home recovery");
-        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_UP, 0, false),
-                "KEYCODE_MACRO_4 ACTION_UP must not double-trigger Home recovery");
-        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_DOWN, 1, false),
-                "Held KEYCODE_MACRO_4 repeat must not spam Home recovery");
-        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(genie, KeyEvent.ACTION_DOWN, 0, true),
-                "Canceled KEYCODE_MACRO_4 must not trigger Home recovery");
-        check(!GenieKeyPolicy.isGlobalHomeKeyEvent(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.ACTION_DOWN, 0, false),
-                "Unrelated keyCode must not trigger Home recovery");
+        check(GenieKeyPolicy.target(102) == GenieKeyPolicy.Target.RESERVED,
+                "Genie must not open settings or launch a voice provider");
+        for (int scan : new int[] {116, 142}) {
+            check(GenieKeyPolicy.target(scan) == GenieKeyPolicy.Target.CLOCK,
+                    "KT power must reach the standby clock: " + scan);
+        }
+        for (int scan : new int[] {582, 428, 0}) {
+            check(GenieKeyPolicy.target(scan) == GenieKeyPolicy.Target.ANDROID_SETTINGS,
+                    "Preserve Android Settings for scan " + scan);
+        }
+        String ir = "hix5hd2-ir";
+        int menu = KeyEvent.KEYCODE_MENU;
+        int green = KeyEvent.KEYCODE_PROG_GREEN;
+        check(HomeRemotePolicy.shortcut(ir, menu, 139) == HomeRemotePolicy.HOME, "TV screen returns home");
+        check(HomeRemotePolicy.shortcut(ir, green, 399) == HomeRemotePolicy.ANDROID_SETTINGS,
+                "Three lines open Android Settings");
+        for (String other : new String[] {null, "USB keyboard", "Bluetooth remote"}) {
+            check(HomeRemotePolicy.shortcut(other, menu, 139) == HomeRemotePolicy.NONE, "Preserve keyboard MENU");
+            check(HomeRemotePolicy.shortcut(other, green, 399) == HomeRemotePolicy.NONE, "Preserve other green keys");
+        }
+        check(HomeRemotePolicy.shortcut(ir, menu, 399) == HomeRemotePolicy.NONE, "Reject wrong menu scan");
+        check(HomeRemotePolicy.shortcut(ir, green, 139) == HomeRemotePolicy.NONE, "Reject wrong green scan");
+        check(HomeRemotePolicy.shortcut(ir, KeyEvent.KEYCODE_BACK, 174) == HomeRemotePolicy.NONE,
+                "Leave X to the global key filter");
+
+        int genie = KeyEvent.KEYCODE_MACRO_4;
+        check(!GenieKeyPolicy.isShortcutPress(null), "Ignore missing global key");
+        check(GenieKeyPolicy.isShortcutEvent(genie, KeyEvent.ACTION_DOWN, 0, false),
+                "Initial KEYCODE_MACRO_4 ACTION_DOWN must trigger a shortcut");
+        check(!GenieKeyPolicy.isShortcutEvent(genie, KeyEvent.ACTION_UP, 0, false),
+                "KEYCODE_MACRO_4 ACTION_UP must not double-trigger a shortcut");
+        check(!GenieKeyPolicy.isShortcutEvent(genie, KeyEvent.ACTION_DOWN, 1, false),
+                "Held KEYCODE_MACRO_4 repeat must not repeat a shortcut");
+        check(!GenieKeyPolicy.isShortcutEvent(genie, KeyEvent.ACTION_DOWN, 0, true),
+                "Canceled KEYCODE_MACRO_4 must not trigger a shortcut");
+        check(!GenieKeyPolicy.isShortcutEvent(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.ACTION_DOWN, 0, false),
+                "Unrelated keyCode must not trigger a shortcut");
 
         // Brightness 10%..100% <-> PWM 26..255 mapping checks
         check(GenieCommandPolicy.brightnessPercentToPwm(10) == 26, "10% brightness must map to PWM 26");
@@ -324,6 +269,95 @@ public class PanelUrlPolicyTest {
         }
         check(sawMinX && sawMaxX && sawMinY && sawMaxY, "Idle pixel shift must span full ±24dp × ±16dp envelope");
 
-        System.out.println(checks + " HomePanelTV URL, Genie voice, & VolumePolicy cases passed");
+        check(GenieCommandPolicy.headerConnection(false, null) == HeaderConnection.UNCONFIGURED,
+                "Missing panel configuration must have its own setup prompt");
+        check(GenieCommandPolicy.headerConnection(true, null) == HeaderConnection.CONNECTING,
+                "Waiting for the first response must not show an HA failure");
+        HeaderConnection failed = GenieCommandPolicy.headerConnection(true, false);
+        check(failed == HeaderConnection.FAILED && failed.compactMusic && failed.label.contains("HA 연동 실패"),
+                "HA disconnect must reserve room for the failure badge and minimize music");
+        HeaderConnection online = GenieCommandPolicy.headerConnection(true, true);
+        check(online == HeaderConnection.ONLINE && !online.compactMusic && online.label.isEmpty(),
+                "Live HA restores the full music slot even if a device integration fails");
+        check("♪".equals(GenieCommandPolicy.playbackSymbol(true)), "Playing track status");
+        check("Ⅱ".equals(GenieCommandPolicy.playbackSymbol(false)), "Paused track status");
+        String longTitle = "달빛 아래 긴 노래 제목 (Acoustic Live Version, Remastered 2026) 🎵";
+        check((longTitle + " · 가수").equals(GenieCommandPolicy.formatNowPlayingLabel(longTitle, "가수")),
+                "Pass the entire title and artist through for the marquee");
+
+        // Now-Playing metadata normalization, formatting & event-driven session priority checks
+        check("밤양갱 · 비비".equals(GenieCommandPolicy.formatNowPlayingLabel("  밤양갱 \n ", " 비비\t")),
+                "Title + artist must collapse whitespace and join with middot separator");
+        check("Supernova".equals(GenieCommandPolicy.formatNowPlayingLabel("Supernova", null)),
+                "Missing artist must format as title alone");
+        check("Supernova".equals(GenieCommandPolicy.formatNowPlayingLabel("Supernova", "   ")),
+                "Blank artist must format as title alone");
+        check("IU".equals(GenieCommandPolicy.formatNowPlayingLabel("IU", "iu")),
+                "Identical title and artist (case-insensitive) must not duplicate");
+        check("".equals(GenieCommandPolicy.formatNowPlayingLabel(null, "비비")),
+                "Null title must yield empty label so pill hides");
+        check("".equals(GenieCommandPolicy.formatNowPlayingLabel("  \n\t ", "비비")),
+                "Whitespace-only title must yield empty label so pill hides");
+
+        check(GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_PLAYING)
+                && GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_BUFFERING)
+                && GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_SKIPPING_TO_NEXT),
+                "Playing, buffering, and skipping states must count as active playback");
+        check(!GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_PAUSED)
+                && !GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_STOPPED)
+                && !GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_NONE)
+                && !GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_ERROR),
+                "Paused, stopped, none, and error states must not count as active playback");
+
+        int metrolistPlaying = GenieCommandPolicy.scoreMediaSessionCandidate(
+                "com.metrolist.music", GenieCommandPolicy.PLAYBACK_STATE_PLAYING, "밤양갱 · 비비");
+        int otherPlaying = GenieCommandPolicy.scoreMediaSessionCandidate(
+                "org.smarttube.stable", GenieCommandPolicy.PLAYBACK_STATE_PLAYING, "Live Stream");
+        int metrolistBuffering = GenieCommandPolicy.scoreMediaSessionCandidate(
+                "com.metrolist.music", GenieCommandPolicy.PLAYBACK_STATE_BUFFERING, "밤양갱 · 비비");
+        int metrolistPaused = GenieCommandPolicy.scoreMediaSessionCandidate(
+                "com.metrolist.music", GenieCommandPolicy.PLAYBACK_STATE_PAUSED, "밤양갱 · 비비");
+        check(metrolistPlaying > otherPlaying && metrolistBuffering > otherPlaying,
+                "Playing/buffering Metrolist must take priority over other active sessions");
+        check(metrolistPlaying > metrolistBuffering,
+                "A playing track must beat another buffering music session regardless of list order");
+        for (int state : new int[]{GenieCommandPolicy.PLAYBACK_STATE_PLAYING,
+                GenieCommandPolicy.PLAYBACK_STATE_BUFFERING, GenieCommandPolicy.PLAYBACK_STATE_SKIPPING_TO_NEXT,
+                GenieCommandPolicy.PLAYBACK_STATE_PAUSED}) {
+            check(GenieCommandPolicy.scoreMediaSessionCandidate(tvMetrolist, state, "track")
+                    > GenieCommandPolicy.scoreMediaSessionCandidate(originalMetrolist, state, "track"),
+                    "Prefer the TV Metrolist controller when playback states match");
+        }
+        check(metrolistPlaying > GenieCommandPolicy.scoreMediaSessionCandidate(
+                tvMetrolist, GenieCommandPolicy.PLAYBACK_STATE_BUFFERING, "track")
+                && metrolistPlaying > GenieCommandPolicy.scoreMediaSessionCandidate(
+                tvMetrolist, GenieCommandPolicy.PLAYBACK_STATE_PAUSED, "track"),
+                "Keep controls on the playing original app while the TV build is inactive or buffering");
+        check(GenieCommandPolicy.scoreMediaSessionCandidate(
+                tvMetrolist, GenieCommandPolicy.PLAYBACK_STATE_STOPPED, "track") < 0,
+                "A stopped TV session must not intercept media controls");
+        for (String pkg : GenieCommandPolicy.TILE_PACKAGES[4]) {
+            check(GenieCommandPolicy.scoreMediaSessionCandidate(
+                    pkg, GenieCommandPolicy.PLAYBACK_STATE_PLAYING, longTitle) > otherPlaying,
+                    "Every YouTube Music client must outrank active video");
+        }
+        check(otherPlaying > metrolistPaused,
+                "Actively playing session must outrank paused Metrolist");
+        check(metrolistPaused > 0,
+                "Paused Metrolist with track metadata must remain visible for quick resume");
+        check(GenieCommandPolicy.scoreMediaSessionCandidate(
+                "org.smarttube.stable", GenieCommandPolicy.PLAYBACK_STATE_PAUSED, "Video") < 0,
+                "Paused non-Metrolist video sessions must hide from Now-Playing pill");
+        check(GenieCommandPolicy.scoreMediaSessionCandidate(
+                "com.metrolist.music", GenieCommandPolicy.PLAYBACK_STATE_STOPPED, "밤양갱 · 비비") < 0,
+                "Stopped Metrolist session must hide Now-Playing pill");
+        check(GenieCommandPolicy.scoreMediaSessionCandidate(
+                "com.metrolist.music", GenieCommandPolicy.PLAYBACK_STATE_ERROR, "밤양갱 · 비비") < 0,
+                "Error Metrolist session must hide Now-Playing pill");
+        check(GenieCommandPolicy.scoreMediaSessionCandidate(
+                "com.metrolist.music", GenieCommandPolicy.PLAYBACK_STATE_PLAYING, "") < 0,
+                "Empty track title must always hide Now-Playing pill");
+
+        System.out.println(checks + " HomePanelTV URL, protocol, & VolumePolicy cases passed");
     }
 }

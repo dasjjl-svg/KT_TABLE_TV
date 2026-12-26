@@ -16,6 +16,35 @@ TARGET_ROOT = HERE.parent.parent
 
 
 class V7ContractTests(unittest.TestCase):
+    def test_v7_bt2_preserves_panel_and_delays_one_request_until_display_ready(self) -> None:
+        recipe = (HERE / "build_ct1105_v7_kernel.sh").read_text()
+        name = "hisi_ct1105_usb_init.c"
+        original = (HERE / "drivers" / name).read_text()
+        self.assertIn('cp "$SB_K/ct1105-bt2.dtsi" "$WORK_HOST/inputs/"', recipe)
+        self.assertLess(recipe.index('cp "$SB_K/drivers/' + name), recipe.index("ct1105-bt2.patch"))
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = Path(tmp) / name
+            staged.write_text(original)
+            subprocess.run(["patch", "-s", "-f", "-F", "0", "-p2", "-d", tmp],
+                           input=(HERE / "drivers/ct1105-bt2.patch").read_bytes(), check=True)
+            driver = staged.read_text()
+        panel = " * The front panel uses BOTH"
+        self.assertEqual(driver[driver.index(panel):], original[original.index(panel):])
+        self.assertIn("writel(readl(g3 + PL061_GPIO_DIR) | 0x11U,", driver)
+        self.assertNotIn("writel(0x04U, g3 +", driver)
+        self.assertIn("atomic_cmpxchg(&bt2_attempted, 0, 1)", driver)
+        self.assertIn("!bus.root || bus.attached", driver)
+        dts = (HERE / "hi3798cv200-ct1105-sb-v7-usb2hs.dts").read_text()
+        self.assertTrue(dts.rstrip().endswith('#include "ct1105-bt2.dtsi"'))
+        pins = " ".join((HERE / "ct1105-bt2.dtsi").read_text().split())
+        self.assertIn("&range 24 2 1 &range 26 1 2 &range 27 1 1", pins)
+        script = (HERE / "display_v7_prepare.sh").read_text()
+        self.assertLess(script.index("v7 native VDP KMS ready"), script.index("bt2_main()"))
+        self.assertEqual(script.count("bt2_main || :"), 1)
+        self.assertIn('while [ "$bt2_i" -lt 100 ]', script)
+        self.assertIn('getprop init.svc.mediaextractor', script)
+        self.assertIn('for bt2_hci in /sys/class/bluetooth/hci*', script)
+
     def test_codec_wrapper_dependencies_reject_the_avc_abi_for_hevc(self) -> None:
         recipe = (HERE / "build_ct1105_v7_hals.sh").read_text()
         guard = recipe.split("# Check the actual dependencies emitted", 1)[1].split("\n", 1)[1]
@@ -59,8 +88,10 @@ class V7ContractTests(unittest.TestCase):
         self.assertIn('"ct1105_amp_ctl": amp_ctl', producer)
         self.assertIn("verify_preinit(amp_ctl.read_bytes())", producer)
         self.assertIn("verify_ext4_payload(userdata, {**patches", producer)
-        for boot in ("voice_boot.sh", "display_v7_prepare.sh"):
-            self.assertNotIn("ct1105_amp_ctl", (HERE / boot).read_text())
+        self.assertNotIn("ct1105_amp_ctl", (HERE / "display_v7_prepare.sh").read_text())
+        for line in (HERE / "voice_boot.sh").read_text().splitlines():
+            if "ct1105_amp_ctl" in line:
+                self.assertTrue(line.strip().startswith('"$patches/ct1105_amp_ctl" \\') or "rm -f" in line, line)
 
     def test_vdp_kms_driver_hardware_invariants(self) -> None:
         drv = (HERE / "drivers/drm_ct1105_vdp.c").read_text(encoding="utf-8")
@@ -83,8 +114,8 @@ class V7ContractTests(unittest.TestCase):
     def test_v7_dts_vdp_and_cma_contracts(self) -> None:
         dts = (HERE / "hi3798cv200-ct1105-sb-v7-usb2hs.dts").read_text(encoding="utf-8")
         self.assertIn("/delete-node/ framebuffer@3e000000;", dts)
-        self.assertIn("linux,cma@28000000", dts)
-        self.assertIn("reg = <0x0 0x28000000 0x0 0x0e000000>;", dts)
+        self.assertIn("linux,cma@20000000", dts)
+        self.assertIn("reg = <0x0 0x20000000 0x0 0x14000000>;", dts)
         self.assertIn("reusable;", dts)
         self.assertIn("linux,cma-default;", dts)
         self.assertIn('compatible = "hisilicon,hi3798cv200-vdp";', dts)
@@ -110,6 +141,7 @@ class V7ContractTests(unittest.TestCase):
         expected = {
             "c2.ct1105.avc.decoder": "video/avc",
             "c2.ct1105.hevc.decoder": "video/hevc",
+            "c2.ct1105.vp8.decoder": "video/x-vnd.on2.vp8",
             "c2.ct1105.vp9.decoder": "video/x-vnd.on2.vp9",
             "c2.ct1105.av1.decoder": "video/av01",
         }
@@ -117,20 +149,30 @@ class V7ContractTests(unittest.TestCase):
             self.assertIn(name, decoders)
             el = decoders[name]
             self.assertEqual(el.attrib.get("type"), mime)
-            self.assertEqual(el.attrib.get("rank"), "8")
+            self.assertEqual(el.attrib.get("rank"), "6" if name == "c2.ct1105.av1.decoder" else "8")
             self.assertIsNotNone(el.find('Attribute[@name="software-codec"]'))
 
         perf_xml = HERE / "tools/media_codecs_performance_v7.xml"
         perf_root = ET.parse(perf_xml).getroot()
         self.assertEqual(perf_root.tag, "MediaCodecs")
-        perf_names = {el.attrib["name"] for el in perf_root.findall("./Decoders/MediaCodec")}
-        self.assertTrue(perf_names.issubset(expected))
+        # Keep historical measurements attached to their original decoders.
+        # VP8 has no published measurement set in this XML yet.
+        perf_expected = dict(expected)
+        del perf_expected["c2.ct1105.vp8.decoder"]
+        perf_expected["c2.android.av1-dav1d.decoder"] = perf_expected.pop("c2.ct1105.av1.decoder")
+        entries = perf_root.findall("./Decoders/MediaCodec")
+        self.assertEqual({el.attrib["name"]: el.attrib["type"] for el in entries}, perf_expected)
+        self.assertEqual(len(entries), len(perf_expected))
+        for entry in entries:
+            self.assertEqual(entry.get("update"), "true")
+            self.assertIsNotNone(entry.find('Limit[@name="measured-frame-rate-1280x720"]'))
 
     def test_c2_service_source_contracts(self) -> None:
         src = (HERE / "tools/ct1105_c2_service.cpp").read_text(encoding="utf-8")
         for dec in (
             "c2.ct1105.avc.decoder",
             "c2.ct1105.hevc.decoder",
+            "c2.ct1105.vp8.decoder",
             "c2.ct1105.vp9.decoder",
             "c2.ct1105.av1.decoder",
         ):
@@ -153,12 +195,12 @@ class V7ContractTests(unittest.TestCase):
         # Prefers HDMI-A-1 (hisi-vdp) before Unknown-1 (simpledrm fallback)
         self.assertLess(txt.index("card0-HDMI-A-1/status"), txt.index("card0-Unknown-1/status"))
 
-    def test_vdp_v0_overlay_defaults_off_unless_explicitly_forced(self) -> None:
+    def test_vdp_v0_overlay_defaults_on_unless_explicitly_disabled(self) -> None:
         for name in ("display_v7_prepare.sh", "voice_boot.sh"):
             txt = (HERE / name).read_text(encoding="utf-8")
             self.assertNotIn("ct1105_v0_unmap_filter", txt, name)
-            self.assertIn('if [ "$(getprop persist.ct1105.vdp.overlay.force)" = "true" ]; then', txt, name)
-            self.assertIn("setprop persist.ct1105.vdp.overlay false", txt, name)
+            self.assertIn('if [ "$(getprop persist.ct1105.vdp.overlay.force)" = "false" ]; then', txt, name)
+            self.assertIn("setprop persist.ct1105.vdp.overlay true", txt, name)
 
     def test_display_v7_prepare_raises_usb_read_ahead_before_android_starts(self) -> None:
         txt = (HERE / "display_v7_prepare.sh").read_text(encoding="utf-8")

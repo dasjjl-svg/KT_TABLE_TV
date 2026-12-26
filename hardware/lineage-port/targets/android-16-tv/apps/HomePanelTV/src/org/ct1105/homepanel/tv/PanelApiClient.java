@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -42,6 +43,12 @@ public final class PanelApiClient {
         public Config(String origin, String deviceToken) {
             this.origin = origin;
             this.deviceToken = deviceToken == null ? "" : deviceToken.trim();
+        }
+
+        static boolean sameConnection(Config first, Config second) {
+            return first == second || (first != null && second != null
+                    && java.util.Objects.equals(first.origin, second.origin)
+                    && first.deviceToken.equals(second.deviceToken));
         }
     }
 
@@ -66,20 +73,6 @@ public final class PanelApiClient {
         }
     }
 
-    public static final class ForecastHour {
-        public final String hourLabel;
-        public final Integer tempRounded;
-        public final String condition;
-        public final String conditionCode;
-
-        ForecastHour(String hourLabel, Integer tempRounded, String condition, String conditionCode) {
-            this.hourLabel = hourLabel;
-            this.tempRounded = tempRounded;
-            this.condition = condition;
-            this.conditionCode = conditionCode;
-        }
-    }
-
     public static final class SceneItem {
         public final String entityId;
         public final String name;
@@ -94,61 +87,64 @@ public final class PanelApiClient {
         }
     }
 
-    public static final class PurifierSnapshot {
-        public final String entityId;
-        public final String name;
-        public final String room;
-        public final String state;
-        public final boolean available;
-        public final boolean controllable;
-        public final String presetMode;
-        public final List<String> presetModes;
-        public final Integer pm25;
-        public final Integer pm10;
-        public final String dustConcern;
+    /** Read-only particle concentrations in µg/m³. Zero is a valid sensor value. */
+    static final class LivingAir {
+        static final LivingAir EMPTY = new LivingAir(null, null, null, false);
+        final Integer pm25, pm10, pm1;
+        final boolean running;
 
-        PurifierSnapshot(String entityId, String name, String room, String state,
-                         boolean available, boolean controllable, String presetMode,
-                         List<String> presetModes, Integer pm25, Integer pm10, String dustConcern) {
-            this.entityId = entityId;
-            this.name = name;
-            this.room = room;
-            this.state = state;
-            this.available = available;
-            this.controllable = controllable;
-            this.presetMode = presetMode;
-            this.presetModes = presetModes;
-            this.pm25 = pm25;
-            this.pm10 = pm10;
-            this.dustConcern = dustConcern;
+        private LivingAir(Integer pm25, Integer pm10, Integer pm1, boolean running) {
+            this.pm25 = pm25 != null && pm25 >= 0 ? pm25 : null;
+            this.pm10 = pm10 != null && pm10 >= 0 ? pm10 : null;
+            this.pm1 = pm1 != null && pm1 >= 0 ? pm1 : null;
+            this.running = running;
+        }
+
+        static LivingAir fromPurifier(String room, boolean available, String status, String state,
+                                      Integer pm25, Integer pm10, Integer pm1) {
+            if (!"거실".equals(room) || !available || !"loaded".equals(status)
+                    || !("on".equals(state) || "off".equals(state))) return EMPTY;
+            // The sensor can keep reporting while the fan is switched off.
+            return new LivingAir(pm25, pm10, pm1, "on".equals(state));
         }
     }
 
-    public static final class WasherSnapshot {
-        public final String name;
-        public final String room;
-        public final boolean available;
-        public final String state;
-        public final String statusLabel;
-        public final String remainingEndAt;
-        public final Integer totalMinutes;
-        public final String completionAt;
-        public final String lastNotificationLabel;
-        public final String lastNotificationKst;
+    static LivingAir livingAir(PanelSnapshot snapshot) {
+        return snapshot == null ? LivingAir.EMPTY : snapshot.air;
+    }
 
-        WasherSnapshot(String name, String room, boolean available, String state,
-                       String statusLabel, String remainingEndAt, Integer totalMinutes,
-                       String completionAt, String lastNotificationLabel, String lastNotificationKst) {
-            this.name = name;
-            this.room = room;
-            this.available = available;
-            this.state = state;
-            this.statusLabel = statusLabel;
-            this.remainingEndAt = remainingEndAt;
-            this.totalMinutes = totalMinutes;
-            this.completionAt = completionAt;
-            this.lastNotificationLabel = lastNotificationLabel;
-            this.lastNotificationKst = lastNotificationKst;
+    private static LivingAir livingAir(boolean connected, String error, RoomSnapshot living, LivingAir purifier) {
+        if (!connected || (error != null && !error.isEmpty())) return LivingAir.EMPTY;
+        // Rooms duplicate the appliance readings. Never fill a gap from a different source.
+        if (purifier != null) return purifier;
+        if (living == null || !"거실".equals(living.name)) return LivingAir.EMPTY;
+        return new LivingAir(living.pm25, living.pm10, null, false);
+    }
+
+    public static final class WasherSnapshot {
+        // Match the progressing states and timestamp contract in panel/server/washer.mjs.
+        private static final Pattern END_TIME = Pattern.compile(
+                "[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+                + "(?:[.][0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})");
+        public final long remainingEndMs;
+
+        WasherSnapshot(boolean available, String state, String remainingEndAt) {
+            remainingEndMs = available && progressing(state) ? endMillis(remainingEndAt) : 0L;
+        }
+
+        private static boolean progressing(String state) {
+            return "running".equals(state) || "rinsing".equals(state) || "spinning".equals(state)
+                    || "drying".equals(state) || "cool_down".equals(state) || "detecting".equals(state)
+                    || "steam_softening".equals(state) || "refreshing".equals(state);
+        }
+
+        private static long endMillis(String timestamp) {
+            if (timestamp == null || !END_TIME.matcher(timestamp).matches()) return 0L;
+            try {
+                return Math.max(0L, parseInstantMillis(timestamp));
+            } catch (IllegalArgumentException ignored) {
+                return 0L;
+            }
         }
     }
 
@@ -202,23 +198,22 @@ public final class PanelApiClient {
         public final Double weatherTempC;
         public final String weatherCondition;
         public final String weatherConditionCode;
-        public final List<ForecastHour> forecastHours;
-        public final PurifierSnapshot purifier;
+        private final LivingAir air;
         public final WasherSnapshot washer;
         public final FanSnapshot fan;
         public final List<SceneItem> scenes;
         public final boolean hasLivingAcScenes;
         public final boolean hasBedroomAcScenes;
-        /** SHA-256 (hex) of the raw response body this snapshot was parsed from; null without a body. */
-        public final String bodyDigest;
+        /** SHA-256 (hex) of rendered UI fields (excluding updatedAt and unused JSON sections). */
+        public final String uiDigest;
 
         PanelSnapshot(boolean connected, String origin, String updatedAtKst, String csrfToken,
                       String errorMessage, RoomSnapshot livingRoom, RoomSnapshot bedroom,
                       String weatherLocation, Double weatherTempC, String weatherCondition,
-                      String weatherConditionCode, List<ForecastHour> forecastHours,
-                      PurifierSnapshot purifier, WasherSnapshot washer, FanSnapshot fan,
+                      String weatherConditionCode,
+                      LivingAir purifier, WasherSnapshot washer, FanSnapshot fan,
                       List<SceneItem> scenes, boolean hasLivingAcScenes, boolean hasBedroomAcScenes,
-                      String bodyDigest) {
+                      String uiDigest) {
             this.connected = connected;
             this.origin = origin;
             this.updatedAtKst = updatedAtKst;
@@ -230,14 +225,13 @@ public final class PanelApiClient {
             this.weatherTempC = weatherTempC;
             this.weatherCondition = weatherCondition;
             this.weatherConditionCode = weatherConditionCode;
-            this.forecastHours = forecastHours == null ? Collections.emptyList() : forecastHours;
-            this.purifier = purifier;
+            this.air = livingAir(connected, errorMessage, livingRoom, purifier);
             this.washer = washer;
             this.fan = fan;
             this.scenes = scenes == null ? Collections.emptyList() : scenes;
             this.hasLivingAcScenes = hasLivingAcScenes;
             this.hasBedroomAcScenes = hasBedroomAcScenes;
-            this.bodyDigest = bodyDigest;
+            this.uiDigest = uiDigest;
         }
 
         public String findAirconTempScene(boolean bedroom, int degree) {
@@ -277,24 +271,63 @@ public final class PanelApiClient {
         }
     }
 
+    private static final long PROVISIONED_CACHE_TTL_NS = 60_000_000_000L;
+    private static final Object PROVISIONED_LOCK = new Object();
+    private static Config cachedProvisionedConfig;
+    private static boolean provisionedConfigLoaded;
+    private static long provisionedCheckedAtNs;
+    private static long provisionedLastModified = -1L;
+
     private volatile String cachedOrigin;
     private volatile String cachedCookiePair;
-    private volatile String cachedFullSetCookie;
     private volatile String cachedCsrf;
+    private volatile String cachedEtag;
+    private volatile String cachedSnapshotPath;
+    private volatile PanelSnapshot cachedSnapshot;
+
+    public static void invalidateProvisionedConfigCache() {
+        synchronized (PROVISIONED_LOCK) {
+            provisionedConfigLoaded = false;
+            cachedProvisionedConfig = null;
+            provisionedLastModified = -1L;
+        }
+    }
 
     public static Config loadProvisionedConfig() {
-        File f = new File(PROVISIONED_CONFIG_PATH);
-        if (!f.isFile() || !f.canRead() || f.length() <= 0 || f.length() > 8192) return null;
-        try (FileInputStream in = new FileInputStream(f)) {
-            byte[] buf = readLimited(in, 8192);
-            JSONObject obj = new JSONObject(new String(buf, StandardCharsets.UTF_8));
-            String rawOrigin = PanelUrlPolicy.normalize(obj.optString("origin", ""));
-            if (rawOrigin == null) return null;
-            String baseOrigin = stripTrailingSlash(rawOrigin);
-            String token = obj.optString("deviceToken", obj.optString("token", "")).trim();
-            return new Config(baseOrigin, token);
-        } catch (Exception ignored) {
-            return null;
+        synchronized (PROVISIONED_LOCK) {
+            long nowNs = System.nanoTime();
+            if (provisionedConfigLoaded && (nowNs - provisionedCheckedAtNs) >= 0L
+                    && (nowNs - provisionedCheckedAtNs) < PROVISIONED_CACHE_TTL_NS) {
+                return cachedProvisionedConfig;
+            }
+            File f = new File(PROVISIONED_CONFIG_PATH);
+            long lm = f.lastModified();
+            if (provisionedConfigLoaded && lm == provisionedLastModified) {
+                provisionedCheckedAtNs = nowNs;
+                return cachedProvisionedConfig;
+            }
+            Config parsed = null;
+            if (lm > 0L && f.isFile() && f.canRead()) {
+                long len = f.length();
+                if (len > 0L && len <= 8192L) {
+                    try (FileInputStream in = new FileInputStream(f)) {
+                        byte[] buf = readLimited(in, 8192);
+                        JSONObject obj = new JSONObject(new String(buf, StandardCharsets.UTF_8));
+                        String rawOrigin = PanelUrlPolicy.normalize(obj.optString("origin", ""));
+                        if (rawOrigin != null) {
+                            String baseOrigin = stripTrailingSlash(rawOrigin);
+                            String token = obj.optString("deviceToken", obj.optString("token", "")).trim();
+                            parsed = new Config(baseOrigin, token);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            cachedProvisionedConfig = parsed;
+            provisionedLastModified = lm;
+            provisionedCheckedAtNs = nowNs;
+            provisionedConfigLoaded = true;
+            return parsed;
         }
     }
 
@@ -312,28 +345,27 @@ public final class PanelApiClient {
     public synchronized void clearSession() {
         cachedOrigin = null;
         cachedCookiePair = null;
-        cachedFullSetCookie = null;
         cachedCsrf = null;
+        cachedEtag = null;
+        cachedSnapshotPath = null;
+        cachedSnapshot = null;
     }
 
-    public synchronized String ensureWebViewSetCookie(Config cfg) {
-        if (cfg == null || cfg.origin == null || cfg.deviceToken.isEmpty()) return null;
-        String base = stripTrailingSlash(cfg.origin);
-        try {
-            authenticateDeviceSession(cfg);
-            return cachedFullSetCookie;
-        } catch (Exception ignored) {
-            if (base != null && base.equals(cachedOrigin) && cachedFullSetCookie != null) {
-                return cachedFullSetCookie;
-            }
-            return null;
-        }
+    void seedSnapshotCacheForTest(PanelSnapshot snapshot, String steadyPath, String etag) {
+        cachedSnapshot = snapshot;
+        cachedSnapshotPath = steadyPath;
+        cachedEtag = etag;
+    }
+
+    String cachedEtagForTest() {
+        return cachedEtag;
     }
 
     private synchronized void authenticateDeviceSession(Config cfg) throws Exception {
         String base = stripTrailingSlash(cfg.origin);
         HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/device/session")
                 .openConnection(Proxy.NO_PROXY);
+        boolean completed = false;
         try {
             conn.setConnectTimeout(4500);
             conn.setReadTimeout(4500);
@@ -343,22 +375,23 @@ public final class PanelApiClient {
             conn.setRequestProperty("Origin", base);
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Accept-Encoding", "gzip");
             conn.setDoOutput(true);
             byte[] emptyJson = new byte[]{'{', '}'};
             conn.setFixedLengthStreamingMode(emptyJson.length);
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(emptyJson);
             }
-            if (conn.getResponseCode() != 200) {
-                throw new IllegalStateException("세션 인증 응답 코드: " + conn.getResponseCode());
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IllegalStateException("세션 인증 응답 코드: " + code);
             }
-            byte[] body = readLimited(conn.getInputStream(), 4096);
+            byte[] body = decodeResponseBytes(conn.getInputStream(), conn.getContentEncoding(), 4096);
             JSONObject okObj = new JSONObject(new String(body, StandardCharsets.UTF_8));
             if (!okObj.optBoolean("ok", false)) {
                 throw new IllegalStateException("세션 인증 실패");
             }
             String pair = null;
-            String fullCookie = null;
             for (Map.Entry<String, List<String>> h : conn.getHeaderFields().entrySet()) {
                 if (h.getKey() == null || !"set-cookie".equalsIgnoreCase(h.getKey())) continue;
                 for (String v : h.getValue()) {
@@ -366,7 +399,6 @@ public final class PanelApiClient {
                     String first = v.split(";")[0].trim();
                     if (first.matches("genie_legacy=[0-9a-f]{64}")) {
                         pair = first;
-                        fullCookie = first + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400";
                         break;
                     }
                 }
@@ -374,9 +406,11 @@ public final class PanelApiClient {
             if (pair == null) throw new IllegalStateException("세션 쿠키 누락");
             cachedOrigin = base;
             cachedCookiePair = pair;
-            cachedFullSetCookie = fullCookie;
+            cachedEtag = null;
+            completed = true;
         } finally {
-            conn.disconnect();
+            if (completed) drainQuietly(conn);
+            else conn.disconnect();
         }
     }
 
@@ -400,7 +434,7 @@ public final class PanelApiClient {
     public PanelSnapshot fetchSnapshot(Config cfg, boolean fresh) {
         if (cfg == null || cfg.origin == null) {
             return new PanelSnapshot(false, null, null, null, "패널 주소 미설정",
-                    null, null, null, null, null, null, null, null, null, null, null, false, false, null);
+                    null, null, null, null, null, null, null, null, null, null, false, false, null);
         }
         String base = stripTrailingSlash(cfg.origin);
         boolean useDeviceAuth = !cfg.deviceToken.isEmpty();
@@ -408,41 +442,68 @@ public final class PanelApiClient {
             if (useDeviceAuth && (!base.equals(cachedOrigin) || cachedCookiePair == null)) {
                 authenticateDeviceSession(cfg);
             }
-            String apiPath = buildSnapshotApiPath(useDeviceAuth, fresh);
-            byte[] body = getBodyWithRetry(cfg, base, apiPath, useDeviceAuth);
-            JSONObject json = new JSONObject(new String(body, StandardCharsets.UTF_8));
-            return parseSnapshot(base, json, bodyDigest(body));
+            return fetchSnapshotWithRetry(cfg, base, useDeviceAuth, fresh);
         } catch (Exception err) {
             return new PanelSnapshot(false, base, null, null,
                     err.getMessage() == null ? "연결 확인 필요" : err.getMessage(),
-                    null, null, null, null, null, null, null, null, null, null, null, false, false, null);
+                    null, null, null, null, null, null, null, null, null, null, false, false, null);
         }
     }
 
-    private byte[] getBodyWithRetry(Config cfg, String base, String apiPath, boolean useDeviceAuth) throws Exception {
+    private PanelSnapshot fetchSnapshotWithRetry(Config cfg, String base, boolean useDeviceAuth, boolean fresh)
+            throws Exception {
+        String apiPath = buildSnapshotApiPath(useDeviceAuth, fresh);
+        String steadyPath = buildSnapshotApiPath(useDeviceAuth, false);
         for (int attempt = 0; attempt < 2; attempt++) {
             HttpURLConnection conn = (HttpURLConnection) new URL(base + apiPath)
                     .openConnection(Proxy.NO_PROXY);
+            boolean completed = false;
             try {
                 conn.setConnectTimeout(4500);
                 conn.setReadTimeout(6000);
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestMethod("GET");
                 conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("Accept-Encoding", "gzip");
                 if (useDeviceAuth && cachedCookiePair != null) {
                     conn.setRequestProperty("Cookie", cachedCookiePair);
                 }
+                PanelSnapshot prevSnap = cachedSnapshot;
+                String prevEtag = cachedEtag;
+                if (!fresh && prevEtag != null && !prevEtag.isEmpty()
+                        && prevSnap != null && base.equals(prevSnap.origin)
+                        && steadyPath.equals(cachedSnapshotPath)) {
+                    conn.setRequestProperty("If-None-Match", prevEtag);
+                }
                 int code = conn.getResponseCode();
                 if (shouldRetryGetAuth(code, useDeviceAuth, attempt)) {
+                    completed = true;
                     authenticateDeviceSession(cfg);
                     continue;
                 }
-                if (code != 200) {
+                if (!fresh && code == HttpURLConnection.HTTP_NOT_MODIFIED && prevSnap != null) {
+                    String etag = conn.getHeaderField("ETag");
+                    if (etag != null && !etag.trim().isEmpty()) {
+                        cachedEtag = etag.trim();
+                    }
+                    completed = true;
+                    return prevSnap;
+                }
+                if (code != HttpURLConnection.HTTP_OK) {
                     throw new IllegalStateException("HTTP " + code);
                 }
-                return readLimited(conn.getInputStream(), 262144);
+                byte[] body = decodeResponseBytes(conn.getInputStream(), conn.getContentEncoding(), 262144);
+                JSONObject json = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                PanelSnapshot parsed = parseSnapshot(base, json);
+                String etag = conn.getHeaderField("ETag");
+                cachedSnapshot = parsed;
+                cachedSnapshotPath = steadyPath;
+                cachedEtag = (etag != null && !etag.trim().isEmpty()) ? etag.trim() : null;
+                completed = true;
+                return parsed;
             } finally {
-                conn.disconnect();
+                if (completed) drainQuietly(conn);
+                else conn.disconnect();
             }
         }
         throw new IllegalStateException("인증 만료");
@@ -450,12 +511,10 @@ public final class PanelApiClient {
 
     public static final class ActionResult {
         public final boolean ok;
-        public final boolean standby;
         public final String message;
 
-        public ActionResult(boolean ok, boolean standby, String message) {
+        public ActionResult(boolean ok, String message) {
             this.ok = ok;
-            this.standby = standby;
             this.message = message;
         }
     }
@@ -466,7 +525,7 @@ public final class PanelApiClient {
 
     public ActionResult postActionResult(Config cfg, String apiPath, JSONObject payload) {
         if (cfg == null || cfg.origin == null) {
-            return new ActionResult(false, false, "패널 주소가 설정되지 않았어요.");
+            return new ActionResult(false, "패널 주소가 설정되지 않았어요.");
         }
         String base = stripTrailingSlash(cfg.origin);
         boolean useDeviceAuth = !cfg.deviceToken.isEmpty();
@@ -481,6 +540,7 @@ public final class PanelApiClient {
             for (int attempt = 0; attempt < 2; attempt++) {
                 HttpURLConnection conn = (HttpURLConnection) new URL(base + apiPath)
                         .openConnection(Proxy.NO_PROXY);
+                boolean completed = false;
                 try {
                     conn.setConnectTimeout(5000);
                     conn.setReadTimeout(20000);
@@ -489,6 +549,7 @@ public final class PanelApiClient {
                     conn.setRequestProperty("Origin", base);
                     conn.setRequestProperty("Content-Type", "application/json");
                     conn.setRequestProperty("Accept", "application/json");
+                    conn.setRequestProperty("Accept-Encoding", "gzip");
                     if (useDeviceAuth && cachedCookiePair != null) {
                         conn.setRequestProperty("Cookie", cachedCookiePair);
                     }
@@ -503,35 +564,42 @@ public final class PanelApiClient {
                     int code = conn.getResponseCode();
                     // 401/403 occurs strictly before upstream actuation; refresh session & X-CSRF-Token once.
                     if (shouldRetryPostAuthOrCsrf(code, attempt)) {
+                        completed = true;
                         if (useDeviceAuth) {
                             authenticateDeviceSession(cfg);
                         }
                         cachedCsrf = null;
+                        cachedEtag = null;
                         fetchSnapshot(cfg, false);
                         continue;
                     }
                     InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
-                    String respStr = stream == null ? "{}" : new String(readLimited(stream, 16384), StandardCharsets.UTF_8);
+                    String respStr = stream == null
+                            ? "{}"
+                            : new String(decodeResponseBytes(stream, conn.getContentEncoding(), 16384),
+                                    StandardCharsets.UTF_8);
                     JSONObject resp = new JSONObject(respStr);
+                    completed = true;
                     if (code >= 200 && code < 300 && resp.optBoolean("ok", true)) {
+                        cachedEtag = null;
                         String msg = resp.optString("message", "").trim();
-                        boolean standby = resp.optBoolean("standby", false);
-                        return new ActionResult(true, standby, msg.isEmpty() ? "실행 요청을 보냈어요." : msg);
+                        return new ActionResult(true, msg.isEmpty() ? "실행 요청을 보냈어요." : msg);
                     }
                     String err = resp.optString("error", "").trim();
-                    return new ActionResult(false, false,
+                    return new ActionResult(false,
                             err.isEmpty() ? ("요청을 처리하지 못했어요 (HTTP " + code + ")") : err);
                 } finally {
-                    conn.disconnect();
+                    if (completed) drainQuietly(conn);
+                    else conn.disconnect();
                 }
             }
-            return new ActionResult(false, false, "세션 인증을 갱신하지 못했어요.");
+            return new ActionResult(false, "세션 인증을 갱신하지 못했어요.");
         } catch (Exception e) {
-            return new ActionResult(false, false, "명령 전송 실패 · 홈패널 연결을 확인해 주세요.");
+            return new ActionResult(false, "명령 전송 실패 · 홈패널 연결을 확인해 주세요.");
         }
     }
 
-    private PanelSnapshot parseSnapshot(String base, JSONObject d, String bodyDigest) {
+    PanelSnapshot parseSnapshot(String base, JSONObject d) {
         boolean connected = d.optBoolean("connected", false) && "live".equals(d.optString("mode", ""));
         String csrf = d.optString("csrfToken", "");
         if (!csrf.isEmpty()) cachedCsrf = csrf;
@@ -550,8 +618,8 @@ public final class PanelApiClient {
                 Double temp = optDoubleObj(r, "temperature");
                 Double hum = optDoubleObj(r, "humidity");
                 Integer co2 = optIntObj(r, "co2");
-                Integer pm10 = optIntObj(r, "pm10");
-                Integer pm25 = optIntObj(r, "pm25");
+                Integer pm10 = particleReading(r.optDouble("pm10", Double.NaN));
+                Integer pm25 = particleReading(r.optDouble("pm25", Double.NaN));
                 String concern = r.isNull("pm25Concern")
                         ? (r.isNull("pm10Concern") ? null : r.optString("pm10Concern", null))
                         : r.optString("pm25Concern", null);
@@ -566,34 +634,20 @@ public final class PanelApiClient {
         String wCond = null;
         String wCode = null;
         JSONObject w = d.optJSONObject("weather");
-        if (w != null && w.optBoolean("available", false)) {
-            wLoc = w.optString("name", "서울");
+        boolean reachable = !d.has("serverReachable") || Boolean.TRUE.equals(d.opt("serverReachable"));
+        if (connected && reachable && (err == null || err.isEmpty())
+                && w != null && w.optBoolean("available", false)) {
+            wLoc = w.isNull("name") ? "" : w.optString("name", "");
             wCode = firstNonEmpty(w.optString("conditionCode", ""), w.optString("code", ""), w.optString("state", ""));
-            wCond = compactWeatherCondition(w.optString("condition", ""), wCode);
+            wCond = compactWeatherCondition(w.isNull("condition") ? "" : w.optString("condition", ""), wCode);
             Double rawWTemp = optDoubleObj(w, "temperatureC");
             wTemp = rawWTemp != null ? normalizeZero(rawWTemp) : null;
         }
 
-        List<ForecastHour> hours = new ArrayList<>();
-        JSONObject fc = d.optJSONObject("forecast");
-        if (fc != null && fc.optBoolean("available", false)) {
-            JSONArray items = fc.optJSONArray("items");
-            if (items != null) {
-                for (int i = 0; i < items.length() && hours.size() < 6; i++) {
-                    JSONObject it = items.optJSONObject(i);
-                    if (it == null) continue;
-                    String hh = formatKstHour(it.optString("time", ""));
-                    Double tc = optDoubleObj(it, "temperatureC");
-                    Integer tr = tc != null ? (int) Math.round(normalizeZero(tc)) : null;
-                    String code = firstNonEmpty(it.optString("conditionCode", ""), it.optString("code", ""), it.optString("state", ""));
-                    String cond = compactWeatherCondition(it.optString("condition", ""), code);
-                    hours.add(new ForecastHour(hh, tr, cond, code));
-                }
-            }
-        }
-
-        PurifierSnapshot purifier = parsePurifier(d);
-        WasherSnapshot washer = parseWasher(d);
+        // /api/dashboard can still carry cached device data when HA is unreachable.
+        LivingAir purifier = reachable ? parsePurifier(d) : LivingAir.EMPTY;
+        WasherSnapshot washer = connected && reachable && (err == null || err.isEmpty())
+                ? parseWasher(d) : null;
         FanSnapshot fan = parseFan(d);
 
         List<SceneItem> sceneList = new ArrayList<>();
@@ -614,50 +668,38 @@ public final class PanelApiClient {
             }
         }
 
+        String uiDigest = semanticUiDigest(connected, base, err,
+                living, bedroom, wLoc, wTemp, wCond, wCode,
+                purifier, washer, fan, sceneList);
         return new PanelSnapshot(connected, base, updatedKst, csrf, err,
-                living, bedroom, wLoc, wTemp, wCond, wCode, hours,
-                purifier, washer, fan, sceneList, livingScenes, bedroomScenes, bodyDigest);
+                living, bedroom, wLoc, wTemp, wCond, wCode,
+                purifier, washer, fan, sceneList, livingScenes, bedroomScenes, uiDigest);
     }
 
-    private static PurifierSnapshot parsePurifier(JSONObject d) {
-        JSONArray arr = d.optJSONArray("airPurifiers");
-        JSONObject p = (arr != null && arr.length() > 0) ? arr.optJSONObject(0) : null;
-        if (p == null) {
-            JSONArray devs = d.optJSONArray("devices");
-            if (devs != null) {
-                for (int i = 0; i < devs.length(); i++) {
-                    JSONObject cand = devs.optJSONObject(i);
-                    if (cand != null && "air_purifier".equals(cand.optString("kind", ""))) {
-                        p = cand;
-                        break;
-                    }
-                }
-            }
+    static Integer particleReading(double value) {
+        return isFinite(value) && value >= 0 && value <= Integer.MAX_VALUE ? (int) Math.round(value) : null;
+    }
+
+    private static LivingAir parsePurifier(JSONObject dashboard) {
+        // Authenticated /api/state uses airPurifiers, /api/dashboard uses devices.
+        JSONArray items = dashboard.optJSONArray("airPurifiers");
+        boolean devices = items == null || items.length() == 0;
+        if (devices) items = dashboard.optJSONArray("devices");
+        if (items == null) return null;
+        boolean found = false;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject p = items.optJSONObject(i);
+            if (p == null || (devices && !"air_purifier".equals(p.optString("kind")))) continue;
+            found = true;
+            if (!"거실".equals(p.optString("room"))) continue;
+            // The backend has already ordered the sources by availability and priority.
+            return LivingAir.fromPurifier(p.optString("room"), Boolean.TRUE.equals(p.opt("available")),
+                    p.optString("integrationStatus", "loaded"), p.optString("state"),
+                    particleReading(p.optDouble("pm25", Double.NaN)),
+                    particleReading(p.optDouble("pm10", Double.NaN)),
+                    particleReading(p.optDouble("pm1", Double.NaN)));
         }
-        if (p == null) return null;
-        List<String> modes = new ArrayList<>();
-        JSONArray pmArr = p.optJSONArray("presetModes");
-        if (pmArr != null) {
-            for (int i = 0; i < pmArr.length(); i++) {
-                String m = pmArr.optString(i, "");
-                if (!m.isEmpty()) modes.add(m);
-            }
-        }
-        String concern = p.isNull("pm25Concern")
-                ? (p.isNull("pm10Concern") ? null : p.optString("pm10Concern", null))
-                : p.optString("pm25Concern", null);
-        return new PurifierSnapshot(
-                p.optString("entityId", ""),
-                p.optString("name", "공기청정기"),
-                p.optString("room", "거실"),
-                p.optString("state", "unavailable"),
-                p.optBoolean("available", false),
-                p.optBoolean("controllable", false),
-                p.isNull("presetMode") ? null : p.optString("presetMode", null),
-                modes,
-                optIntObj(p, "pm25"),
-                optIntObj(p, "pm10"),
-                concern);
+        return found ? LivingAir.EMPTY : null;
     }
 
     private static WasherSnapshot parseWasher(JSONObject d) {
@@ -676,20 +718,8 @@ public final class PanelApiClient {
             }
         }
         if (w == null) return null;
-        JSONObject lastNotif = w.optJSONObject("lastNotification");
-        String notifLabel = lastNotif != null ? lastNotif.optString("label", "") : null;
-        String notifKst = lastNotif != null ? formatKstTime(lastNotif.optString("at", "")) : null;
-        return new WasherSnapshot(
-                w.optString("name", "세탁기"),
-                w.optString("room", "주방"),
-                w.optBoolean("available", false),
-                w.optString("state", ""),
-                w.optString("statusLabel", "전원 꺼짐"),
-                w.isNull("remainingEndAt") ? null : w.optString("remainingEndAt", null),
-                optIntObj(w, "totalMinutes"),
-                w.isNull("completionAt") ? null : w.optString("completionAt", null),
-                notifLabel,
-                notifKst);
+        return new WasherSnapshot(Boolean.TRUE.equals(w.opt("available")),
+                w.optString("state", ""), w.optString("remainingEndAt", null));
     }
 
     private static FanSnapshot parseFan(JSONObject d) {
@@ -742,44 +772,12 @@ public final class PanelApiClient {
                 swingOpts);
     }
 
-    public static String formatWasherPowerLine(WasherSnapshot w) {
-        if (w == null || !w.available) return "연결 확인 필요";
-        if ("power_off".equals(w.state)) return "전원 꺼짐  ·  대기";
-        return "전원 켜짐  ·  " + w.statusLabel;
-    }
-
-    public static String formatWasherRemainingLine(WasherSnapshot w) {
-        if (w == null || !w.available) return "상태 정보 수신 대기";
-        if (w.remainingEndAt != null && !w.remainingEndAt.isEmpty()) {
-            try {
-                long endMs = parseInstantMillis(w.remainingEndAt);
-                long diffMin = Math.max(0L, (endMs - System.currentTimeMillis() + 59_999L) / 60_000L);
-                String remStr = diffMin >= 60
-                        ? ((diffMin / 60) + "시간 " + (diffMin % 60) + "분")
-                        : (diffMin + "분");
-                String totalPart = w.totalMinutes != null ? ("  (총 " + w.totalMinutes + "분)") : "";
-                return "남은 시간: " + remStr + totalPart;
-            } catch (Exception ignored) {
-            }
-        }
-        if ("power_off".equals(w.state)) {
-            if (w.lastNotificationKst != null && !w.lastNotificationKst.isEmpty()) {
-                return "남은 시간: 없음  ·  최근 완료 " + w.lastNotificationKst;
-            }
-            return "남은 시간: 없음 (전원 꺼짐)";
-        }
-        if (w.totalMinutes != null && w.totalMinutes > 0) {
-            return "예상 시간: 총 " + w.totalMinutes + "분";
-        }
-        return "남은 시간: --:--  ·  " + w.statusLabel;
-    }
-
-    public static String fanSpeedLevelLabel(Integer pct) {
-        if (pct == null || pct <= 0) return "약풍";
-        if (pct <= 28) return "1단 (" + pct + "%)";
-        if (pct <= 55) return "2단 (" + pct + "%)";
-        if (pct <= 82) return "3단 (" + pct + "%)";
-        return "4단 (" + pct + "%)";
+    /** Recompute from the absolute deadline even if the panel's response is unchanged. */
+    public static String washerTimeLeft(WasherSnapshot w, long nowMs) {
+        if (w == null || nowMs < 0 || w.remainingEndMs <= nowMs) return null;
+        long minutes = (w.remainingEndMs - nowMs - 1) / 60_000L + 1;
+        if (minutes < 60) return minutes + "분";
+        return minutes / 60 + "시간" + (minutes % 60 == 0 ? "" : " " + minutes % 60 + "분");
     }
 
     public static String dustConcernKorean(String concern) {
@@ -878,26 +876,6 @@ public final class PanelApiClient {
         return c.replaceAll("\\s+", " ");
     }
 
-    public static String presetModeKorean(String mode) {
-        if (mode == null) return "";
-        String key = mode.trim().toLowerCase(Locale.ROOT);
-        switch (key) {
-            case "auto": return "자동";
-            case "quiet":
-            case "sleep": return "취침";
-            case "low": return "약풍";
-            case "medium": return "중풍";
-            case "high":
-            case "max": return "강풍";
-            case "windfree": return "무풍";
-            case "smart": return "스마트";
-            case "turbo": return "터보";
-            case "normal": return "일반";
-            case "baby": return "유아풍";
-            default: return mode;
-        }
-    }
-
     private static Double optDoubleObj(JSONObject o, String key) {
         if (o == null || o.isNull(key) || !o.has(key)) return null;
         double v = o.optDouble(key, Double.NaN);
@@ -980,18 +958,129 @@ public final class PanelApiClient {
         return hourOnly ? "" : null;
     }
 
-    /** Lets the launcher skip redrawing when a poll returns exactly the same body as the one on screen. */
-    static String bodyDigest(byte[] body) {
+    private static void appendTemp1f(StringBuilder sb, Double val) {
+        if (val == null) sb.append('-');
+        else sb.append(String.format(Locale.US, "%.1f", normalizeZero(val)));
+    }
+
+    private static void appendRoundPct(StringBuilder sb, Double val) {
+        if (val == null) sb.append('-');
+        else sb.append(Math.round(val));
+    }
+
+    private static void appendStr(StringBuilder sb, Object val) {
+        if (val != null) sb.append(val);
+    }
+
+    /**
+     * Hashes ONLY the rendered UI fields (excluding {@code updatedAt}, {@code csrfToken}, and unused JSON sections)
+     * so steady-state polls reliably coalesce and reach 30s adaptive backoff without redundant view rebinds.
+     */
+    static String semanticUiDigest(boolean connected, String origin, String errorMessage,
+                                   RoomSnapshot living, RoomSnapshot bedroom,
+                                   String weatherLocation, Double weatherTempC,
+                                   String weatherCondition, String weatherConditionCode,
+                                   LivingAir purifier, WasherSnapshot washer,
+                                   FanSnapshot fan, List<SceneItem> scenes) {
+        StringBuilder sb = new StringBuilder(512);
+        sb.append(connected ? '1' : '0').append('\u001f');
+        appendStr(sb, origin);
+        sb.append('\u001f');
+        if (!connected) appendStr(sb, errorMessage);
+
+        sb.append('\u001e');
+        if (living != null) {
+            appendTemp1f(sb, living.temperature); sb.append('\u001f');
+            appendRoundPct(sb, living.humidity);
+        }
+
+        sb.append('\u001e');
+        if (bedroom != null) {
+            appendTemp1f(sb, bedroom.temperature); sb.append('\u001f');
+            appendRoundPct(sb, bedroom.humidity); sb.append('\u001f');
+            appendStr(sb, bedroom.co2);
+        }
+
+        sb.append('\u001e');
+        appendStr(sb, weatherLocation); sb.append('\u001f');
+        appendTemp1f(sb, weatherTempC); sb.append('\u001f');
+        appendStr(sb, weatherCondition); sb.append('\u001f');
+        appendStr(sb, weatherConditionCode);
+        sb.append('\u001e');
+        LivingAir air = livingAir(connected, errorMessage, living, purifier);
+        sb.append(air.running ? '1' : '0').append('\u001f');
+        appendStr(sb, air.pm25); sb.append('\u001f');
+        appendStr(sb, air.pm10); sb.append('\u001f');
+        appendStr(sb, air.pm1);
+
+        sb.append('\u001e');
+        sb.append(washer == null ? 0L : washer.remainingEndMs);
+
+        sb.append('\u001e');
+        if (fan != null) {
+            appendStr(sb, fan.entityId); sb.append('\u001f');
+            sb.append(fan.available ? '1' : '0').append('\u001f');
+            appendStr(sb, fan.state); sb.append('\u001f');
+            appendStr(sb, fan.percentage); sb.append('\u001f');
+            appendStr(sb, fan.oscillating); sb.append('\u001f');
+            sb.append(fan.supportsOscillate ? '1' : '0').append('\u001f');
+            appendStr(sb, fan.swingEntityId); sb.append('\u001f');
+            appendStr(sb, fan.swingAngle); sb.append('\u001f');
+            appendStr(sb, fan.swingOptions);
+        }
+
+        sb.append('\u001e');
+        if (scenes != null) {
+            for (int i = 0; i < scenes.size(); i++) {
+                SceneItem s = scenes.get(i);
+                sb.append('\u001f');
+                appendStr(sb, s.entityId); sb.append('|');
+                appendStr(sb, s.name); sb.append('|');
+                appendStr(sb, s.room); sb.append('|');
+                sb.append(s.available ? '1' : '0');
+            }
+        }
+
+        return sha256Hex(sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    static String sha256Hex(byte[] bytes) {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(body);
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
             StringBuilder hex = new StringBuilder(hash.length * 2);
             for (byte b : hash) {
                 hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
             }
             return hex.toString();
         } catch (NoSuchAlgorithmException unavailable) {
-            // No digest means no skipping: every poll is applied as before.
             return null;
+        }
+    }
+
+    static byte[] decodeResponseBytes(InputStream raw, String contentEncoding, int maxBytes) throws Exception {
+        if (raw == null) return new byte[0];
+        boolean isGzip = contentEncoding != null && "gzip".equalsIgnoreCase(contentEncoding.trim());
+        try (InputStream in = isGzip ? new GZIPInputStream(raw) : raw) {
+            return readLimited(in, maxBytes);
+        }
+    }
+
+    private static void drainQuietly(HttpURLConnection conn) {
+        if (conn == null) return;
+        try {
+            int code = conn.getResponseCode();
+            InputStream s = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+            if (s != null) {
+                try (InputStream in = s) {
+                    byte[] buf = new byte[1024];
+                    int total = 0;
+                    int n;
+                    while (total < 16384 && (n = in.read(buf)) != -1) {
+                        total += n;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
         }
     }
 

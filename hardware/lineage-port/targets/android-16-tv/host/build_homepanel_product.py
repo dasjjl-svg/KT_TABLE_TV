@@ -223,15 +223,22 @@ def verify_remote_profile(work, workspace, data_seed):
                 and node.get('exported') == 'true'
                 and node.find("intent-filter/action[@name='android.intent.action.GLOBAL_BUTTON']") is not None
                 for node in launcher.findall('application/receiver')), 'Missing remote receiver in signed launcher')
+    verify_remote_layout(data_seed, work / 'kt_ir.kl')
+
+
+def verify_remote_layout(data_seed, layout):
     def bindings(path):
         return [line.split('#', 1)[0].split() for line in path.read_text().splitlines()
                 if line.split('#', 1)[0].strip()]
-    accepted = bindings(work / 'kt_ir.kl')
+    accepted = bindings(layout)
     parent = bindings(data_seed)
-    aliases = {'102', '582', '428'}
-    require(all(['key', scan, 'ASSIST', 'WAKE'] in parent for scan in aliases) and
-            accepted == [(['key', row[1], 'MACRO_4', 'WAKE'] if row[0] == 'key' and row[1] in aliases
-                          else row) for row in parent], 'Unexpected changes to the device IR mapping')
+    aliases = {'102': 'ASSIST', '582': 'ASSIST', '428': 'ASSIST', '116': 'POWER', '142': 'POWER'}
+    for scan, original in aliases.items():
+        require([row for row in parent if row[:2] == ['key', scan]] == [['key', scan, original, 'WAKE']],
+                f'Unexpected parent IR mapping for scan {scan}')
+    expected = [['key', row[1], 'MACRO_4', 'WAKE'] if row[0] == 'key' and row[1] in aliases
+                else row for row in parent]
+    require(accepted == expected, 'Unexpected changes to the device IR mapping')
 
 
 def compiled_preinit(workspace):

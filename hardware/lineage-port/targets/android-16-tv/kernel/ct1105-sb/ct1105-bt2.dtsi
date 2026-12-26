@@ -1,0 +1,34 @@
+// CT1105-SB only. Include last, after hi3798cv200.dtsi.
+&pmx0 {
+	pinctrl-single,gpio-range = <
+		&range 0 8 2
+		&range 8 1 0
+		&range 9 4 2
+		&range 13 1 0
+		&range 14 1 1
+		&range 15 1 0
+		&range 16 5 0
+		&range 21 3 1
+		&range 24 2 1
+		&range 26 1 2
+		&range 27 1 1
+		&range 28 2 2
+		&range 86 1 1
+		&range 87 1 0
+		&range 30 4 2
+		&range 34 3 0
+		&range 37 1 2
+		&range 38 3 2
+		&range 41 5 0
+		&range 46 8 1
+		&range 54 8 1
+		&range 64 7 1
+		&range 71 1 0
+		&range 72 6 1
+		&range 78 1 0
+		&range 79 1 1
+		&range 80 6 1
+		&range 70 2 1
+		&range 88 8 0
+	>;
+};

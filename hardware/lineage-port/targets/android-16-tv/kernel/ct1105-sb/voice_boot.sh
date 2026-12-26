@@ -1,12 +1,12 @@
 #!/system/bin/sh
-# Post-boot media apps, Chunjiin IME, OS diet, Widevine L3 DRM & app launch turbo for CT1105-SB.
+# Post-boot media apps, QWERTY IME, OS diet, Widevine L3 DRM & app launch turbo for CT1105-SB.
 # Started by Android init on property:sys.boot_completed=1 (seclabel u:r:su:s0):
 #   1. Updates HomePanelTV, HomeBrowserTV, RemoteHangulIME, and curated TV media apps (SmartTube, Laftel TV, Metrolist)
 #   2. Removes deprecated VoiceServiceTV / Ct1105SystemUiVoiceOverlay packages and Whisper daemon
-#   3. Activates org.ct1105.input.tv/.RemoteHangulService (Chunjiin 3x4 keypad) & landscape rotation fix
-#   4. Applies package configuration; a low-priority helper (--artopt) AOT-compiles in the background
-#   5. Supervises 32-bit Google Widevine L3 AIDL DRM service (IDrmFactory/widevine) when staged
-# NOTE: Internal speaker amplifier 0x3e is NEVER touched or unmuted!
+#   3. Activates org.ct1105.input.tv/.RemoteHangulService (Korean two-set and English QWERTY) & landscape rotation fix
+#   4. Applies package configuration and steady-state kernel/CPU/GPU/thread tuning via native ct1105_bootd
+#   5. Execs 32-bit Google Widevine L3 AIDL DRM service in-place when staged (0 resident shell processes)
+# The kernel owns the speaker bus and mute sequencing. Only request the lower gain via ALSA.
 set -eu
 PATH=/system/bin:/system/xbin:/vendor/bin
 export PATH
@@ -14,9 +14,10 @@ patches=/data/local/tmp
 hp_apk="$patches/HomePanelTV.apk"
 hb_apk="$patches/HomeBrowserTV.apk"
 ime_apk="$patches/RemoteHangulIME.apk"
-tvdiet_apk="$patches/Ct1105TvSettingsDietRuntime.apk"
+rk_apk="$patches/RemoteKeysTV.apk"
 smarttube_apk="$patches/media_apps/SmartTube.apk"
 metrolist_apk="$patches/media_apps/Metrolist.apk"
+metrolist_tv_apk="$patches/media_apps/MetrolistTV.apk"
 laftel_dir="$patches/media_apps/laftel_tv"
 chzzk_dir="$patches/media_apps/chzzk_tv"
 soop_dir="$patches/media_apps/soop_tv"
@@ -28,8 +29,10 @@ wv_lib="$wv_apex/lib"
 hp_stamp="$patches/.homepanel_tv_v1"
 hb_stamp="$patches/.homebrowser_tv_v1"
 ime_stamp="$patches/.remotehangul_ime_v1"
+rk_stamp="$patches/.remotekeys_tv_v1"
 smarttube_stamp="$patches/.smarttube_v1"
 metrolist_stamp="$patches/.metrolist_v1"
+metrolist_tv_stamp="$patches/.metrolist_tv_v1"
 laftel_stamp="$patches/.laftel_tv_v1"
 chzzk_stamp="$patches/.chzzk_tv_v1"
 soop_stamp="$patches/.soop_tv_v1"
@@ -37,10 +40,6 @@ voice_removed_stamp="$patches/.voice_removed_v1"
 perf_stamp="$patches/.perf_tuned_v3"
 ui_stamp="$patches/.ui_defaults_v2"
 remote_stamp=/data/system/ct1105-remote-defaults-v1
-artopt_pid="$patches/.artopt.pid"
-artopt_stamp="$patches/.artopt_bg_dexopt_v1"
-artopt_out="$patches/.artopt_bg_dexopt.out"
-artopt_packages="org.ct1105.homepanel.tv org.ct1105.homebrowser.tv org.ct1105.input.tv"
 kmsg=/dev/kmsg
 
 log_info() {
@@ -94,14 +93,31 @@ mark_setup_complete() {
 }
 
 bluetooth_controller_present() {
-    for bt_node in /sys/class/bluetooth/hci*; do
-        [ -e "$bt_node" ] && return 0
+    for bt_node in /sys/class/bluetooth/hci[0-9]*; do
+        case "${bt_node##*/hci}" in *[!0-9]*) continue ;; esac
+        [ -d "$bt_node" ] && return 0
     done
     return 1
 }
 
+bluetooth_profile_defaults() {
+    # The Bluetooth APEX reads these when the adapter process starts. Respect
+    # explicit product choices, including a build set up to receive phone audio.
+    bt_profiles="gatt hid.host bas.client"
+    case "$(getprop bluetooth.profile.a2dp.sink.enabled)" in
+        true|1) bt_profiles="$bt_profiles avrcp.controller" ;;
+        *) bt_profiles="$bt_profiles a2dp.source avrcp.target" ;;
+    esac
+    for bt_profile in $bt_profiles; do
+        bt_prop="bluetooth.profile.$bt_profile.enabled"
+        [ -z "$(getprop "$bt_prop")" ] || continue
+        setprop "$bt_prop" true || log_warn "Could not set $bt_prop"
+    done
+}
+
 bluetooth_gate() {
     if bluetooth_controller_present; then
+        bluetooth_profile_defaults
         pm set-user-restriction --user 0 no_bluetooth 0 >/dev/null 2>&1 || true
         settings put global bluetooth_on 1 >/dev/null 2>&1 || true
         bt_try=1
@@ -121,139 +137,17 @@ bluetooth_gate() {
     fi
 }
 
-artopt_log() {
-    log -p "$1" -t ct1105-artopt "$2" >/dev/null 2>&1 || true
-}
-
-artopt_put() {
-    put_tmp="$(mktemp "$1.XXXXXX" 2>/dev/null)" || return 1
-    if printf '%s\n' "$2" > "$put_tmp" && mv -f "$put_tmp" "$1"; then
-        return 0
-    fi
-    rm -f "$put_tmp" 2>/dev/null
-    return 1
-}
-
-artopt_home_on_top() {
-    dumpsys activity activities 2>/dev/null |
-        grep -q -E '^[[:space:]]*ResumedActivity: .* org\.ct1105\.homepanel\.tv/'
-}
-
-artopt_limit_dex2oat() {
-    [ -d /sys/devices/system/cpu/cpu3 ] || return 1
-    setprop dalvik.vm.background-dex2oat-cpu-set 2,3 >/dev/null 2>&1
-    setprop dalvik.vm.background-dex2oat-threads 2 >/dev/null 2>&1
-    [ "$(getprop dalvik.vm.background-dex2oat-cpu-set 2>/dev/null)" = 2,3 ] &&
-        [ "$(getprop dalvik.vm.background-dex2oat-threads 2>/dev/null)" = 2 ]
-}
-
-artopt_key() {
-    key_paths="$(pm path "$1" 2>/dev/null)" || return 1
-    [ -n "$key_paths" ] || return 1
-    key_text="$(getprop ro.build.fingerprint 2>/dev/null)"
-    for key_entry in $key_paths; do
-        key_apk="${key_entry#package:}"
-        key_text="$key_text $key_apk:$(stat -c %s.%Y "$key_apk" 2>/dev/null)"
-    done
-    printf '%s\n' "$key_text"
-}
-
-artopt_compile_own() {
-    for own_pkg in $artopt_packages; do
-        own_key="$(artopt_key "$own_pkg")" || continue
-        own_stamp="$patches/.artopt_speed_$own_pkg"
-        [ "$(cat "$own_stamp" 2>/dev/null)" = "$own_key" ] && continue
-        own_result="$(cmd package compile -m speed -f -p PRIORITY_BACKGROUND "$own_pkg" 2>&1)"
-        if [ "$own_result" = Success ]; then
-            artopt_log i "Compiled $own_pkg with the speed filter"
-            artopt_put "$own_stamp" "$own_key" || artopt_log w "Cannot record the speed compile of $own_pkg"
-        else
-            artopt_log w "Speed compile of $own_pkg failed ($own_result); retrying at next service start"
-        fi
-    done
-}
-
-artopt_daily_due() {
-    artopt_now="$(date +%s 2>/dev/null)" || return 1
-    case "$artopt_now" in ''|*[!0-9]*) return 1 ;; esac
-    due_last="$(cat "$artopt_stamp" 2>/dev/null)" || return 0
-    case "$due_last" in ''|*[!0-9]*) return 0 ;; esac
-    if [ "$due_last" -le "$artopt_now" ] && [ "$due_last" -ge "$((artopt_now - 86400))" ]; then
-        return 1
-    fi
-    return 0
-}
-
-artopt_bg_dexopt() {
-    if ! artopt_put "$artopt_stamp" "$artopt_now"; then
-        artopt_log w "Cannot record the background dexopt attempt; stopping"
-        return 1
-    fi
-    artopt_log i "Running the ART background dexopt job"
-    cmd package bg-dexopt-job > "$artopt_out" 2>&1 &
-    job_pid=$!
-    while kill -0 "$job_pid" 2>/dev/null; do
-        sleep 30 || break
-        kill -0 "$job_pid" 2>/dev/null || break
-        if ! artopt_home_on_top; then
-            artopt_log i "HomePanel left the foreground; cancelling the background dexopt job"
-            cmd package bg-dexopt-job --cancel >/dev/null 2>&1
-            break
-        fi
-    done
-    wait "$job_pid"
-    job_rc=$?
-    job_last="$(tail -n 1 "$artopt_out" 2>/dev/null)"
-    case "$job_rc:$job_last" in
-        "0:Job finished"*) artopt_log i "Background dexopt job finished" ;;
-        *) artopt_log w "Background dexopt job ended (exit $job_rc): $job_last" ;;
-    esac
-    return 0
-}
-
-artopt_main() {
-    set +e
-    set -f
-    artopt_boot="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
-    artopt_me="$$ ${artopt_boot:-unknown}"
-    set -- $(cat "$artopt_pid" 2>/dev/null)
-    if [ "$#" -eq 2 ] && [ "$2" = "${artopt_boot:-unknown}" ] && [ "$1" != "$$" ]; then
-        case "$1" in
-            ''|*[!0-9]*) ;;
-            *) kill -0 "$1" 2>/dev/null && return 0 ;;
-        esac
-    fi
-    artopt_put "$artopt_pid" "$artopt_me" || return 0
-    renice -n 19 $$ >/dev/null 2>&1
-    cmd package bg-dexopt-job --cancel >/dev/null 2>&1
-    artopt_log i "Started; first check in 15 min"
-    sleep 900 || return 0
-    own_pending=1
-    while [ "$(cat "$artopt_pid" 2>/dev/null)" = "$artopt_me" ]; do
-        daily_due=0
-        artopt_daily_due && daily_due=1
-        if { [ "$own_pending" = 1 ] || [ "$daily_due" = 1 ]; } && artopt_home_on_top; then
-            if ! artopt_limit_dex2oat; then
-                artopt_log w "Cannot limit dex2oat to CPUs 2-3 with 2 threads; stopping"
-                return 0
-            fi
-            if [ "$own_pending" = 1 ]; then
-                own_pending=0
-                artopt_compile_own
-            fi
-            if [ "$daily_due" = 1 ] && artopt_home_on_top; then
-                artopt_bg_dexopt || return 0
-            fi
-        fi
-        sleep 600 || return 0
-    done
-    artopt_log i "Pid file no longer names this helper; stopping"
-    return 0
-}
-
 case "${1:-}" in
+    --enable-bluetooth)
+        # A late USB enumeration must not require running unrelated boot tasks.
+        if ! bluetooth_controller_present; then
+            echo "No HCI controller registered" >&2
+            exit 2
+        fi
+        bluetooth_gate || exit 1
+        cmd bluetooth_manager wait-for-state:STATE_ON || exit 1
+        exit 0 ;;
     --configure-remote) configure_remote_defaults; exit $? ;;
-    --artopt) artopt_main; exit 0 ;;
     -r)
         if [ -f "$remote_stamp" ]; then configure_remote_defaults; fi
         exit 0 ;;
@@ -262,6 +156,7 @@ esac
 configure_metrolist_updates() {
     ml_data="${CT1105_METROLIST_DATA_DIR:-/data/data/com.metrolist.music}"
     [ -d "$ml_data" ] || return 0
+    if pidof com.metrolist.music >/dev/null 2>&1; then return 0; fi
     ml_ds="$ml_data/files/datastore"
     ml_pb="$ml_ds/settings.preferences_pb"
     # Jetpack DataStore PreferencesProto$PreferenceMap entries:
@@ -271,10 +166,17 @@ configure_metrolist_updates() {
     cfu_true_hex="0a150a0f636865636b466f725570646174657312020801"
     aiu_false_hex="0a180a126175746f496e7374616c6c5570646174657312020800"
     aiu_true_hex="0a180a126175746f496e7374616c6c5570646174657312020801"
+    # Only seed stopMusicOnTaskClear. Either stored boolean is a user choice.
+    stop_on_clear_key_hex="0a1473746f704d757369634f6e5461736b436c656172"
+    need_stop_on_clear=1
     need_cfu=1
     need_aiu=1
     if [ -f "$ml_pb" ]; then
-        pb_hex="$(od -An -tx1 "$ml_pb" 2>/dev/null | tr -d '[:space:]')"
+        pb_hex="$(od -An -v -tx1 "$ml_pb" 2>/dev/null)" || return 0
+        pb_hex="$(printf '%s' "$pb_hex" | tr -d '[:space:]')" || return 0
+        case "$pb_hex" in
+            *"$stop_on_clear_key_hex"*) need_stop_on_clear=0 ;;
+        esac
         case "$pb_hex" in
             *"$cfu_false_hex"*)
                 after_false="${pb_hex##*"$cfu_false_hex"}"
@@ -291,12 +193,9 @@ configure_metrolist_updates() {
                     *) need_aiu=0 ;;
                 esac ;;
         esac
-        if [ "$need_cfu" = 0 ] && [ "$need_aiu" = 0 ]; then
+        if [ "$need_cfu" = 0 ] && [ "$need_aiu" = 0 ] && [ "$need_stop_on_clear" = 0 ]; then
             return 0
         fi
-    fi
-    if [ -d /dev/socket ] && pidof com.metrolist.music >/dev/null 2>&1; then
-        return 0
     fi
     ml_owner=""
     if [ -f "$ml_pb" ]; then
@@ -328,10 +227,18 @@ configure_metrolist_updates() {
     if [ "$need_aiu" = 1 ]; then
         printf '\012\030\012\022autoInstallUpdates\022\002\010\000' >> "$ml_tmp" || { rm -f "$ml_tmp"; return 0; }
     fi
+    if [ "$need_stop_on_clear" = 1 ]; then
+        printf '\012\032\012\024stopMusicOnTaskClear\022\002\010\000' >> "$ml_tmp" || { rm -f "$ml_tmp"; return 0; }
+    fi
     if [ -n "$ml_owner" ]; then
         chown "$ml_owner" "$ml_tmp" 2>/dev/null || true
     fi
     chmod 0600 "$ml_tmp" 2>/dev/null || true
+    # The launcher may have started playback while we were staging the preferences.
+    if pidof com.metrolist.music >/dev/null 2>&1; then
+        rm -f "$ml_tmp"
+        return 0
+    fi
     mv -f "$ml_tmp" "$ml_pb" 2>/dev/null || { rm -f "$ml_tmp" 2>/dev/null || true; return 0; }
     restorecon -R "$ml_data/files" 2>/dev/null || true
 }
@@ -343,6 +250,9 @@ run_widevine_or_sleep() {
         if [ ! -x "$wv_dir/bin/hw/android.hardware.drm-service.widevine" ] && [ -x "$wv_bin" ]; then
             cp -f "$wv_bin" "$wv_dir/bin/hw/android.hardware.drm-service.widevine" 2>/dev/null || true
             chmod 0755 "$wv_dir/bin/hw/android.hardware.drm-service.widevine" 2>/dev/null || true
+        fi
+        if [ -x "$wv_dir/bin/hw/android.hardware.drm-service.widevine" ] && [ -f "$wv_bin" ]; then
+            rm -f "$wv_bin" 2>/dev/null || true
         fi
         chown 1013:1019 /data/vendor/mediadrm 2>/dev/null || true
         chmod 0770 /data/vendor/mediadrm 2>/dev/null || true
@@ -356,24 +266,13 @@ run_widevine_or_sleep() {
                 touch /apex/apex-info-list.xml 2>/dev/null || true
         fi
     fi
-    if [ "$has_wv" != 1 ]; then
-        while :; do
-            sleep 86400
-        done
+    if [ "$has_wv" = 1 ] && ! pidof android.hardware.drm-service.widevine >/dev/null 2>&1; then
+        log_info "Starting 32-bit Widevine L3 AIDL DRM service in-place (IDrmFactory/widevine)"
+        export LD_LIBRARY_PATH="$wv_lib:/system/lib"
+        exec "$wv_apex_bin" </dev/null >/dev/null 2>&1
     fi
-    while :; do
-        if pidof android.hardware.drm-service.widevine >/dev/null 2>&1; then
-            sleep 60
-            continue
-        fi
-        log_info "Starting 32-bit Widevine L3 AIDL DRM service (IDrmFactory/widevine)"
-        nsenter -t 1 -m -- touch /apex/apex-info-list.xml 2>/dev/null ||
-            touch /apex/apex-info-list.xml 2>/dev/null || true
-        LD_LIBRARY_PATH="$wv_lib:/system/lib" "$wv_apex_bin" </dev/null >/dev/null 2>&1 &
-        wv_pid=$!
-        wait "$wv_pid" 2>/dev/null || true
-        sleep 5
-    done
+    setprop ctl.stop ct1105-voice 2>/dev/null || true
+    exit 0
 }
 
 # Fast-restart path if init restarts ct1105-voice mid-session on Android (/dev/socket present).
@@ -420,20 +319,24 @@ install_if_changed() {
     apk_path="$2"
     stamp_path="$3"
     [ -r "$apk_path" ] || return 0
-    if ! apk_sum="$(cksum < "$apk_path")"; then
-        log_warn "Cannot checksum $pkg_name; retrying at next service start"
-        return 0
+    if apk_sig="$(stat -c '%s-%Y' "$apk_path" 2>/dev/null)" && [ -n "$apk_sig" ]; then
+        sig="$apk_sig"
+    else
+        if ! apk_sum="$(cksum < "$apk_path")"; then
+            log_warn "Cannot stat/checksum $pkg_name; retrying at next service start"
+            return 0
+        fi
+        set -- $apk_sum
+        [ "$#" -eq 2 ] || return 0
+        sig="$1-$2"
     fi
-    set -- $apk_sum
-    [ "$#" -eq 2 ] || return 0
-    sig="$1-$2"
     cur="$(cat "$stamp_path" 2>/dev/null || true)"
-    if [ "$cur" = "$sig" ] && pm path "$pkg_name" >/dev/null 2>&1; then
+    if [ -n "$sig" ] && [ "$cur" = "$sig" ] && pm path "$pkg_name" >/dev/null 2>&1; then
         return 0
     fi
     log_info "Updating $pkg_name ($sig)"
     install_opts=""
-    if [ -d /dev/socket ] && [ "$pkg_name" = "com.metrolist.music" ]; then
+    if [ -d /dev/socket ] && { [ "$pkg_name" = "com.metrolist.music" ] || [ "$pkg_name" = "com.metrolist.music.ct1105" ]; }; then
         install_opts="--abi armeabi-v7a"
     fi
     if ! pm install -r -g $install_opts "$apk_path" >/dev/null 2>&1; then
@@ -441,7 +344,7 @@ install_if_changed() {
         return 0
     fi
     if [ -d /dev/socket ]; then
-        cmd package compile -m speed-profile "$pkg_name" >/dev/null 2>&1 || true
+        cmd package compile -m speed "$pkg_name" >/dev/null 2>&1 || true
     fi
     installed_any=1
     if temp_stamp="$(mktemp "$stamp_path.XXXXXX")"; then
@@ -459,14 +362,18 @@ install_splits_if_changed() {
     split_dir="$2"
     stamp_path="$3"
     [ -r "$split_dir/base.apk" ] || return 0
-    if ! apk_sum="$(cksum < "$split_dir/base.apk")"; then
-        return 0
+    if apk_sig="$(stat -c '%s-%Y' "$split_dir/base.apk" 2>/dev/null)" && [ -n "$apk_sig" ]; then
+        sig="$apk_sig"
+    else
+        if ! apk_sum="$(cksum < "$split_dir/base.apk")"; then
+            return 0
+        fi
+        set -- $apk_sum
+        [ "$#" -eq 2 ] || return 0
+        sig="$1-$2"
     fi
-    set -- $apk_sum
-    [ "$#" -eq 2 ] || return 0
-    sig="$1-$2"
     cur="$(cat "$stamp_path" 2>/dev/null || true)"
-    if [ "$cur" = "$sig" ] && pm path "$pkg_name" >/dev/null 2>&1; then
+    if [ -n "$sig" ] && [ "$cur" = "$sig" ] && pm path "$pkg_name" >/dev/null 2>&1; then
         return 0
     fi
     log_info "Installing split package $pkg_name ($sig)"
@@ -490,7 +397,7 @@ install_splits_if_changed() {
         return 0
     fi
     if [ -d /dev/socket ]; then
-        cmd package compile -m speed-profile "$pkg_name" >/dev/null 2>&1 || true
+        cmd package compile -m speed "$pkg_name" >/dev/null 2>&1 || true
     fi
     installed_any=1
     if temp_stamp="$(mktemp "$stamp_path.XXXXXX")"; then
@@ -511,16 +418,15 @@ fi
 if ! cmp -s "$ime_apk" /system/product/app/RemoteHangulIME/RemoteHangulIME.apk; then
     install_if_changed "org.ct1105.input.tv" "$ime_apk" "$ime_stamp"
 fi
-if [ -r "$tvdiet_apk" ]; then
-    install_if_changed "org.ct1105.tvsettings.diet" "$tvdiet_apk" "$patches/.tvsettings_diet_v1"
-fi
+install_if_changed "org.ct1105.remotekeys.tv" "$rk_apk" "$rk_stamp"
 
-# Install curated TV media apps: SmartTube (YouTube), Laftel TV, CHZZK TV, SOOP TV, and Metrolist (YouTube Music)
+# Install curated TV media apps: SmartTube (YouTube), Laftel TV, CHZZK TV, SOOP TV, and Metrolist / Metrolist TV (YouTube Music)
 install_if_changed "org.smarttube.stable" "$smarttube_apk" "$smarttube_stamp"
 install_splits_if_changed "net.laftel.tvapp.gts" "$laftel_dir" "$laftel_stamp"
 install_splits_if_changed "com.navercorp.game.android.community" "$chzzk_dir" "$chzzk_stamp"
 install_splits_if_changed "kr.co.afreecatv.atv" "$soop_dir" "$soop_stamp"
 install_if_changed "com.metrolist.music" "$metrolist_apk" "$metrolist_stamp"
+install_if_changed "com.metrolist.music.ct1105" "$metrolist_tv_apk" "$metrolist_tv_stamp"
 configure_metrolist_updates
 
 # Remove deprecated voice recognition packages, overlays, & large unused model files on upgrade
@@ -554,8 +460,9 @@ if [ ! -f "$ui_stamp" ] || [ "$installed_any" = 1 ]; then
     device_config set_sync_disabled_for_tests persistent >/dev/null 2>&1 || true
     device_config put privacy camera_toggle_enabled false >/dev/null 2>&1 || true
     device_config put privacy mic_toggle_enabled false >/dev/null 2>&1 || true
-    device_config delete activity_manager max_cached_processes >/dev/null 2>&1 || true
-    device_config put activity_manager max_phantom_processes 16 >/dev/null 2>&1 || true
+    device_config put adservices global_kill_switch true >/dev/null 2>&1 || true
+    device_config put activity_manager max_cached_processes 4 >/dev/null 2>&1 || true
+    device_config put activity_manager max_phantom_processes 4 >/dev/null 2>&1 || true
 
     settings put global force_resizable_activities 1 >/dev/null 2>&1 || true
     settings put secure sleep_timeout -1 >/dev/null 2>&1 || true
@@ -571,10 +478,56 @@ fi
 # Runtime window landscape rotation & stay-on policy (non-persistent across boots)
 wm fixed-to-user-rotation enabled >/dev/null 2>&1 || wm set-fix-to-user-rotation enabled >/dev/null 2>&1 || true
 wm set-ignore-orientation-request true >/dev/null 2>&1 || true
-svc power stayon true >/dev/null 2>&1 || true
+# Keep older panels awake when no active clock is available. Do not reset
+# the user's timeout or replace another selected screen saver.
+configure_panel_clock() {
+    panel_pkg=org.ct1105.homepanel.tv
+    panel_clock="$panel_pkg/$panel_pkg.PanelClockDreamService"
+    selected_clock="$(settings get secure screensaver_components 2>/dev/null || true)"
+    [ "$(settings get secure screensaver_enabled 2>/dev/null || true)" = 1 ] || return 1
+    cmd package query-services --brief -a android.service.dreams.DreamService 2>/dev/null |
+        grep -Fq "$panel_pkg/.PanelClockDreamService" || return 1
+    case "$selected_clock" in
+        null|"") set_remote_pref "$panel_clock" secure screensaver_components || return 1 ;;
+        "$panel_clock"|"$panel_pkg/.PanelClockDreamService") ;;
+        *) return 1 ;;
+    esac
+    set_remote_pref 1 secure screensaver_activate_on_sleep || return 1
+    case "$(settings get global stay_on_while_plugged_in 2>/dev/null || true)" in
+        15|null|"") set_remote_pref 0 global stay_on_while_plugged_in || return 1 ;;
+    esac
+    return 0
+}
+
+configure_panel_clock || svc power stayon true >/dev/null 2>&1 || true
+set_remote_pref 0 global low_power_standby_enabled || log_warn "Could not disable low power standby"
 appops set org.ct1105.homepanel.tv WRITE_SETTINGS allow >/dev/null 2>&1 || true
+cmd notification allow_listener org.ct1105.homepanel.tv/org.ct1105.homepanel.tv.MediaNoticeListener >/dev/null 2>&1 || true
+for ml_pkg in com.metrolist.music com.metrolist.music.ct1105; do
+    if pm path "$ml_pkg" >/dev/null 2>&1; then
+        dumpsys deviceidle whitelist "+$ml_pkg" >/dev/null 2>&1 || true
+        for op in TAKE_AUDIO_FOCUS CONTROL_AUDIO CONTROL_AUDIO_PARTIAL RUN_IN_BACKGROUND RUN_ANY_IN_BACKGROUND WAKE_LOCK START_FOREGROUND; do
+            appops set "$ml_pkg" "$op" allow >/dev/null 2>&1 || true
+        done
+        am set-standby-bucket "$ml_pkg" active >/dev/null 2>&1 || true
+    fi
+done
+if [ -d /dev/socket ] && pm path org.ct1105.remotekeys.tv >/dev/null 2>&1; then
+    rk_svc="org.ct1105.remotekeys.tv/org.ct1105.remotekeys.tv.RemoteKeysService"
+    cur_acc="$(settings get secure enabled_accessibility_services 2>/dev/null || true)"
+    case ":$cur_acc:" in
+        *":$rk_svc:"*) ;;
+        ":null:"|"::")
+            settings put secure enabled_accessibility_services "$rk_svc" >/dev/null 2>&1 || true ;;
+        *)
+            settings put secure enabled_accessibility_services "${cur_acc}:$rk_svc" >/dev/null 2>&1 || true ;;
+    esac
+    settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+fi
 
 pm enable com.android.bluetooth >/dev/null 2>&1 || true
+pm enable com.android.sdksandbox >/dev/null 2>&1 || true
+pm enable com.android.statementservice >/dev/null 2>&1 || true
 pm enable com.android.tv.settings/.accessories.AddAccessoryActivity >/dev/null 2>&1 || true
 bluetooth_gate || true
 cmd overlay enable --user 0 org.ct1105.tvsettings.diet >/dev/null 2>&1 || true
@@ -586,13 +539,11 @@ if [ "$(cat "$perf_stamp" 2>/dev/null || true)" != v4 ]; then
         com.android.tv.feedbackconsent \
         com.android.ondevicepersonalization.services \
         com.android.adservices.api \
-        com.android.sdksandbox \
         com.android.healthconnect.controller \
         com.android.health.connect.backuprestore \
         com.android.rkpdapp \
         com.android.managedprovisioning \
         com.android.photopicker \
-        com.android.statementservice \
         com.android.federatedcompute.services \
         com.android.dynsystem \
         com.android.calllogbackup \
@@ -632,7 +583,7 @@ if [ -d /dev/socket ] && [ "$(getprop ro.adb.secure 2>/dev/null)" = 1 ]; then
     if [ -r "$patches/adb_keys" ]; then
         mkdir -p /data/misc/adb 2>/dev/null || true
         chown 1000:2000 /data/misc/adb 2>/dev/null || true
-        chmod 0750 /data/misc/adb 2>/dev/null || true
+        chmod 2750 /data/misc/adb 2>/dev/null || true
         chcon u:object_r:adb_keys_file:s0 /data/misc/adb 2>/dev/null || true
         touch /data/misc/adb/adb_keys 2>/dev/null || true
         while IFS= read -r kline || [ -n "$kline" ]; do
@@ -645,6 +596,11 @@ if [ -d /dev/socket ] && [ "$(getprop ro.adb.secure 2>/dev/null)" = 1 ]; then
         chown 1000:2000 /data/misc/adb/adb_keys 2>/dev/null || true
         chmod 0640 /data/misc/adb/adb_keys 2>/dev/null || true
         chcon u:object_r:adb_keys_file:s0 /data/misc/adb/adb_keys 2>/dev/null || true
+    elif [ -f /data/misc/adb/adb_keys ]; then
+        chown 1000:2000 /data/misc/adb /data/misc/adb/adb_keys 2>/dev/null || true
+        chmod 2750 /data/misc/adb 2>/dev/null || true
+        chmod 0640 /data/misc/adb/adb_keys 2>/dev/null || true
+        chcon u:object_r:adb_keys_file:s0 /data/misc/adb /data/misc/adb/adb_keys 2>/dev/null || true
     fi
     setprop persist.adb.tcp.port 5555 2>/dev/null || true
     if [ "$(getprop service.adb.tcp.port 2>/dev/null)" != 5555 ]; then
@@ -655,71 +611,153 @@ if [ -d /dev/socket ] && [ "$(getprop ro.adb.secure 2>/dev/null)" = 1 ]; then
     fi
 fi
 
-# Switch post-boot steady-state CPU/GPU profile: kernel-driven dynamic scaling
-# (CPU schedutil 800-1596 MHz with 1 ms up / 20 ms down rate limits + Panfrost
-# simple_ondemand 200-600 MHz with runtime PM always-on to prevent 0xf9200000 AXI hang).
+# Switch post-boot steady-state CPU/GPU/IO/VM/Net/IRQ/Thread profile in <2 ms via native ct1105_bootd
+# (CPU schedutil 400-1596 MHz + Panfrost simple_ondemand 200-500 MHz @ 50 ms with runtime PM always-on).
+bootd_applied=0
 if [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; then
-    for pol in /sys/devices/system/cpu/cpufreq/policy*; do
-        if [ -r "$pol/scaling_available_governors" ] && [ -w "$pol/scaling_governor" ] &&
-           grep -qw schedutil "$pol/scaling_available_governors" 2>/dev/null; then
-            printf 'schedutil\n' > "$pol/scaling_governor" 2>/dev/null || true
-        elif [ -w "$pol/scaling_governor" ]; then
-            printf 'schedutil\n' > "$pol/scaling_governor" 2>/dev/null || true
-        fi
-        [ -w "$pol/scaling_max_freq" ] && printf '1596000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
-        [ -w "$pol/scaling_min_freq" ] && printf '800000\n' > "$pol/scaling_min_freq" 2>/dev/null || true
-        [ -w "$pol/scaling_max_freq" ] && printf '1596000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
-        [ -w "$pol/schedutil/rate_limit_us" ] && printf '1000\n' > "$pol/schedutil/rate_limit_us" 2>/dev/null || true
-        [ -w "$pol/schedutil/up_rate_limit_us" ] && printf '1000\n' > "$pol/schedutil/up_rate_limit_us" 2>/dev/null || true
-        [ -w "$pol/schedutil/down_rate_limit_us" ] && printf '20000\n' > "$pol/schedutil/down_rate_limit_us" 2>/dev/null || true
-    done
-    for df_dir in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*; do
-        if [ -r "$df_dir/available_governors" ] && [ -w "$df_dir/governor" ] &&
-           grep -qw simple_ondemand "$df_dir/available_governors" 2>/dev/null; then
-            printf 'simple_ondemand\n' > "$df_dir/governor" 2>/dev/null || true
-        elif [ -w "$df_dir/governor" ]; then
-            printf 'simple_ondemand\n' > "$df_dir/governor" 2>/dev/null || true
-        fi
-        [ -w "$df_dir/max_freq" ] && printf '600000000\n' > "$df_dir/max_freq" 2>/dev/null || true
-        [ -w "$df_dir/min_freq" ] && printf '200000000\n' > "$df_dir/min_freq" 2>/dev/null || true
-        [ -w "$df_dir/max_freq" ] && printf '600000000\n' > "$df_dir/max_freq" 2>/dev/null || true
-    done
-    if [ -w /sys/devices/platform/soc@f0000000/f9200000.gpu/power/control ]; then
-        printf 'on\n' > /sys/devices/platform/soc@f0000000/f9200000.gpu/power/control 2>/dev/null || true
+    if [ "$(getprop persist.ct1105.audio.amp_limit 2>/dev/null)" = true ]; then
+        tinymix 'Speaker 0dB Limit' 1 >/dev/null 2>&1 ||
+            log -p w -t CT1105Audio 'Speaker gain limit unavailable' || true
     fi
+    if [ -x "$patches/ct1105_bootd" ] && "$patches/ct1105_bootd" --steady >/dev/null 2>&1; then
+        bootd_applied=1
+    else
+        for pol in /sys/devices/system/cpu/cpufreq/policy*; do
+            [ -w "$pol/scaling_governor" ] && printf 'schedutil\n' > "$pol/scaling_governor" 2>/dev/null || true
+            [ -w "$pol/scaling_max_freq" ] && printf '1596000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
+            [ -w "$pol/scaling_min_freq" ] && printf '400000\n' > "$pol/scaling_min_freq" 2>/dev/null || true
+            [ -w "$pol/scaling_max_freq" ] && printf '1596000\n' > "$pol/scaling_max_freq" 2>/dev/null || true
+            [ -w "$pol/schedutil/rate_limit_us" ] && printf '5000\n' > "$pol/schedutil/rate_limit_us" 2>/dev/null || true
+        done
+        [ -w /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us ] && printf '5000\n' > /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us 2>/dev/null || true
+        if [ -w /sys/devices/platform/soc@f0000000/f9200000.gpu/power/control ]; then
+            printf 'on\n' > /sys/devices/platform/soc@f0000000/f9200000.gpu/power/control 2>/dev/null || true
+        fi
+        for df_dir in /sys/devices/platform/soc@f0000000/f9200000.gpu/devfreq/*; do
+            [ -w "$df_dir/governor" ] && printf 'simple_ondemand\n' > "$df_dir/governor" 2>/dev/null || true
+            [ -w "$df_dir/max_freq" ] && printf '500000000\n' > "$df_dir/max_freq" 2>/dev/null || true
+            [ -w "$df_dir/min_freq" ] && printf '300000000\n' > "$df_dir/min_freq" 2>/dev/null || true
+            [ -w "$df_dir/max_freq" ] && printf '500000000\n' > "$df_dir/max_freq" 2>/dev/null || true
+            [ -w "$df_dir/polling_interval" ] && printf '50\n' > "$df_dir/polling_interval" 2>/dev/null || true
+        done
+        if [ -d /sys/block/mmcblk0/queue ]; then
+            [ -w /sys/block/mmcblk0/queue/rotational ] && printf '0\n' > /sys/block/mmcblk0/queue/rotational 2>/dev/null || true
+            [ -w /sys/block/mmcblk0/queue/add_random ] && printf '0\n' > /sys/block/mmcblk0/queue/add_random 2>/dev/null || true
+            [ -w /sys/block/mmcblk0/queue/iostats ] && printf '0\n' > /sys/block/mmcblk0/queue/iostats 2>/dev/null || true
+            [ -w /sys/block/mmcblk0/queue/read_ahead_kb ] && printf '128\n' > /sys/block/mmcblk0/queue/read_ahead_kb 2>/dev/null || true
+            [ -w /sys/block/mmcblk0/queue/nr_requests ] && printf '128\n' > /sys/block/mmcblk0/queue/nr_requests 2>/dev/null || true
+            [ -w /sys/block/mmcblk0/queue/rq_affinity ] && printf '2\n' > /sys/block/mmcblk0/queue/rq_affinity 2>/dev/null || true
+        fi
+        if [ -x "$patches/ct1105_ir_tune" ]; then
+            "$patches/ct1105_ir_tune" 260 65 >/dev/null 2>&1 || true
+        fi
+        printf 'fq_codel\n' > /proc/sys/net/core/default_qdisc 2>/dev/null || true
+        printf '3\n' > /proc/sys/net/ipv4/tcp_fastopen 2>/dev/null || true
+        printf '131072\n' > /proc/sys/net/ipv4/tcp_notsent_lowat 2>/dev/null || true
+        printf '0\n' > /proc/sys/net/ipv4/tcp_slow_start_after_idle 2>/dev/null || true
+        printf '2048\n' > /proc/sys/net/core/netdev_max_backlog 2>/dev/null || true
+        printf '4096 131072 2097152\n' > /proc/sys/net/ipv4/tcp_rmem 2>/dev/null || true
+        printf '4096 65536 1048576\n' > /proc/sys/net/ipv4/tcp_wmem 2>/dev/null || true
+        [ -w /sys/class/net/eth0/tx_queue_len ] && printf '256\n' > /sys/class/net/eth0/tx_queue_len 2>/dev/null || true
+        for net_rx in /sys/class/net/eth0/queues/rx-0/rps_cpus /sys/class/net/wlan0/queues/rx-0/rps_cpus; do
+            [ -w "$net_rx" ] && printf 'c\n' > "$net_rx" 2>/dev/null || true
+        done
+        grep -E 'f9841000[.]ethernet|ath10k_pci' /proc/interrupts 2>/dev/null | while IFS=: read -r irq _rest; do
+            irq="$(printf '%s' "$irq" | tr -d '[:space:]')"
+            [ -n "$irq" ] && [ -w "/proc/irq/$irq/smp_affinity" ] && printf '4\n' > "/proc/irq/$irq/smp_affinity" 2>/dev/null || true
+        done
+        grep -E 'f9200000[.]gpu' /proc/interrupts 2>/dev/null | while IFS=: read -r irq _rest; do
+            irq="$(printf '%s' "$irq" | tr -d '[:space:]')"
+            [ -n "$irq" ] && [ -w "/proc/irq/$irq/smp_affinity" ] && printf '2\n' > "/proc/irq/$irq/smp_affinity" 2>/dev/null || true
+        done
+    fi
+    if [ -d /sys/block/mmcblk0/queue ] && [ ! -f "$patches/.emmc_fstrim_v1" ]; then
+        fstrim /data >/dev/null 2>&1 || sm fstrim >/dev/null 2>&1 || true
+        fstrim /metadata >/dev/null 2>&1 || true
+        fstrim /cache >/dev/null 2>&1 || true
+        printf 'v1\n' > "$patches/.emmc_fstrim_v1" 2>/dev/null || true
+    fi
+    settings put global wifi_sleep_policy 2 >/dev/null 2>&1 || true
+    settings put global wifi_scan_always_enabled 0 >/dev/null 2>&1 || true
+    settings put global ble_scan_always_enabled 0 >/dev/null 2>&1 || true
+    settings put global wifi_wakeup_enabled 0 >/dev/null 2>&1 || true
+    cmd wifi set-wifi-low-latency-mode enabled >/dev/null 2>&1 || true
+    # Seed Chromium WebView command-line (ro.debuggable=1): 0x MSAA on Mali-T720 + bounded raster/renderer threads
+    printf '%s\n' 'webview --enable-gpu-rasterization --gpu-rasterization-msaa-sample-count=0 --num-raster-threads=2 --renderer-process-limit=2 --disable-background-networking' > "$patches/webview-command-line" 2>/dev/null || true
+    chmod 0644 "$patches/webview-command-line" 2>/dev/null || true
 fi
 
 if [ -d /dev/socket ]; then
-    if [ "$(getprop persist.ct1105.vdp.overlay.force)" = "true" ]; then
-        setprop persist.ct1105.vdp.overlay true 2>/dev/null || true
-    else
-        setprop persist.ct1105.vdp.overlay false 2>/dev/null || true
+    # Clean obsolete /data/local/tmp artifacts, duplicate Widevine binary, and SmartTube update cache
+    rm -f "$patches/VoiceServiceTV.apk" \
+          "$patches/Ct1105TvSettingsDietRuntime.apk" \
+          "$patches/ct1105_whisperd" \
+          "$patches/ct1105_cx20921_ctl" \
+          "$patches/ct1105_amp_ctl" \
+          "$patches/display_v7_prepare.sh" \
+          "$patches/hwc3" \
+          "$patches/.artopt.pid" \
+          "$patches/.artopt_bg_dexopt_v1" \
+          "$patches/.artopt_bg_dexopt.out" \
+          "$patches"/.artopt_speed_* \
+          /data/data/org.smarttube.stable/cache/update.apk 2>/dev/null || true
+    if [ -x "$wv_dir/bin/hw/android.hardware.drm-service.widevine" ] && [ -f "$wv_bin" ]; then
+        rm -f "$wv_bin" 2>/dev/null || true
     fi
-    if [ -x "$patches/ct1105_resetprop" ]; then
-        "$patches/ct1105_resetprop" config.disable_cameraservice true >/dev/null 2>&1 || true
-        "$patches/ct1105_resetprop" ro.lmk.use_psi true >/dev/null 2>&1 || true
-        "$patches/ct1105_resetprop" ro.lmk.use_minfree_levels false >/dev/null 2>&1 || true
-        "$patches/ct1105_resetprop" ro.lmk.psi_partial_stall_ms 70 >/dev/null 2>&1 || true
-        "$patches/ct1105_resetprop" ro.lmk.psi_complete_stall_ms 700 >/dev/null 2>&1 || true
-        "$patches/ct1105_resetprop" ro.lmk.swap_free_low_percentage 10 >/dev/null 2>&1 || true
+    minigbm_bin=/system/vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm
+    if [ -f "$minigbm_bin" ]; then
+        if ! chcon u:object_r:hal_graphics_allocator_default_exec:s0 "$minigbm_bin" 2>/dev/null; then
+            if [ -x "$patches/bind_ro" ] && ! grep -Fq " $minigbm_bin " /proc/mounts 2>/dev/null; then
+                cmp -s "$minigbm_bin" "$patches/allocator_minigbm" 2>/dev/null ||
+                    cp -f "$minigbm_bin" "$patches/allocator_minigbm" 2>/dev/null || true
+                if [ -f "$patches/allocator_minigbm" ]; then
+                    chown 0:0 "$patches/allocator_minigbm" 2>/dev/null || true
+                    chmod 0755 "$patches/allocator_minigbm" 2>/dev/null || true
+                    chcon u:object_r:hal_graphics_allocator_default_exec:s0 "$patches/allocator_minigbm" 2>/dev/null || true
+                    nsenter -t 1 -m -- "$patches/bind_ro" "$patches/allocator_minigbm" "$minigbm_bin" "$patches" >/dev/null 2>&1 ||
+                        "$patches/bind_ro" "$patches/allocator_minigbm" "$minigbm_bin" "$patches" >/dev/null 2>&1 || true
+                fi
+            fi
+        fi
+    fi
+    if [ "$(getprop persist.ct1105.vdp.overlay.force)" = "false" ]; then
+        setprop persist.ct1105.vdp.overlay false 2>/dev/null || true
+    else
+        setprop persist.ct1105.vdp.overlay true 2>/dev/null || true
+    fi
+    if [ "$(getprop persist.ct1105.egl_720p.force)" = "true" ]; then
+        setprop persist.ct1105.egl_720p true 2>/dev/null || true
+    elif [ "$(getprop persist.ct1105.vdp.overlay)" = "true" ]; then
+        setprop persist.ct1105.egl_720p false 2>/dev/null || true
     fi
     setprop config.disable_cameraservice true 2>/dev/null || true
-    [ -w /proc/sys/vm/page-cluster ] && printf '0\n' > /proc/sys/vm/page-cluster 2>/dev/null || true
-    [ -w /proc/sys/vm/swappiness ] && printf '100\n' > /proc/sys/vm/swappiness 2>/dev/null || true
-    [ -w /proc/sys/vm/dirty_background_bytes ] && printf '4194304\n' > /proc/sys/vm/dirty_background_bytes 2>/dev/null || true
-    [ -w /proc/sys/vm/dirty_bytes ] && printf '16777216\n' > /proc/sys/vm/dirty_bytes 2>/dev/null || true
-    [ -w /proc/sys/vm/extra_free_kbytes ] && printf '24576\n' > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true
+    setprop persist.device_config.lmkd_native.use_psi true 2>/dev/null || true
+    setprop persist.device_config.lmkd_native.use_minfree_levels false 2>/dev/null || true
+    setprop persist.device_config.lmkd_native.psi_partial_stall_ms 70 2>/dev/null || true
+    setprop persist.device_config.lmkd_native.psi_complete_stall_ms 600 2>/dev/null || true
+    setprop persist.device_config.lmkd_native.swap_free_low_percentage 15 2>/dev/null || true
+    setprop persist.device_config.lmkd_native.thrashing_limit 50 2>/dev/null || true
+    setprop persist.device_config.lmkd_native.thrashing_limit_decay 25 2>/dev/null || true
+    if [ "$bootd_applied" -ne 1 ]; then
+        [ -w /proc/sys/vm/page-cluster ] && printf '0\n' > /proc/sys/vm/page-cluster 2>/dev/null || true
+        [ -w /proc/sys/vm/swappiness ] && printf '100\n' > /proc/sys/vm/swappiness 2>/dev/null || true
+        [ -w /proc/sys/vm/dirty_background_bytes ] && printf '4194304\n' > /proc/sys/vm/dirty_background_bytes 2>/dev/null || true
+        [ -w /proc/sys/vm/dirty_bytes ] && printf '16777216\n' > /proc/sys/vm/dirty_bytes 2>/dev/null || true
+        [ -w /proc/sys/vm/extra_free_kbytes ] && printf '24576\n' > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true
+        [ -w /sys/kernel/mm/lru_gen/enabled ] && printf 'y\n' > /sys/kernel/mm/lru_gen/enabled 2>/dev/null || true
+        [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ] && printf '1000\n' > /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null || true
+    fi
     setprop sys.sysctl.extra_free_kbytes 24576 2>/dev/null || true
     setprop lmkd.reinit 1 2>/dev/null || true
-    [ -w /sys/kernel/mm/lru_gen/enabled ] && printf 'y\n' > /sys/kernel/mm/lru_gen/enabled 2>/dev/null || true
-    [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ] && printf '1000\n' > /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null || true
-    cmd device_config delete activity_manager max_cached_processes >/dev/null 2>&1 || true
-    settings delete global activity_manager_constants >/dev/null 2>&1 || true
+    cmd device_config put activity_manager max_cached_processes 4 >/dev/null 2>&1 || true
+    cmd device_config put activity_manager max_phantom_processes 4 >/dev/null 2>&1 || true
+    cmd device_config put adservices global_kill_switch true >/dev/null 2>&1 || true
     for unused_svc in cameraserver traced traced_probes incidentd; do
         setprop ctl.stop "$unused_svc" 2>/dev/null || true
     done
     if pm path org.ct1105.homepanel.tv >/dev/null 2>&1; then
         appops set org.ct1105.homepanel.tv WRITE_SETTINGS allow >/dev/null 2>&1 || true
+        cmd notification allow_listener org.ct1105.homepanel.tv/org.ct1105.homepanel.tv.MediaNoticeListener >/dev/null 2>&1 || true
         cmd package set-home-activity org.ct1105.homepanel.tv/.HomeActivity >/dev/null 2>&1 || true
         pm disable-user --user 0 org.lineageos.tv.launcher >/dev/null 2>&1 || true
         am force-stop org.lineageos.tv.launcher >/dev/null 2>&1 || true
@@ -735,39 +773,35 @@ if [ -d /dev/socket ]; then
             setprop ctl.restart vendor.hwcomposer-3 2>/dev/null || true
             sleep 2
         fi
+        [ -x "$patches/ct1105_bootd" ] && "$patches/ct1105_bootd" --steady >/dev/null 2>&1 && bootd_applied=1 || true
     fi
-    for pname in surfaceflinger android.hardware.graphics.composer3-service.ranchu c2_hal; do
-        target_nice=-8
-        if [ "$pname" = "c2_hal" ]; then
-            target_nice=-2
-        fi
-        disp_pid="$(pidof "$pname" 2>/dev/null || true)"
-        if [ -n "$disp_pid" ]; then
-            for tid_dir in /proc/$disp_pid/task/*; do
-                [ -e "$tid_dir" ] || continue
-                tid="${tid_dir##*/}"
-                [ -w /dev/cpuset/foreground/tasks ] && printf '%s\n' "$tid" > /dev/cpuset/foreground/tasks 2>/dev/null || true
-                renice -n "$target_nice" -p "$tid" >/dev/null 2>&1 || true
-            done
-        fi
-    done
-    for vp_file in /data/data/org.smarttube.stable/files/app_prefs/video_player_data \
-                   /data/data/org.smarttube.stable/files/app_prefs/*_video_player_data; do
-        [ -f "$vp_file" ] || continue
-        if grep -q 'vp9,3840,2160' "$vp_file" 2>/dev/null; then
-            vp_uid="$(stat -c %u:%g "$vp_file" 2>/dev/null || true)"
-            sed -e 's/0,0,null,vp9,3840,2160,60\.0,null,false,-1,false/0,0,null,vp9,1920,1080,30.0,null,false,-1,false/g' \
-                -e 's/1,1,null,ac-3,-1,-1,-1\.0,null,false,-1,false/1,1,null,mp4a,-1,-1,-1.0,null,false,-1,false/g' \
-                "$vp_file" > "$vp_file.tmp" &&
-                { [ -n "$vp_uid" ] && chown "$vp_uid" "$vp_file.tmp" 2>/dev/null || true; } &&
-                chmod 0600 "$vp_file.tmp" 2>/dev/null &&
-                mv -f "$vp_file.tmp" "$vp_file" 2>/dev/null || rm -f "$vp_file.tmp" 2>/dev/null || true
-        fi
-    done
-fi
-
-if [ -r "$0" ] && [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; then
-    (sh "$0" --artopt </dev/null >/dev/null 2>&1 &) || true
+    if [ "$bootd_applied" -ne 1 ]; then
+        for pname in surfaceflinger android.hardware.graphics.composer3-service.ranchu audioserver org.ct1105.homepanel.tv c2_hal media.swcodec; do
+            target_nice=-8
+            if [ "$pname" = "c2_hal" ] || [ "$pname" = "media.swcodec" ]; then
+                target_nice=-4
+            elif [ "$pname" = "org.ct1105.homepanel.tv" ]; then
+                target_nice=-6
+            fi
+            disp_pid="$(pidof "$pname" 2>/dev/null || true)"
+            if [ -n "$disp_pid" ]; then
+                for tid_dir in /proc/$disp_pid/task/*; do
+                    [ -e "$tid_dir" ] || continue
+                    tid="${tid_dir##*/}"
+                    if [ "$pname" = "org.ct1105.homepanel.tv" ] && [ "$tid" != "$disp_pid" ]; then
+                        tcomm="$(cat "$tid_dir/comm" 2>/dev/null || true)"
+                        case "$tcomm" in
+                            RenderThread*|hwuiTask*) ;;
+                            *) continue ;;
+                        esac
+                    fi
+                    [ -w /dev/cpuset/foreground/tasks ] && printf '%s\n' "$tid" > /dev/cpuset/foreground/tasks 2>/dev/null || true
+                    renice -n "$target_nice" -p "$tid" >/dev/null 2>&1 || true
+                done
+            fi
+        done
+    fi
+    # SmartTube owns its per-profile codec, resolution and frame-rate preferences.
 fi
 
 if [ -d /dev/socket ]; then

@@ -85,6 +85,7 @@
 #define VDP_V0_ORESO			0x082c
 #define VDP_V0_PARAUP			0x0840
 #define VDP_V0_CROP			0x0844
+#define VDP_V0_DRAW_MODE		0x0848
 #define VDP_V0_HLCOEFAD			0x0850
 #define VDP_V0_HCCOEFAD			0x0854
 #define VDP_V0_VLCOEFAD			0x0858
@@ -93,6 +94,8 @@
 #define VDP_V0_DLPOS			0x0864
 #define VDP_V0_VFPOS			0x0868
 #define VDP_V0_VLPOS			0x086c
+#define VDP_V0_BK			0x0870
+#define VDP_V0_BK_ALPHA			0x0874
 #define VDP_V0_HIPP_CSC_CTRL		0x0880
 #define VDP_V0_ZME_HSP			0x08c0
 #define VDP_V0_ZME_HLOFFSET		0x08c4
@@ -115,6 +118,7 @@
 #define VDP_V0_ZME2_VCOFFSET		0xbae4
 
 #define V0_PARAUP_ZME_ALL		0x0000000fU
+#define V0_DRAW_MODE_MASK		GENMASK(3, 0)
 
 #define V0_CTRL_IFMT_MASK		0x0000000fU
 #define V0_CTRL_IFMT_SP420		0x00000003U
@@ -123,6 +127,9 @@
 #define V0_CTRL_UVORDER_NV12		BIT(11)
 #define V0_CTRL_READ_MODE_MASK		GENMASK(15, 12)
 #define V0_CTRL_FLIP_EN			BIT(13)
+#define V0_CTRL_IFIR_MODE_MASK		GENMASK(19, 18)
+#define V0_CTRL_IFIR_MODE_SHIFT		18
+#define V0_CTRL_IFIR_MODE_6TAPFIR	(0x3U << 18)
 #define V0_CTRL_MUTE_EN			BIT(27)
 #define V0_CTRL_DATA_WIDTH_MASK		GENMASK(29, 28)
 #define V0_CTRL_SURFACE_EN		BIT(31)
@@ -140,6 +147,7 @@
 #define V0_ZME_VSP_FMT_MASK		GENMASK(22, 19)
 #define V0_ZME_VSP_VCFIR_EN		BIT(23)
 #define V0_ZME_VSP_VLFIR_EN		BIT(24)
+#define V0_ZME_VSP_VTAP_REDUCE		BIT(27)
 #define V0_ZME_VSP_VCHMSC_EN		BIT(30)
 #define V0_ZME_VSP_VLMSC_EN		BIT(31)
 
@@ -154,6 +162,70 @@
 #define VDP_VP0_VLPOS			0x604c
 #define VDP_VP0_PARAGALPHA		0x6054
 #define VP0_CTRL_MUTE_EN		BIT(8)
+
+/*
+ * Hi3798CV200 VDP HDR / VDM / VCVM SDR video color-management registers
+ * (0xf8cc3400..0xf8cc3f84, verified against mmcblk0p18.analysis.elf
+ * VDP_DRV_HiSiHdrClean + VDP_DRV_SetVidLayer + VDP_DRV_SetVidCsc).
+ *
+ * Stock Fastboot enables CVM_CTRL.cvm_en (0x3900 bit 0) and GCvm RGB->YUV
+ * (0x3e00 bit 0) so G0 RGB converts to 10-bit YCbCr in CBM, which routes V0
+ * through VDM (0x3400..0x3628) -> VCVM (0x3900..0x3a3c). Fastboot leaves
+ * VDM/VCVM uninitialized (including VDM_LMS2IPT_MAX=0 at 0x3a30), causing
+ * wrong V0 colors unless VDM + VCVM + VDP_HDR_REGUP (0x3f84) are programmed.
+ */
+#define VDP_VDM_CTRL			0x3400
+#define VDM_CTRL_EN			BIT(0)
+#define VDM_CTRL_NORM_EN		BIT(1)
+#define VDM_CTRL_DEGAMMA_EN		BIT(2)
+#define VDM_CTRL_GAMMA_EN		BIT(3)
+#define VDM_CTRL_IN_BITS_MASK		GENMASK(5, 4)
+#define VDM_CTRL_IN_BITS_10B		(0x1U << 4)
+#define VDM_CTRL_IN_COLOR_YUV		BIT(6)
+#define VDM_CTRL_IN_EOTF		BIT(7)
+#define VDM_CTRL_SDR_MASK		GENMASK(7, 0)
+#define VDM_CTRL_SDR_V0_YUV10		(VDM_CTRL_IN_COLOR_YUV | VDM_CTRL_IN_BITS_10B | VDM_CTRL_EN)
+
+#define VDP_VDM_YUV2RGB_CTRL		0x3500
+#define VDM_YUV2RGB_EN			BIT(0)
+#define VDM_YUV2RGB_V0_EN		BIT(1)
+#define VDM_YUV2RGB_V1_EN		BIT(2)
+#define VDM_GAMMA_V0_EN			BIT(8)
+#define VDM_GAMMA_V1_EN			BIT(9)
+#define VDM_YUV2RGB_CTRL_MASK		(VDM_YUV2RGB_EN | VDM_YUV2RGB_V0_EN | VDM_YUV2RGB_V1_EN | \
+					 VDM_GAMMA_V0_EN | VDM_GAMMA_V1_EN)
+#define VDP_VDM_IMAP0_YUV2RGB(i)	(0x3504U + (u32)(i) * 4U)
+#define VDP_VDM_YUV2RGB_SCALE2P		0x354c
+#define VDP_VDM_YUV2RGB_IN_DC0(i)	(0x3550U + (u32)(i) * 4U)
+#define VDP_VDM_YUV2RGB_OUT_DC0(i)	(0x355cU + (u32)(i) * 4U)
+
+#define VDP_VDM_RGB2LMS_CTRL		0x3600
+#define VDM_RGB2LMS_EN			BIT(0)
+#define VDP_VDM_IMAP_RGB2LMS(i)		(0x3604U + (u32)(i) * 4U)
+#define VDP_VDM_RGB2LMS_SCALE2P		0x3628
+
+#define VDP_CVM_CTRL			0x3900
+#define CVM_CTRL_EN			BIT(0)
+#define CVM_CTRL_SEL_MASK		BIT(1)
+#define CVM_CTRL_VCVM_EN		BIT(2)
+#define CVM_CTRL_VCVM_DENORM_EN		BIT(5)
+
+#define VDP_VCVM_LMS2IPT_CTRL		0x3a00
+#define VCVM_LMS2IPT_EN			BIT(0)
+#define VDP_VCVM_IMAP_LMS2IPT(i)	(0x3a04U + (u32)(i) * 4U)
+#define VDP_VCVM_LMS2IPT_SCALE2P	0x3a28
+#define VDP_VDM_LMS2IPT_MIN		0x3a2c
+#define VDP_VDM_LMS2IPT_MAX		0x3a30
+#define VDP_VCVM_LMS2IPT_OUT_DC(i)	(0x3a34U + (u32)(i) * 4U)
+
+#define VDP_GCVM_CTRL			0x3e00
+#define VDP_GCVM_OMAP_RGB2YUV0		0x3e04
+
+#define VDP_DM_HDR_MD_CTRL		0x3f08
+#define DM_HDR_MD_EN			BIT(0)
+#define VDP_HDR_CTRL			0x3f80
+#define VDP_HDR_CTRL_EN			BIT(31)
+#define VDP_HDR_REGUP			0x3f84
 
 /* VDP G0 graphics plane registers (0xf8cc7000) */
 #define VDP_G0_CTRL			0x7000
@@ -213,14 +285,31 @@
 #define GP0_CTRL_MUTE_EN		BIT(30)
 #define GP0_ZME_ENABLE_BIT		BIT(31)
 
-/* VDP CBM mixer registers (0xf8ccb000) */
-#define VDP_CBM_BKG1			0xb000
-#define VDP_CBM_MIX1			0xb008
+/* VDP CBM mixer registers (MIXV0=0xb000, MIXG0=0xb200, CBM_MIX1=0xb400) */
+#define VDP_CBM_BKG1			0xb400
+#define VDP_CBM_MIX1			0xb408
+#define VDP_MIXV0_BKG			0xb000
+#define VDP_MIXV0_PRIO			0xb008
+#define MIXV0_PRIO_NONE			0x00000000U
+#define MIXV0_PRIO_V0_ONLY		0x00000001U
+
+#define VDP_MIXG0_BKG			0xb200
+#define VDP_MIXG0_BKG_ALPHA		0xb204
+#define VDP_MIXG0_PRIO			0xb208
+
 /* CBM_MIX1 layer IDs: 0=none, 1=VP0 (video), 2=GP0 (graphics) */
+#define CBM_MIX1_VP0_ONLY		0x00000001U
 #define CBM_MIX1_GP0_ONLY		0x00000002U
 #define CBM_MIX1_VP0_UNDER_GP0		0x00000021U
 /* 10-bit YUV444 studio black: Y=64 (0x040), Cb=512 (0x200), Cr=512 (0x200) */
 #define CBM_BKG_YUV_BLACK		((0x040U << 20) | (0x200U << 10) | 0x200U)
+
+/* Hi3798CV200 PERI_CRG211 VDP sub-layer / HDR / VDM / CVM clock & reset gate */
+#define HISI_PERI_CRG_BASE		0xf8a22000UL
+#define HISI_PERI_CRG_SIZE		0x1000UL
+#define PERI_CRG211_OFFSET		0x034cU
+#define PERI_CRG211_VDP_CLKS_EN		0x00727fffU
+#define PERI_CRG211_VDP_HDR_SRST	0x00800000U
 
 /* VDP DHD0 display timing generator (0xf8ccc000) */
 #define VDP_DHD0_CTRL			0xc000
@@ -669,6 +758,144 @@ static const struct drm_plane_helper_funcs ct1105_vdp_g0_helper_funcs = {
 
 /* ---------- Hardware Video Underlay Plane (V0 -> VP0) ---------- */
 
+static int v0_csc_mode = 1;
+static int v0_ifir_mode = 3;
+static bool v0_uv_invert;
+
+/*
+ * Stock HiSilicon PQ_MNG_GetCSCModeCoef Q10 (scale2p=10, 1024=1.0) matrices
+ * verified at 0xa056c244..0xa056c428 in mmcblk0p18.analysis.elf:
+ *   - Mode 6: YCbCr Limited -> YCbCr Limited identity (709->709 or 601->601)
+ *   - Mode 5: YCbCr 601 Limited -> YCbCr 709 Limited (SD video on 709 CBM)
+ *   - Mode 4: YCbCr 709 Limited -> YCbCr 601 Limited (HD video on 601 CBM)
+ *   - Mode 1: YCbCr 709 Limited -> RGB Full
+ */
+static const s16 ct1105_vdm_csc_identity[9] = {
+	1024,    0,    0,
+	   0, 1024,    0,
+	   0,    0, 1024,
+};
+
+static const s16 ct1105_vdm_csc_601_to_709[9] = {
+	1024, -118, -213,
+	   0, 1043,  117,
+	   0,   77, 1050,
+};
+
+static const s16 ct1105_vdm_csc_709_to_601[9] = {
+	1024,  102,  196,
+	   0, 1014, -113,
+	   0,  -74, 1007,
+};
+
+static const s16 ct1105_vdm_csc_709_to_rgb[9] = {
+	1192,    0, 1836,
+	1192, -218, -547,
+	1192, 2166,    0,
+};
+
+static inline void vdp_write_low16(void __iomem *addr, u16 val)
+{
+	writel((readl(addr) & 0xffff0000U) | val, addr);
+}
+
+static void ct1105_vdp_v0_program_hdr_pipe(struct ct1105_vdp_device *vdp, u32 src_h)
+{
+	static const u32 in_dc_14b[3] = {
+		(u32)(-64 * 16) & 0x3fffU,
+		(u32)(-512 * 16) & 0x3fffU,
+		(u32)(-512 * 16) & 0x3fffU,
+	};
+	static const u32 out_dc_yuv[3] = {
+		(u32)(-(64 * 16384)),
+		(u32)(-(512 * 16384)),
+		(u32)(-(512 * 16384)),
+	};
+	static const u32 out_dc_zero[3] = { 0, 0, 0 };
+	const s16 *csc = ct1105_vdm_csc_identity;
+	const u32 *out_dc = out_dc_yuv;
+	unsigned int i;
+
+	/* Ensure HDR10/Dolby metadata & top-level HDR tone-mapper stay off in SDR */
+	writel(readl(vdp->regs + VDP_HDR_CTRL) & ~VDP_HDR_CTRL_EN,
+	       vdp->regs + VDP_HDR_CTRL);
+	writel(readl(vdp->regs + VDP_DM_HDR_MD_CTRL) & ~DM_HDR_MD_EN,
+	       vdp->regs + VDP_DM_HDR_MD_CTRL);
+
+	if (v0_csc_mode <= 0) {
+		writel(readl(vdp->regs + VDP_VDM_CTRL) & ~VDM_CTRL_SDR_MASK,
+		       vdp->regs + VDP_VDM_CTRL);
+		writel(readl(vdp->regs + VDP_VDM_YUV2RGB_CTRL) & ~VDM_YUV2RGB_CTRL_MASK,
+		       vdp->regs + VDP_VDM_YUV2RGB_CTRL);
+		writel(readl(vdp->regs + VDP_CVM_CTRL) &
+		       ~(CVM_CTRL_SEL_MASK | CVM_CTRL_VCVM_EN | CVM_CTRL_VCVM_DENORM_EN),
+		       vdp->regs + VDP_CVM_CTRL);
+		return;
+	}
+
+	if (v0_csc_mode == 1) {
+		/*
+		 * Auto-match CBM YCbCr space configured by Fastboot on GCvm:
+		 * GCvm c00 == 264/306 means BT.601 CBM; 188/218 (default) means BT.709 CBM.
+		 */
+		s16 gcvm_c00 = (s16)(readl(vdp->regs + VDP_GCVM_OMAP_RGB2YUV0) & 0xffffU);
+		bool cbm_is_601 = (gcvm_c00 >= 250 && gcvm_c00 <= 320);
+
+		if (cbm_is_601)
+			csc = (src_h >= 720U) ? ct1105_vdm_csc_709_to_601 : ct1105_vdm_csc_identity;
+		else
+			csc = (src_h < 720U) ? ct1105_vdm_csc_601_to_709 : ct1105_vdm_csc_identity;
+	} else if (v0_csc_mode == 3) {
+		csc = ct1105_vdm_csc_709_to_601;
+	} else if (v0_csc_mode == 4) {
+		csc = ct1105_vdm_csc_709_to_rgb;
+		out_dc = out_dc_zero;
+	} else if (v0_csc_mode == 5) {
+		csc = ct1105_vdm_csc_601_to_709;
+	}
+
+	/* 1. VDM input stage: 10-bit YUV input, linear degamma/gamma/norm bypassed */
+	writel((readl(vdp->regs + VDP_VDM_CTRL) & ~VDM_CTRL_SDR_MASK) | VDM_CTRL_SDR_V0_YUV10,
+	       vdp->regs + VDP_VDM_CTRL);
+	writel((readl(vdp->regs + VDP_VDM_YUV2RGB_CTRL) & ~VDM_YUV2RGB_CTRL_MASK) |
+	       VDM_YUV2RGB_EN | VDM_YUV2RGB_V0_EN,
+	       vdp->regs + VDP_VDM_YUV2RGB_CTRL);
+	for (i = 0; i < 9; i++)
+		vdp_write_low16(vdp->regs + VDP_VDM_IMAP0_YUV2RGB(i), (u16)csc[i]);
+	writel((readl(vdp->regs + VDP_VDM_YUV2RGB_SCALE2P) & ~0x1fU) | 10U,
+	       vdp->regs + VDP_VDM_YUV2RGB_SCALE2P);
+	for (i = 0; i < 3; i++) {
+		writel((readl(vdp->regs + VDP_VDM_YUV2RGB_IN_DC0(i)) & ~0x3fffU) | in_dc_14b[i],
+		       vdp->regs + VDP_VDM_YUV2RGB_IN_DC0(i));
+		writel(out_dc[i], vdp->regs + VDP_VDM_YUV2RGB_OUT_DC0(i));
+	}
+
+	/* 2. VDM RGB2LMS stage: 3x3 identity, scale2p=0 (matches VDP_DRV_SetVidLayer) */
+	for (i = 0; i < 9; i++)
+		vdp_write_low16(vdp->regs + VDP_VDM_IMAP_RGB2LMS(i),
+				(i == 0 || i == 4 || i == 8) ? 1U : 0U);
+	writel(readl(vdp->regs + VDP_VDM_RGB2LMS_SCALE2P) & ~0x1fU,
+	       vdp->regs + VDP_VDM_RGB2LMS_SCALE2P);
+	writel(readl(vdp->regs + VDP_VDM_RGB2LMS_CTRL) | VDM_RGB2LMS_EN,
+	       vdp->regs + VDP_VDM_RGB2LMS_CTRL);
+
+	/* 3. CVM & VCVM LMS2IPT output stage: diagonal 16384, scale2p=47, clamp [0, 0x7fff] */
+	writel(readl(vdp->regs + VDP_CVM_CTRL) &
+	       ~(CVM_CTRL_SEL_MASK | CVM_CTRL_VCVM_EN | CVM_CTRL_VCVM_DENORM_EN),
+	       vdp->regs + VDP_CVM_CTRL);
+	writel(readl(vdp->regs + VDP_VCVM_LMS2IPT_CTRL) | VCVM_LMS2IPT_EN,
+	       vdp->regs + VDP_VCVM_LMS2IPT_CTRL);
+	for (i = 0; i < 9; i++)
+		vdp_write_low16(vdp->regs + VDP_VCVM_IMAP_LMS2IPT(i),
+				(i == 0 || i == 4 || i == 8) ? 16384U : 0U);
+	writel((readl(vdp->regs + VDP_VCVM_LMS2IPT_SCALE2P) & ~0x3fU) | 47U,
+	       vdp->regs + VDP_VCVM_LMS2IPT_SCALE2P);
+	vdp_write_low16(vdp->regs + VDP_VDM_LMS2IPT_MIN, 0x0000U);
+	vdp_write_low16(vdp->regs + VDP_VDM_LMS2IPT_MAX, 0x7fffU);
+	for (i = 0; i < 3; i++)
+		writel(0, vdp->regs + VDP_VCVM_LMS2IPT_OUT_DC(i));
+}
+
 #define V0_HL_OFFSET			0x000U
 #define V0_HC_OFFSET			0x100U
 #define V0_VL_OFFSET			0x200U
@@ -811,9 +1038,10 @@ static void ct1105_vdp_v0_atomic_update(struct drm_plane *plane,
 	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state, plane);
 	struct drm_framebuffer *fb = new_state->fb;
 	dma_addr_t y_addr, uv_addr;
-	u32 src_x, src_y, src_w, src_h;
+	u32 src_x, src_y, src_w, src_h, crop_x, ver_draw, zme_in_h;
 	u32 dst_x, dst_y, dst_w, dst_h, crtc_w, crtc_h;
 	u32 hratio, vratio, zme_hsp, zme_vsp, v0_ctrl, vp0_ctrl, crtc_reso;
+	u32 dst_first, dst_last;
 	unsigned long flags;
 
 	if (!fb || !new_state->visible || !new_state->crtc)
@@ -837,39 +1065,57 @@ static void ct1105_vdp_v0_atomic_update(struct drm_plane *plane,
 	if (src_w < 64 || src_h < 64 || dst_w < 64 || dst_h < 64)
 		return;
 
-	/* Obtain physical addresses adjusted for even-pixel source crop */
+	/*
+	 * Hi3798CV200 V0 runs V-ZME before H-ZME (HFIR_ORDER=1) at full source
+	 * width, so single-stage vertical ZME is bounded to <= 3x downscale.
+	 * Match PQ_HAL_GetVdpZmeStrategy + VDP_DRV_SetVidCrop by pre-decimating
+	 * vertical DMA reads (1/2, 1/4, 1/8) via VDP_V0_DRAW_MODE (0x0848).
+	 */
+	if (src_h > dst_h * 12U)
+		ver_draw = 3U;
+	else if (src_h > dst_h * 6U)
+		ver_draw = 2U;
+	else if (src_h > dst_h * 3U)
+		ver_draw = 1U;
+	else
+		ver_draw = 0U;
+
+	src_h = (u32)ALIGN_DOWN(src_h, 2U << ver_draw);
+	zme_in_h = src_h >> ver_draw;
+	if (zme_in_h < 32U)
+		return;
+
+	/* Obtain physical addresses adjusted for 16-byte DMA alignment + sub-16px crop_x */
 	y_addr = drm_fb_dma_get_gem_obj(fb, 0)->dma_addr + fb->offsets[0] +
 		 (size_t)src_y * fb->pitches[0] + src_x;
 	uv_addr = drm_fb_dma_get_gem_obj(fb, 1)->dma_addr + fb->offsets[1] +
 		  (size_t)(src_y / 2U) * fb->pitches[1] + src_x;
+	crop_x = (u32)(y_addr & (VDP_STRIDE_ALIGN - 1U)) & ~1U;
 	y_addr = ALIGN_DOWN(y_addr, VDP_STRIDE_ALIGN);
 	uv_addr = ALIGN_DOWN(uv_addr, VDP_STRIDE_ALIGN);
 
 	hratio = (u32)div_u64((u64)src_w << 20, dst_w) & V0_ZME_HSP_HRATIO_MASK;
-	vratio = ((src_h << 12) / dst_h) & 0xffffU;
+	vratio = ((zme_in_h << 12) / dst_h) & 0xffffU;
 	crtc_reso = vdp_pack_reso(crtc_w, crtc_h);
+	dst_first = vdp_pack_pos(dst_x, dst_y);
+	dst_last = vdp_pack_pos(dst_x + dst_w - 1U, dst_y + dst_h - 1U);
 
 	/*
-	 * Configure V0 ZME (V-before-H, hfir_order=1) with 420->422 chroma
-	 * upsampling into VP0 -> CBM 10-bit YUV444 mixer, loading our immutable
-	 * DC-unity 128-bit DDR FIR coefficient banks when scaling is active.
+	 * Configure V0 ZME (V-before-H, hfir_order=1) matching VDP_DRV_SetVidZme:
+	 * unconditionally enable luma+chroma ZME stages so SP420->SP422 chroma
+	 * conversion always runs, and load DC-unity DDR FIR banks when scaling.
 	 */
-	zme_hsp = V0_ZME_HSP_HFIR_ORDER | hratio;
-	if (src_w != dst_w) {
-		zme_hsp |= V0_ZME_HSP_HLMSC_EN | V0_ZME_HSP_HCHMSC_EN;
-		if (vdp->v0_filter_ready)
-			zme_hsp |= V0_ZME_HSP_HLFIR_EN | V0_ZME_HSP_HCFIR_EN;
-	}
+	zme_hsp = V0_ZME_HSP_HFIR_ORDER | V0_ZME_HSP_HLMSC_EN |
+		  V0_ZME_HSP_HCHMSC_EN | hratio;
+	if (src_w != dst_w && vdp->v0_filter_ready)
+		zme_hsp |= V0_ZME_HSP_HLFIR_EN | V0_ZME_HSP_HCFIR_EN;
 
 	zme_vsp = V0_ZME_VSP_IN_FMT_SP420 | V0_ZME_VSP_OUT_FMT_SP422 |
-		  V0_ZME_VSP_VCHMSC_EN;
+		  V0_ZME_VSP_VLMSC_EN | V0_ZME_VSP_VCHMSC_EN;
 	if (vdp->v0_filter_ready)
 		zme_vsp |= V0_ZME_VSP_VCFIR_EN;
-	if (src_h != dst_h) {
-		zme_vsp |= V0_ZME_VSP_VLMSC_EN;
-		if (vdp->v0_filter_ready)
-			zme_vsp |= V0_ZME_VSP_VLFIR_EN;
-	}
+	if (zme_in_h != dst_h && vdp->v0_filter_ready)
+		zme_vsp |= V0_ZME_VSP_VLFIR_EN;
 
 	spin_lock_irqsave(&vdp->reg_lock, flags);
 	vdp->v0_enabled = true;
@@ -912,15 +1158,21 @@ static void ct1105_vdp_v0_atomic_update(struct drm_plane *plane,
 		writel(((fb->pitches[1] & 0xffffU) << 16) | (fb->pitches[0] & 0xffffU),
 		       vdp->regs + VDP_V0_P0STRIDE);
 
-		/* Source crop (VDP_VID_SetCropReso: [11:0]=x, [23:12]=x+w-1), output reso, display pos */
-		writel(vdp_pack_reso(src_w, src_h), vdp->regs + VDP_V0_IRESO);
-		writel(((src_w - 1U) & 0xfffU) << 12, vdp->regs + VDP_V0_CROP);
+		/* Source draw-mode, crop ([11:0]=x, [23:12]=x+w-1), output reso, display pos, YUV black bkg */
+		writel((readl(vdp->regs + VDP_V0_DRAW_MODE) & ~V0_DRAW_MODE_MASK) |
+		       (ver_draw << 2) | ver_draw,
+		       vdp->regs + VDP_V0_DRAW_MODE);
+		writel(vdp_pack_reso(crop_x + src_w, zme_in_h), vdp->regs + VDP_V0_IRESO);
+		writel((((crop_x + src_w - 1U) & 0xfffU) << 12) | (crop_x & 0xfffU),
+		       vdp->regs + VDP_V0_CROP);
 		writel(vdp_pack_reso(dst_w, dst_h), vdp->regs + VDP_V0_ORESO);
-		writel(0, vdp->regs + VDP_V0_DFPOS);
-		writel(crtc_reso, vdp->regs + VDP_V0_DLPOS);
-		writel(vdp_pack_pos(dst_x, dst_y), vdp->regs + VDP_V0_VFPOS);
-		writel(vdp_pack_pos(dst_x + dst_w - 1U, dst_y + dst_h - 1U),
-		       vdp->regs + VDP_V0_VLPOS);
+		writel(dst_first, vdp->regs + VDP_V0_DFPOS);
+		writel(dst_last, vdp->regs + VDP_V0_DLPOS);
+		writel(dst_first, vdp->regs + VDP_V0_VFPOS);
+		writel(dst_last, vdp->regs + VDP_V0_VLPOS);
+		writel(CBM_BKG_YUV_BLACK, vdp->regs + VDP_V0_BK);
+		writel((readl(vdp->regs + VDP_V0_BK_ALPHA) & ~0xffU) | 0xffU,
+		       vdp->regs + VDP_V0_BK_ALPHA);
 
 		/* Hardware ZME ratios & phase=0 */
 		writel(0, vdp->regs + VDP_V0_ZME_HLOFFSET);
@@ -930,21 +1182,25 @@ static void ct1105_vdp_v0_atomic_update(struct drm_plane *plane,
 		writel(zme_hsp, vdp->regs + VDP_V0_ZME_HSP);
 		writel((readl(vdp->regs + VDP_V0_ZME_VSP) &
 			~(V0_ZME_VSP_FMT_MASK | V0_ZME_VSP_VCFIR_EN |
-			  V0_ZME_VSP_VLFIR_EN | V0_ZME_VSP_VCHMSC_EN |
-			  V0_ZME_VSP_VLMSC_EN)) | zme_vsp,
+			  V0_ZME_VSP_VLFIR_EN | V0_ZME_VSP_VTAP_REDUCE |
+			  V0_ZME_VSP_VCHMSC_EN | V0_ZME_VSP_VLMSC_EN)) | zme_vsp,
 		       vdp->regs + VDP_V0_ZME_VSP);
 		writel((readl(vdp->regs + VDP_V0_ZME_VSR) & ~0xffffU) | vratio,
 		       vdp->regs + VDP_V0_ZME_VSR);
 
-		/* Enable V0 surface: 8-bit linear progressive SP420, non-secure DDR, UV order */
+		/* Enable V0 surface: 8-bit linear progressive SP420, IFIR 422->444, non-secure DDR */
 		v0_ctrl = readl(vdp->regs + VDP_V0_CTRL);
 		v0_ctrl &= ~(V0_CTRL_IFMT_MASK | V0_CTRL_TILE_EN | V0_CTRL_UVORDER_NV12 |
-			     V0_CTRL_READ_MODE_MASK | V0_CTRL_MUTE_EN |
-			     V0_CTRL_DATA_WIDTH_MASK);
-		v0_ctrl |= V0_CTRL_IFMT_SP420 | V0_CTRL_NOSEC_FLAG | V0_CTRL_SURFACE_EN;
-		if (fb->format->format == DRM_FORMAT_NV12)
+			     V0_CTRL_READ_MODE_MASK | V0_CTRL_IFIR_MODE_MASK |
+			     V0_CTRL_MUTE_EN | V0_CTRL_DATA_WIDTH_MASK);
+		v0_ctrl |= V0_CTRL_IFMT_SP420 | V0_CTRL_NOSEC_FLAG | V0_CTRL_SURFACE_EN |
+			   (((u32)v0_ifir_mode & 0x3U) << V0_CTRL_IFIR_MODE_SHIFT);
+		if ((fb->format->format == DRM_FORMAT_NV12) ^ v0_uv_invert)
 			v0_ctrl |= V0_CTRL_UVORDER_NV12;
 		writel(v0_ctrl, vdp->regs + VDP_V0_CTRL);
+
+		/* Program VDM -> VCVM SDR video color pipe matching Fastboot's active CVM/GCvm */
+		ct1105_vdp_v0_program_hdr_pipe(vdp, src_h);
 
 		/* Configure VP0 full-frame pass-through to CBM */
 		writel(crtc_reso, vdp->regs + VDP_VP0_IRESO);
@@ -987,6 +1243,13 @@ static const struct drm_plane_helper_funcs ct1105_vdp_v0_helper_funcs = {
 	.atomic_disable	= ct1105_vdp_v0_atomic_disable,
 };
 
+module_param(v0_csc_mode, int, 0644);
+MODULE_PARM_DESC(v0_csc_mode, "V0 VDM/VCVM CSC mode (1=auto 709/601, 2=709 id, 3=709->601, 4=709->RGB, 5=601->709, 0=off)");
+module_param(v0_ifir_mode, int, 0644);
+MODULE_PARM_DESC(v0_ifir_mode, "V0 horizontal 422->444 IFIR mode (3=6TAPFIR stock, 2=DOUBLE, 1=COPY, 0=DISEN)");
+module_param(v0_uv_invert, bool, 0644);
+MODULE_PARM_DESC(v0_uv_invert, "Invert V0_CTRL bit 11 UV byte order for diagnostics");
+
 static const struct drm_plane_funcs ct1105_vdp_plane_funcs = {
 	.update_plane		= drm_atomic_helper_update_plane,
 	.disable_plane		= drm_atomic_helper_disable_plane,
@@ -1003,6 +1266,7 @@ static enum hrtimer_restart ct1105_vdp_vblank_timer_fn(struct hrtimer *timer)
 	struct ct1105_vdp_device *vdp =
 		container_of(timer, struct ct1105_vdp_device, vblank_timer);
 	unsigned long flags;
+	u64 now, last_irq_ns;
 	bool fire;
 
 	spin_lock_irqsave(&vdp->reg_lock, flags);
@@ -1010,13 +1274,18 @@ static enum hrtimer_restart ct1105_vdp_vblank_timer_fn(struct hrtimer *timer)
 		spin_unlock_irqrestore(&vdp->reg_lock, flags);
 		return HRTIMER_NORESTART;
 	}
-	fire = ct1105_vdp_vblank_tick(&vdp->vblank_clock, ktime_get_ns(), false);
+	now = ktime_get_ns();
+	fire = ct1105_vdp_vblank_tick(&vdp->vblank_clock, now, false);
+	last_irq_ns = vdp->vblank_clock.last_irq_ns;
 	spin_unlock_irqrestore(&vdp->reg_lock, flags);
 
 	if (fire)
 		drm_crtc_handle_vblank(&vdp->crtc);
 
-	hrtimer_forward_now(timer, ns_to_ktime(VDP_VBLANK_NS));
+	if (last_irq_ns && now - last_irq_ns < VDP_IRQ_TIMEOUT_NS)
+		hrtimer_set_expires(timer, ns_to_ktime(last_irq_ns + VDP_IRQ_TIMEOUT_NS));
+	else
+		hrtimer_forward_now(timer, ns_to_ktime(VDP_VBLANK_NS));
 	return HRTIMER_RESTART;
 }
 
@@ -1062,7 +1331,9 @@ static int ct1105_vdp_enable_vblank(struct drm_crtc *crtc)
 	}
 	spin_unlock_irqrestore(&vdp->reg_lock, flags);
 
-	hrtimer_start(&vdp->vblank_timer, ns_to_ktime(VDP_VBLANK_NS),
+	hrtimer_start(&vdp->vblank_timer,
+		      ns_to_ktime((vdp->dhd0_hw_active && vdp->irq > 0) ?
+				  VDP_IRQ_TIMEOUT_NS : VDP_VBLANK_NS),
 		      HRTIMER_MODE_REL);
 	return 0;
 }
@@ -1080,7 +1351,11 @@ static void ct1105_vdp_disable_vblank(struct drm_crtc *crtc)
 	}
 	spin_unlock_irqrestore(&vdp->reg_lock, flags);
 
-	hrtimer_cancel(&vdp->vblank_timer);
+	/*
+	 * DRM core holds dev->vbl_lock + dev->vblank_time_lock with IRQs off;
+	 * use non-blocking hrtimer_try_to_cancel() to prevent SMP deadlock.
+	 */
+	hrtimer_try_to_cancel(&vdp->vblank_timer);
 }
 
 static void ct1105_vdp_crtc_atomic_flush(struct drm_crtc *crtc,
@@ -1103,10 +1378,15 @@ static void ct1105_vdp_crtc_atomic_flush(struct drm_crtc *crtc,
 	spin_lock_irqsave(&vdp->reg_lock, flags);
 	if (vdp->dhd0_hw_active && (vdp->g0_dirty || vdp->v0_dirty)) {
 		if (vdp->v0_enabled && vdp->g0_enabled) {
+			writel(CBM_BKG_YUV_BLACK, vdp->regs + VDP_MIXV0_BKG);
+			writel((readl(vdp->regs + VDP_MIXV0_PRIO) & ~0xffU) |
+			       MIXV0_PRIO_V0_ONLY, vdp->regs + VDP_MIXV0_PRIO);
 			writel(CBM_BKG_YUV_BLACK, vdp->regs + VDP_CBM_BKG1);
 			writel((readl(vdp->regs + VDP_CBM_MIX1) & ~0xffU) |
 			       CBM_MIX1_VP0_UNDER_GP0, vdp->regs + VDP_CBM_MIX1);
 			if (vdp->g0_has_alpha) {
+				writel(readl(vdp->regs + VDP_MIXG0_BKG_ALPHA) & ~0xffU,
+				       vdp->regs + VDP_MIXG0_BKG_ALPHA);
 				writel(G0_CBMPARA_PREMULT_ALPHA, vdp->regs + VDP_G0_CBMPARA);
 				writel((readl(vdp->regs + VDP_G0_CMASK_PALPHA) & 0x0000ffffU) |
 				       0xff000000U, vdp->regs + VDP_G0_CMASK_PALPHA);
@@ -1114,17 +1394,23 @@ static void ct1105_vdp_crtc_atomic_flush(struct drm_crtc *crtc,
 				writel(G0_CBMPARA_OPAQUE_RGB, vdp->regs + VDP_G0_CBMPARA);
 			}
 		} else if (vdp->v0_enabled) {
+			writel(CBM_BKG_YUV_BLACK, vdp->regs + VDP_MIXV0_BKG);
+			writel((readl(vdp->regs + VDP_MIXV0_PRIO) & ~0xffU) |
+			       MIXV0_PRIO_V0_ONLY, vdp->regs + VDP_MIXV0_PRIO);
 			writel(CBM_BKG_YUV_BLACK, vdp->regs + VDP_CBM_BKG1);
-			writel((readl(vdp->regs + VDP_CBM_MIX1) & ~0xffU) | 0x01U,
-			       vdp->regs + VDP_CBM_MIX1);
+			writel((readl(vdp->regs + VDP_CBM_MIX1) & ~0xffU) |
+			       CBM_MIX1_VP0_ONLY, vdp->regs + VDP_CBM_MIX1);
 		} else {
+			writel(readl(vdp->regs + VDP_MIXV0_PRIO) & ~0xffU,
+			       vdp->regs + VDP_MIXV0_PRIO);
 			writel((readl(vdp->regs + VDP_CBM_MIX1) & ~0xffU) |
 			       CBM_MIX1_GP0_ONLY, vdp->regs + VDP_CBM_MIX1);
 			writel(G0_CBMPARA_OPAQUE_RGB, vdp->regs + VDP_G0_CBMPARA);
 		}
 
-		/* Latch V0, VP0, GP0, and G0 shadow registers atomically at next VSync */
+		/* Latch HDR/VDM/VCVM, V0, VP0, GP0, and G0 shadow registers atomically at next VSync */
 		if (vdp->v0_dirty) {
+			writel(0x1U, vdp->regs + VDP_HDR_REGUP);
 			writel(0x1U, vdp->regs + VDP_VP0_UPD);
 			writel(0x1U, vdp->regs + VDP_V0_UPD);
 			vdp->v0_dirty = false;
@@ -1154,9 +1440,11 @@ static void ct1105_vdp_crtc_atomic_enable(struct drm_crtc *crtc,
 static void ct1105_vdp_crtc_atomic_disable(struct drm_crtc *crtc,
 					   struct drm_atomic_state *state)
 {
+	struct ct1105_vdp_device *vdp = to_ct1105_vdp(crtc->dev);
 	struct drm_pending_vblank_event *event = crtc->state->event;
 
 	drm_crtc_vblank_off(crtc);
+	hrtimer_cancel(&vdp->vblank_timer);
 
 	if (event) {
 		crtc->state->event = NULL;
@@ -1359,6 +1647,10 @@ static void ct1105_vdp_preserve_early_scanout(struct ct1105_vdp_device *vdp)
 	/* Ensure V0 starts disabled until explicitly committed by KMS */
 	writel(readl(vdp->regs + VDP_V0_CTRL) & ~V0_CTRL_SURFACE_EN,
 	       vdp->regs + VDP_V0_CTRL);
+	writel(CBM_BKG_YUV_BLACK, vdp->regs + VDP_MIXV0_BKG);
+	writel(readl(vdp->regs + VDP_MIXV0_PRIO) & ~0xffU,
+	       vdp->regs + VDP_MIXV0_PRIO);
+	writel(CBM_BKG_YUV_BLACK, vdp->regs + VDP_CBM_BKG1);
 	writel((readl(vdp->regs + VDP_CBM_MIX1) & ~0xffU) | CBM_MIX1_GP0_ONLY,
 	       vdp->regs + VDP_CBM_MIX1);
 
@@ -1475,6 +1767,29 @@ static int ct1105_vdp_probe(struct platform_device *pdev)
 	if (IS_ERR(vdp->regs))
 		return PTR_ERR(vdp->regs);
 
+	/*
+	 * Ensure all VDP sub-layer / HDR / VDM / CVM clocks in PERI_CRG211
+	 * (0xf8a2234c) are ungated and HDR soft-reset bit 23 is deasserted
+	 * (matching stock DISP_ResetCRG @ 0xa0610c0c) before touching 0x3400+.
+	 */
+	{
+		void __iomem *crg = ioremap(HISI_PERI_CRG_BASE, HISI_PERI_CRG_SIZE);
+
+		if (crg) {
+			u32 crg211 = readl(crg + PERI_CRG211_OFFSET);
+			u32 want = (crg211 & ~PERI_CRG211_VDP_HDR_SRST) |
+				   PERI_CRG211_VDP_CLKS_EN;
+
+			if (crg211 != want) {
+				writel(want, crg + PERI_CRG211_OFFSET);
+				dsb(sy);
+			}
+			dev_info(dev, "VDP PERI_CRG211: 0x%08x -> 0x%08x\n",
+				 crg211, readl(crg + PERI_CRG211_OFFSET));
+			iounmap(crg);
+		}
+	}
+
 	dhd0_ctrl = readl(vdp->regs + VDP_DHD0_CTRL);
 	vdp->dhd0_hw_active = !!(dhd0_ctrl & DHD0_CTRL_INTF_EN);
 	ct1105_vdp_preserve_early_scanout(vdp);
@@ -1567,8 +1882,14 @@ static int ct1105_vdp_probe(struct platform_device *pdev)
 		return ret;
 
 	dev_info(dev,
-		 "registered %s on DHD0 (CTRL=0x%08x, G0 zero-copy + V0 NV12/NV21 ZME underlay, irq=%d)\n",
-		 DRIVER_NAME, dhd0_ctrl, vdp->irq);
+		 "registered %s on DHD0 (CTRL=0x%08x, MIX1=0x%08x, MIXG0=0x%08x, CVM=0x%08x, GCVM=0x%08x/0x%04x, irq=%d)\n",
+		 DRIVER_NAME, dhd0_ctrl,
+		 vdp->dhd0_hw_active ? readl(vdp->regs + VDP_CBM_MIX1) : 0U,
+		 vdp->dhd0_hw_active ? readl(vdp->regs + VDP_MIXG0_PRIO) : 0U,
+		 vdp->dhd0_hw_active ? readl(vdp->regs + VDP_CVM_CTRL) : 0U,
+		 vdp->dhd0_hw_active ? readl(vdp->regs + VDP_GCVM_CTRL) : 0U,
+		 vdp->dhd0_hw_active ? (readl(vdp->regs + VDP_GCVM_OMAP_RGB2YUV0) & 0xffffU) : 0U,
+		 vdp->irq);
 	return 0;
 }
 

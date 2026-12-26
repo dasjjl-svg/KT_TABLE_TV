@@ -5,7 +5,7 @@
 
 # Console + bootconfig cmdline (CONFIG_CMDLINE_EXTEND=y appends Fastboot bootargs after this).
 # clk_ignore_unused keeps Fastboot-initialized VDP/DHD0/HDMI TX clocks running for simpledrm LCD scanout.
-CONFIG_CMDLINE="console=ttyAMA0,115200n8 earlycon=pl011,0xf8b00000 loglevel=7 printk.devkmsg=on rdinit=/init clk_ignore_unused stack_depot_disable=on cgroup_disable=pressure kasan.stacktrace=off bootconfig"
+CONFIG_CMDLINE="console=ttyAMA0,115200n8 earlycon=pl011,0xf8b00000 loglevel=4 printk.devkmsg=on rdinit=/init clk_ignore_unused stack_depot_disable=on cgroup_disable=pressure kasan.stacktrace=off bootconfig"
 
 # SoC resets, GPIO banks (PL061 gpio0..12), and I2C controllers (hix5hd2 i2c0..4 + /dev/i2c-*).
 CONFIG_RESET_TI_SYSCON=y

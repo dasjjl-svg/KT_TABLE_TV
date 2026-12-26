@@ -1,0 +1,634 @@
+diff --git a/androidApp/build.gradle.kts b/androidApp/build.gradle.kts
+--- a/androidApp/build.gradle.kts
++++ b/androidApp/build.gradle.kts
+@@ -261,7 +261,7 @@
+     }
+ 
+     defaultConfig {
+-        applicationId = "com.metrolist.music"
++        applicationId = "com.metrolist.music.ct1105"
+         minSdk = 24
+         targetSdk = 37
+         versionCode = 156
+@@ -302,7 +302,7 @@
+             isMinifyEnabled = true
+             isShrinkResources = true
+             ndk.debugSymbolLevel = "FULL"
+-            manifestPlaceholders["appLabel"] = "Metrolist"
++            manifestPlaceholders["appLabel"] = "Metrolist TV"
+             proguardFiles(
+                 getDefaultProguardFile("proguard-android-optimize.txt"),
+                 "proguard-rules.pro",
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/playback/PlayerConnection.kt b/androidApp/src/main/kotlin/com/metrolist/android/playback/PlayerConnection.kt
+--- a/androidApp/src/main/kotlin/com/metrolist/android/playback/PlayerConnection.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/playback/PlayerConnection.kt
+@@ -8,6 +8,8 @@
+ import android.os.IBinder
+ import android.widget.Toast
+ import androidx.compose.runtime.staticCompositionLocalOf
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.ProcessLifecycleOwner
+ import androidx.media3.common.Player
+ import com.metrolist.android.R
+ import com.metrolist.android.deviceconnect.AndroidDeviceConnect
+@@ -22,8 +24,12 @@
+ import com.metrolist.shared.deviceconnect.DcSyncError
+ import com.metrolist.shared.deviceconnect.DeviceConnectManager
+ import com.metrolist.shared.generated.resources.Res
++import com.metrolist.shared.generated.resources.artist_play_all
+ import com.metrolist.shared.generated.resources.error_unknown
+ import com.metrolist.shared.generated.resources.playlist_unavailable
++import com.metrolist.shared.generated.resources.shuffle
++import com.metrolist.shared.model.ArtistItem
++import com.metrolist.shared.model.ArtistPageResult
+ import com.metrolist.shared.model.RadioQueueChip
+ import com.metrolist.shared.model.SongItem
+ import com.metrolist.shared.model.isLive
+@@ -54,6 +60,7 @@
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.cancel
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -919,6 +926,57 @@
+         shuffle: Boolean = false,
+     ) = playPagedCollection(title, shuffle) { GlobalYouTubeRepository.instance.getAlbumPlaybackPage(albumId) }
+ 
++    fun playArtist(
++        artist: ArtistItem,
++        shuffle: Boolean,
++        page: ArtistPageResult? = null,
++    ) {
++        // Keep the request alive when the search or artist composable leaves the screen.
++        cancelPlaylistRequest()
++        val generation = playlistRequestGeneration
++        playlistRequestJob =
++            scope.launch {
++                var loadingToast: Toast? = null
++                val feedback =
++                    launch {
++                        delay(500)
++                        val action = getString(if (shuffle) Res.string.shuffle else Res.string.artist_play_all)
++                        val message = "$action…"
++                        if (ProcessLifecycleOwner
++                                .get()
++                                .lifecycle.currentState
++                                .isAtLeast(Lifecycle.State.STARTED)
++                        ) {
++                            loadingToast = Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT)
++                            loadingToast?.show()
++                        }
++                    }
++                var failed = false
++                val songs =
++                    try {
++                        withContext(Dispatchers.IO) {
++                            val loaded = GlobalYouTubeRepository.instance.getArtistSongs(artist.id, page) { failed = true }
++                            BlockedContent.filterPlayableSongs(loaded)
++                        }
++                    } finally {
++                        feedback.cancel()
++                        loadingToast?.cancel()
++                    }
++                if (generation != playlistRequestGeneration) return@launch
++                playlistRequestJob = null
++                if (songs.isEmpty()) {
++                    val message = if (failed) Res.string.error_unknown else Res.string.playlist_unavailable
++                    Toast.makeText(context, getString(message), Toast.LENGTH_SHORT).show()
++                    return@launch
++                }
++                if (shuffle) {
++                    shuffleQueue(songs, artist.title, finite = true, songsOnly = true)
++                } else {
++                    playQueue(songs, queueTitle = artist.title, finite = true, shuffleModeEnabled = false, songsOnly = true)
++                }
++            }
++    }
++
+     fun queuePlaylist(
+         playlistId: String,
+         playNext: Boolean,
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/ArtistScreenHost.kt b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/ArtistScreenHost.kt
+--- a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/ArtistScreenHost.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/ArtistScreenHost.kt
+@@ -131,26 +131,16 @@
+ 
+     val playbackErrorText = stringResource(Res.string.error_occurred)
+ 
+-    fun playArtistSongs(shuffle: Boolean) {
+-        val artist = menuArtist
+-        scope.launch {
+-            val songs =
+-                GlobalYouTubeRepository.instance.getArtistSongs(
+-                    artist.id,
+-                    ArtistPageResult(sections, sectionBrowseIds).takeIf {
+-                        info !=
+-                            null
+-                    },
+-                ) {
+-                    Toast.makeText(context, playbackErrorText, Toast.LENGTH_SHORT).show()
+-                }
+-            if (songs.isEmpty()) return@launch
+-            if (shuffle) {
+-                playerConnection?.shuffleQueue(songs, artist.title, songsOnly = true)
+-            } else {
+-                playerConnection?.playQueue(songs, 0, artist.title, shuffleModeEnabled = false, songsOnly = true)
+-            }
++    fun playArtistSongs(
++        shuffle: Boolean,
++        artist: ArtistItem = menuArtist,
++    ) {
++        if (playerConnection == null) {
++            Toast.makeText(context, playbackErrorText, Toast.LENGTH_SHORT).show()
++            return
+         }
++        val page = if (info?.id == artist.id) ArtistPageResult(sections, sectionBrowseIds) else null
++        playerConnection.playArtist(artist, shuffle, page)
+     }
+ 
+     fun refresh() = viewModel.shared.refresh {}
+@@ -291,12 +281,7 @@
+                 ArtistMenu(
+                     artist = artist,
+                     onDismiss = { selectedMenuArtist = null },
+-                    onShuffle = {
+-                        scope.launch {
+-                            val songs = GlobalYouTubeRepository.instance.getArtistSongs(artist.id)
+-                            playerConnection?.shuffleQueue(songs, artist.title, songsOnly = true)
+-                        }
+-                    },
++                    onShuffle = { playArtistSongs(true, artist) },
+                     onShare = {
+                         context.startActivitySafely(
+                             Intent.createChooser(
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/BrowseScreen.kt b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/BrowseScreen.kt
+--- a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/BrowseScreen.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/BrowseScreen.kt
+@@ -1,6 +1,7 @@
+ package com.metrolist.android.ui.screens
+ 
+ import android.content.Intent
++import android.widget.Toast
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.derivedStateOf
+@@ -23,6 +24,7 @@
+ import com.metrolist.android.viewmodels.BrowseViewModel
+ import com.metrolist.shared.generated.resources.Res
+ import com.metrolist.shared.generated.resources.error
++import com.metrolist.shared.generated.resources.error_occurred
+ import com.metrolist.shared.generated.resources.share_album
+ import com.metrolist.shared.generated.resources.share_song
+ import com.metrolist.shared.model.AlbumItem
+@@ -135,6 +137,7 @@
+     )
+ 
+     val context = LocalContext.current
++    val playbackErrorText = stringResource(Res.string.error_occurred)
+ 
+     fun withAlbumSongs(
+         album: AlbumItem,
+@@ -154,13 +157,8 @@
+             artist = artist,
+             onDismiss = { selectedMenuArtist = null },
+             onShuffle = {
+-                scope.launch {
+-                    playerConnection?.shuffleQueue(
+-                        GlobalYouTubeRepository.instance.getArtistSongs(artist.id),
+-                        artist.title,
+-                        songsOnly = true,
+-                    )
+-                }
++                playerConnection?.playArtist(artist, shuffle = true)
++                    ?: Toast.makeText(context, playbackErrorText, Toast.LENGTH_SHORT).show()
+             },
+         )
+     }
+diff --git a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/SearchScreen.kt b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/SearchScreen.kt
+--- a/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/SearchScreen.kt
++++ b/androidApp/src/main/kotlin/com/metrolist/android/ui/screens/SearchScreen.kt
+@@ -92,6 +92,7 @@
+ import com.metrolist.shared.generated.resources.Res
+ import com.metrolist.shared.generated.resources.album_link
+ import com.metrolist.shared.generated.resources.artist_link
++import com.metrolist.shared.generated.resources.error_occurred
+ import com.metrolist.shared.generated.resources.pin_to_speed_dial
+ import com.metrolist.shared.generated.resources.play_playlist
+ import com.metrolist.shared.generated.resources.playlist_link
+@@ -188,6 +189,13 @@
+     }
+     val scope = rememberCoroutineScope()
+     val context = LocalContext.current
++    val playbackErrorText = stringResource(Res.string.error_occurred)
++
++    fun shuffleArtist(artist: ArtistItem) {
++        playerConnection?.playArtist(artist, shuffle = true)
++            ?: Toast.makeText(context, playbackErrorText, Toast.LENGTH_SHORT).show()
++    }
++
+     val historyRemovalFailed = stringResource(Res.string.search_history_removal_failed)
+     LaunchedEffect(searchUiState.historyMutationFailures) {
+         if (searchUiState.historyMutationFailures > 0) Toast.makeText(context, historyRemovalFailed, Toast.LENGTH_LONG).show()
+@@ -537,17 +545,11 @@
+                             navigator.navigate(Screen.Album(albumId))
+                         },
+                         onShuffleClick = { item ->
+-                            dismissKeyboardAndFocus()
+-                            if (item is ArtistItem) {
+-                                scope.launch {
+-                                    GlobalYouTubeRepository.instance.getArtistSongs(item.id).takeIf { it.isNotEmpty() }?.let {
+-                                        playerConnection?.shuffleQueue(it, item.title, songsOnly = true)
+-                                    }
+-                                }
+-                            }
++                            if (!isTv) dismissKeyboardAndFocus()
++                            if (item is ArtistItem) shuffleArtist(item)
+                         },
+                         onMixClick = { item ->
+-                            dismissKeyboardAndFocus()
++                            if (!isTv) dismissKeyboardAndFocus()
+                             if (item is ArtistItem) {
+                                 scope.launch {
+                                     GlobalYouTubeRepository.instance.startArtistRadio(item.id).takeIf { it.isNotEmpty() }?.let {
+@@ -651,11 +653,7 @@
+             onDismiss = { showArtistMenu = null },
+             onShuffleArtist = {
+                 showArtistMenu = null
+-                scope.launch {
+-                    GlobalYouTubeRepository.instance.getArtistSongs(artist.id).takeIf { it.isNotEmpty() }?.let {
+-                        playerConnection?.shuffleQueue(it, artist.title, songsOnly = true)
+-                    }
+-                }
++                shuffleArtist(artist)
+             },
+             onShare = {
+                 showArtistMenu = null
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/api/ArtistSongs.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/api/ArtistSongs.kt
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/api/ArtistSongs.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/api/ArtistSongs.kt
+@@ -1,11 +1,23 @@
+ package com.metrolist.shared.api
+ 
++import com.metrolist.shared.model.AlbumItem
++import com.metrolist.shared.model.AlbumPage
++import com.metrolist.shared.model.ArtistItem
+ import com.metrolist.shared.model.ArtistPageResult
++import com.metrolist.shared.model.ArtistTiny
+ import com.metrolist.shared.model.SongItem
+ import com.metrolist.shared.model.YTItem
+ import com.metrolist.shared.model.isPodcast
+ import com.metrolist.shared.model.isVideoSong
++import com.metrolist.shared.settings.ArtistNameAliases
+ import com.metrolist.shared.settings.BlockedContent
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.coroutineScope
++
++private const val ARTIST_RELEASE_LIMIT = 12
++private const val ARTIST_ALBUM_BATCH_SIZE = 4
+ 
+ internal suspend fun loadArtistSongs(
+     page: ArtistPageResult,
+@@ -35,6 +47,87 @@
+     return BlockedContent.filterSongs(songs)
+ }
+ 
++// Some artist pages have only releases. Never substitute a radio mix or an unrelated playlist.
++internal suspend fun loadArtistReleases(
++    page: ArtistPageResult,
++    loadAlbum: suspend (String) -> AlbumPage?,
++    onFailure: suspend () -> Unit,
++): List<SongItem> {
++    val artist = page.sections["header"]?.filterIsInstance<ArtistItem>()?.firstOrNull() ?: return emptyList()
++    if (artist.isBlocked || BlockedContent.isBlocked(artist)) return emptyList()
++    val aliases = ArtistNameAliases.aliases
++    val names =
++        buildSet {
++            for (name in listOf(artist.title, ArtistNameAliases.resolve(aliases, artist.id, artist.title))) {
++                val full = name.trim().lowercase()
++                if (full.isNotEmpty()) add(full)
++                // A localized header may be "Name (localized name)" while an unlinked credit is just "Name".
++                if (full.endsWith(')')) {
++                    full
++                        .substringBefore(" (")
++                        .trim()
++                        .takeIf { it.isNotEmpty() }
++                        ?.let { add(it) }
++                }
++            }
++        }
++
++    fun matches(credit: ArtistTiny): Boolean {
++        if (!credit.id.isNullOrBlank()) return credit.id == artist.id || credit.id == artist.channelId
++        return credit.name.trim().lowercase() in names ||
++            ArtistNameAliases.resolve(aliases, null, credit.name).trim().lowercase() in names
++    }
++
++    // A localized release type can be parsed as a single unlinked preview artist.
++    // The full release header and each track must still independently match.
++    val releases =
++        page.sections.values
++            .asSequence()
++            .flatten()
++            .filterIsInstance<AlbumItem>()
++            .filter { item ->
++                item.id.isNotBlank() && !BlockedContent.isBlocked(item) &&
++                    (item.artists.singleOrNull()?.let { it.id.isNullOrBlank() } == true || item.artists.all(::matches))
++            }.map { it.id }
++            .distinct()
++            .take(ARTIST_RELEASE_LIMIT)
++            .toList()
++    val songs = mutableListOf<SongItem>()
++    var failed = false
++    for (batch in releases.chunked(ARTIST_ALBUM_BATCH_SIZE)) {
++        val albums =
++            coroutineScope {
++                batch
++                    .map { id ->
++                        async {
++                            try {
++                                loadAlbum(id)
++                            } catch (e: CancellationException) {
++                                throw e
++                            } catch (_: Exception) {
++                                null
++                            }
++                        }
++                    }.awaitAll()
++            }
++        for (album in albums) {
++            if (album == null) {
++                failed = true
++                continue
++            }
++            if (BlockedContent.isBlocked(album.album) || !album.album.artists.all(::matches)) continue
++            songs +=
++                album.songs.filter { song ->
++                    val credits = song.canonicalArtists ?: song.artists
++                    song.id.isNotBlank() && !song.isVideoSong && !song.isPodcast && credits.isNotEmpty() && credits.all(::matches)
++                }
++        }
++    }
++    val playable = BlockedContent.filterPlayableSongs(songs).distinctBy { it.id }
++    if (failed && playable.isEmpty()) onFailure()
++    return playable
++}
++
+ /** Drops fan uploads that YouTube pads artist video shelves with; they credit only the uploader's channel. */
+ fun List<YTItem>.withoutUncreditedArtistVideos(artistId: String): List<YTItem> =
+     filterNot { item ->
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/api/YouTubeRepository.kt
+@@ -890,10 +890,13 @@
+         onFailure: suspend () -> Unit = {},
+     ): List<SongItem> =
+         try {
+-            loadArtistSongs(page ?: getArtist(channelId)) { browseId, params ->
+-                val result = getAllBrowseItems(browseId, params)
++            val artistPage = page ?: getArtist(channelId)
++            loadArtistSongs(artistPage) { browseId, params ->
++                val result = getAllBrowseItems(browseId, params, includeRecommendations = false)
+                 check(result.complete) { "Artist songs pagination ended before the final page" }
+                 result.items
++            }.ifEmpty {
++                loadArtistReleases(artistPage, { id -> getAlbum(id, loadAllPages = false) }, onFailure)
+             }
+         } catch (e: CancellationException) {
+             throw e
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt
+@@ -530,7 +530,7 @@
+     var seekDurationSeconds by preference(SeekDurationSecondsKey, 10)
+     var pauseOnMute by preference(PauseOnMuteKey, false)
+     var resumeOnBluetoothConnect by preference(ResumeOnBluetoothConnectKey, false)
+-    var stopMusicOnTaskClear by preference(true)
++    var stopMusicOnTaskClear by preference(false)
+     var githubNTransformEnabled by preference(GitHubNTransformEnabledKey, false)
+     var githubNTransformConfigUrl by preference(
+         GitHubNTransformConfigUrlKey,
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/FocusOutline.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/FocusOutline.kt
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/FocusOutline.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/FocusOutline.kt
+@@ -34,6 +34,7 @@
+ import androidx.compose.ui.platform.LocalInputModeManager
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
++import com.metrolist.shared.ui.LocalIsTv
+ import com.metrolist.shared.ui.theme.contrastRatio
+ import kotlinx.coroutines.launch
+ 
+@@ -46,8 +47,9 @@
+     val colors = MaterialTheme.colorScheme
+     val inputModeManager = LocalInputModeManager.current
+     // Retain focus interactions while artwork theme colors animate.
+-    val color = rememberUpdatedState(colors.primary)
+-    val contrastColor = rememberUpdatedState(colors.onPrimary)
++    val tv = LocalIsTv.current
++    val color = rememberUpdatedState(if (tv) Color.White else colors.primary)
++    val contrastColor = rememberUpdatedState(if (tv) Color.Black else colors.onPrimary)
+     val indication =
+         remember(enabled, fallback, inputModeManager) {
+             if (enabled) {
+@@ -67,6 +69,7 @@
+     focused: Boolean? = null,
+ ): Modifier {
+     val colors = MaterialTheme.colorScheme
++    val tv = LocalIsTv.current
+     val contrastColor =
+         if (contrastRatio(color, colors.primary) > contrastRatio(color, colors.onPrimary)) {
+             colors.primary
+@@ -79,7 +82,11 @@
+         .drawWithContent {
+             drawContent()
+             if ((focused ?: targetFocused) && inputModeManager.inputMode == InputMode.Keyboard) {
+-                drawFocusOutline(shape, color, contrastColor, borderWidth)
++                if (tv) {
++                    drawFocusOutline(shape, Color.White, Color.Black, borderWidth)
++                } else {
++                    drawFocusOutline(shape, color, contrastColor, borderWidth)
++                }
+             }
+         }
+ }
+@@ -96,6 +103,9 @@
+     if (size.minDimension <= outerWidth) return
+     inset(outerWidth / 2) {
+         val outline = shape.createOutline(size, layoutDirection, this)
++        if (color == Color.White && contrastColor == Color.Black) {
++            drawOutline(outline, color.copy(alpha = 0.09f))
++        }
+         drawOutline(outline, contrastColor, style = Stroke(outerWidth))
+         drawOutline(outline, color, style = Stroke(width))
+     }
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/ArtistScreen.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/ArtistScreen.kt
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/ArtistScreen.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/ArtistScreen.kt
+@@ -84,6 +84,7 @@
+ import androidx.compose.ui.draw.clipToBounds
+ import androidx.compose.ui.draw.drawBehind
+ import androidx.compose.ui.draw.drawWithCache
++import androidx.compose.ui.focus.FocusProperties
+ import androidx.compose.ui.focus.FocusRequester
+ import androidx.compose.ui.focus.focusProperties
+ import androidx.compose.ui.focus.focusRequester
+@@ -181,6 +182,7 @@
+ import com.metrolist.shared.ui.components.animatedCurrentSongArtworkShape
+ import com.metrolist.shared.ui.components.carouselArtworkShape
+ import com.metrolist.shared.ui.components.currentSongSemantics
++import com.metrolist.shared.ui.components.focusOutline
+ import com.metrolist.shared.ui.components.images.AsyncImage
+ import com.metrolist.shared.ui.components.loadingShimmer
+ import com.metrolist.shared.ui.components.rememberCurrentSongArtworkRotation
+@@ -1097,6 +1099,16 @@
+ 
+ private enum class ArtistActionSize { Compact, Medium, Expanded }
+ 
++@Composable
++internal fun Modifier.artistTvFocus(
++    requester: FocusRequester,
++    shape: Shape,
++    directions: FocusProperties.() -> Unit,
++): Modifier {
++    if (!LocalIsTv.current) return this
++    return focusRequester(requester).focusProperties(directions).focusOutline(shape, color = Color.White)
++}
++
+ @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
+ @Composable
+ private fun ArtistActionRow(
+@@ -1163,6 +1175,9 @@
+                         ArtistPlaceholderBlock(Modifier.width(widths.playWidth).height(rowHeight), MaterialTheme.shapes.small)
+                     }
+                 } else {
++                    val radioFocus = remember { FocusRequester() }
++                    val shuffleFocus = remember { FocusRequester() }
++                    val playFocus = remember { FocusRequester() }
+                     ButtonGroup(
+                         overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
+                         expandedRatio = 1f,
+@@ -1226,7 +1241,15 @@
+                                             Modifier
+                                                 .animateWidth(interactionSource, 12.dp)
+                                                 .width(if (index == 0) widths.radioWidth else widths.shuffleWidth)
+-                                                .height(rowHeight),
++                                                .height(rowHeight)
++                                                .artistTvFocus(if (index == 0) radioFocus else shuffleFocus, shapes.shape) {
++                                                    if (index == 0) {
++                                                        right = shuffleFocus
++                                                    } else {
++                                                        left = radioFocus
++                                                        right = playFocus
++                                                    }
++                                                },
+                                         shapes = ButtonDefaults.shapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
+                                         contentPadding = PaddingValues(horizontal = if (showLabel) 12.dp else 0.dp),
+                                     ) {
+@@ -1251,7 +1274,12 @@
+                                 Button(
+                                     onClick = onPlayAllClick,
+                                     interactionSource = interactionSource,
+-                                    modifier = Modifier.animateWidth(interactionSource, 12.dp).width(widths.playWidth).height(rowHeight),
++                                    modifier =
++                                        Modifier
++                                            .animateWidth(interactionSource, 12.dp)
++                                            .width(widths.playWidth)
++                                            .height(rowHeight)
++                                            .artistTvFocus(playFocus, shapes.shape) { left = shuffleFocus },
+                                     shapes = ButtonDefaults.shapes(shape = shapes.shape, pressedShape = shapes.pressedShape),
+                                     contentPadding = PaddingValues(0.dp),
+                                 ) {
+diff --git a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/SearchContent.kt b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/SearchContent.kt
+--- a/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/SearchContent.kt
++++ b/shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/SearchContent.kt
+@@ -74,6 +74,7 @@
+ import androidx.compose.ui.focus.FocusRequester
+ import androidx.compose.ui.focus.focusRequester
+ import androidx.compose.ui.focus.focusRestorer
++import androidx.compose.ui.focus.onFocusChanged
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.input.key.Key
+ import androidx.compose.ui.input.key.KeyEventType
+@@ -125,6 +126,7 @@
+ import com.metrolist.shared.settings.Settings
+ import com.metrolist.shared.settings.displayName
+ import com.metrolist.shared.settings.displayTitle
++import com.metrolist.shared.ui.LocalIsTv
+ import com.metrolist.shared.ui.components.AlbumPlayButton
+ import com.metrolist.shared.ui.components.AlertDialog
+ import com.metrolist.shared.ui.components.ArtistSubtitle
+@@ -148,6 +150,7 @@
+ import com.metrolist.shared.ui.menu.onSecondaryClick
+ import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
+ import com.metrolist.shared.ui.navigation.ContentMaxWidth
++import com.metrolist.shared.ui.navigation.NavigationBackHandler
+ import com.metrolist.shared.ui.navigation.acceptsInput
+ import com.metrolist.shared.ui.navigation.blockInput
+ import com.metrolist.shared.ui.navigation.navigationPopupSource
+@@ -1276,6 +1279,18 @@
+                 val isWideCard = maxWidth.widthBreakpoint >= AdaptiveWidthBreakpoint.MEDIUM
+ 
+                 if (isWideCard && mainItem is ArtistItem) {
++                    val cardShape = RoundedCornerShape(uiEnhanced(6.dp, 12.dp))
++                    val cardFocus = remember { FocusRequester() }
++                    val shuffleFocus = remember { FocusRequester() }
++                    val mixFocus = remember { FocusRequester() }
++                    val actionGroup =
++                        if (LocalIsTv.current) {
++                            var inActions by remember { mutableStateOf(false) }
++                            NavigationBackHandler(enabled = inActions) { cardFocus.requestFocus() }
++                            Modifier.onFocusChanged { inActions = it.hasFocus }.focusGroup()
++                        } else {
++                            Modifier
++                        }
+                     Row(
+                         modifier =
+                             Modifier
+@@ -1288,7 +1303,8 @@
+                                 Modifier
+                                     .weight(0.45f)
+                                     .fillMaxHeight()
+-                                    .clip(RoundedCornerShape(uiEnhanced(6.dp, 12.dp)))
++                                    .artistTvFocus(cardFocus, cardShape) { right = shuffleFocus }
++                                    .clip(cardShape)
+                                     .clickable {
+                                         CollectionPreviews.record(mainItem)
+                                         onItemClick(mainItem)
+@@ -1332,13 +1348,18 @@
+                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 )
+                                 Spacer(Modifier.height(24.dp))
+-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                                Row(modifier = actionGroup, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                     Surface(
+                                         onClick = { onShuffleClick(mainItem) },
+                                         modifier =
+                                             Modifier
+                                                 .weight(1f)
+-                                                .height(48.dp),
++                                                .height(48.dp)
++                                                .artistTvFocus(shuffleFocus, CircleShape) {
++                                                    left = cardFocus
++                                                    right = mixFocus
++                                                    up = cardFocus
++                                                },
+                                         shape = CircleShape,
+                                         color = MaterialTheme.colorScheme.primary,
+                                         contentColor = MaterialTheme.colorScheme.onPrimary,
+@@ -1366,7 +1387,11 @@
+                                         modifier =
+                                             Modifier
+                                                 .weight(1f)
+-                                                .height(48.dp),
++                                                .height(48.dp)
++                                                .artistTvFocus(mixFocus, CircleShape) {
++                                                    left = shuffleFocus
++                                                    up = cardFocus
++                                                },
+                                         shape = CircleShape,
+                                         color = MaterialTheme.colorScheme.surfaceVariant,
+                                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,

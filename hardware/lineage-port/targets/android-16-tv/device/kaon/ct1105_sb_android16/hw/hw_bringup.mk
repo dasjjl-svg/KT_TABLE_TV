@@ -7,6 +7,19 @@ PRODUCT_PACKAGE_OVERLAYS += device/kaon/ct1105_sb_android16/hw/overlay
 PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += device/kaon/ct1105_sb_android16/hw/overlay
 PRODUCT_PACKAGES += Ct1105TvSettingsOverlay Ct1105RemoteKeyOverlay
 
+# Set the CT1105 accessory profiles before the Bluetooth process starts.
+# HCI detection and the separate phone-audio sink path remain independent.
+PRODUCT_PRODUCT_PROPERTIES += \
+    bluetooth.profile.hid.host.enabled=true \
+    bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.bas.client.enabled=true
+
+# IR is available at power-on. Keep Settings Bluetooth pairing for manual use.
+PRODUCT_COPY_FILES += \
+    device/kaon/ct1105_sb_android16/hw/ct1105-ir-home.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/sysconfig/ct1105-ir-home.xml \
+    device/kaon/ct1105_sb_android16/hw/ct1105-keys.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/ct1105-keys.kl
+
 # Core Android 16 AIDL HALs proven in QEMU stage C2 (KeyMint 4 software, Health, Power).
 PRODUCT_PACKAGES += \
     android.hardware.security.keymint-service \

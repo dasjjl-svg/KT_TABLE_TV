@@ -178,6 +178,16 @@ class PrivacyAuditTests(unittest.TestCase):
         self.write('nested.zip', value)
         self.assertIn('archive_depth_limit', self.categories(self.scan(max_depth=2)))
 
+    def test_installer_logo_is_pinned_to_one_file_and_one_location(self):
+        logo = (SCRIPT.parents[1] / audit.INSTALLER_LOGO).read_bytes()
+        target = self.write(audit.INSTALLER_LOGO, logo)
+        self.assertTrue(self.scan()['ok'])
+        target.write_bytes(logo + b'changed')
+        self.assertIn('forbidden_artifact', self.categories(self.scan()))
+        target.unlink()
+        self.write('other/logo.png', logo)
+        self.assertIn('forbidden_artifact', self.categories(self.scan()))
+
     def test_only_explicit_root_git_metadata_exemption_is_allowed(self):
         self.write('.git/config', 'metadata')
         self.assertIn('forbidden_directory', self.categories(self.scan()))

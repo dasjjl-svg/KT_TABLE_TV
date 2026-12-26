@@ -29,9 +29,13 @@ case "$name $*" in
     "pm set-user-restriction --user 0 no_bluetooth 0") rm -f disallowed ;;
     # Both toggles are refused while Bluetooth is disallowed; "disable" cancels a scheduled
     # restart, and "enable" stays refused for a moment after the restriction was lifted.
+    "cmd package query-services --brief -a android.service.dreams.DreamService")
+        [ ! -e clock ] || echo "    org.ct1105.homepanel.tv/.PanelClockDreamService" ;;
     "cmd bluetooth_manager disable")
         [ ! -e disallowed ] || exit 255
         rm -f restart-pending ;;
+    "cmd bluetooth_manager wait-for-state:STATE_ON")
+        [ ! -e radio-timeout ] || exit 1 ;;
     "cmd bluetooth_manager enable")
         [ ! -e disallowed ] || exit 255
         refusals=$(cat enable-refusals 2>/dev/null) || refusals=0
@@ -314,6 +318,33 @@ esac
             stamp.unlink()
             self.assertEqual(apply(), 0)
 
+    def test_panel_clock_uses_idle_timeout_and_allows_network_in_standby(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            boot_sandbox(root)
+            fallback = "svc power stayon true"
+            (root / "pref-screensaver_enabled").write_text("1")
+            (root / "pref-stay_on_while_plugged_in").write_text("15")
+            self.assertIn(fallback, self.run_boot(root))
+            (root / "clock").touch()
+            rows = self.run_boot(root)
+            self.assertNotIn(fallback, rows)
+            self.assertEqual((root / "pref-low_power_standby_enabled").read_text().strip(), "0")
+            self.assertEqual((root / "pref-screensaver_components").read_text().strip(),
+                             "org.ct1105.homepanel.tv/org.ct1105.homepanel.tv.PanelClockDreamService")
+            self.assertIn("settings put secure screensaver_activate_on_sleep 1", rows)
+            self.assertIn("settings put global stay_on_while_plugged_in 0", rows)
+            self.assertFalse(any("screen_off_timeout" in row for row in rows))
+            (root / "pref-stay_on_while_plugged_in").write_text("3")
+            self.assertNotIn(fallback, self.run_boot(root))
+            self.assertEqual((root / "pref-stay_on_while_plugged_in").read_text(), "3")
+            (root / "pref-screensaver_enabled").write_text("0")
+            self.assertIn(fallback, self.run_boot(root))
+            (root / "pref-screensaver_enabled").write_text("1")
+            (root / "pref-screensaver_components").write_text("other/.Service")
+            self.assertIn(fallback, self.run_boot(root))
+            self.assertEqual((root / "pref-screensaver_components").read_text(), "other/.Service")
+
     def test_setup_complete_flags_are_the_first_action_of_the_service_run_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -411,6 +442,7 @@ esac
             self.assertFalse(any(row.startswith("sleep ") for row in rows[:install]))
             for row in (enable, allow, bt_on):
                 self.assertNotIn(row, rows)
+            self.assertFalse(any(row.startswith("setprop bluetooth.profile.") for row in rows))
             # Next boot without a controller: Android refuses "disable"; nothing enables Bluetooth.
             rows, _ = boot()
             self.assertNotIn(enable, rows)
@@ -423,6 +455,9 @@ esac
             self.assertFalse(disallowed.exists())
             self.assertEqual((root / "pref-bluetooth_on").read_text().strip(), "1")
             self.assertLess(rows.index(allow), rows.index(enable))
+            for profile in ("gatt", "hid.host", "bas.client", "a2dp.source", "avrcp.target"):
+                self.assertLess(rows.index(f"setprop bluetooth.profile.{profile}.enabled true"),
+                                rows.index(allow))
             self.assertEqual(rows.count(enable), 3)
             self.assertFalse(any(row.startswith("cmd bluetooth_manager ") for row in rows[:install]))
             for row in (disable, wait_off, forbid, bt_off):
@@ -439,6 +474,36 @@ esac
             rows, _ = boot()
             self.assertNotIn(enable, rows)
             self.assertTrue(disallowed.exists())
+
+    def test_bluetooth_late_start_checks_hci_and_waits_for_on(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            boot_sandbox(root)
+            controllers = root / "sys/class/bluetooth"
+            controllers.mkdir(parents=True)
+            (controllers / "hci0:12").mkdir()
+            (root / "disallowed").touch()
+            def start():
+                return subprocess.run(["/bin/sh", str(root / "voice_boot.sh"), "--enable-bluetooth"],
+                                      capture_output=True, timeout=10, text=True,
+                                      env={**os.environ, "BOOT_TEST": str(root)})
+
+            self.assertEqual(start().returncode, 2)
+            self.assertFalse((root / "calls").exists())
+            self.assertTrue((root / "disallowed").exists())
+            (controllers / "hci0").mkdir()
+            (root / "prop-bluetooth.profile.a2dp.sink.enabled").write_text("true\n")
+            (root / "prop-bluetooth.profile.bas.client.enabled").write_text("false\n")
+            (root / "radio-timeout").touch()
+            self.assertEqual(start().returncode, 1)
+            (root / "radio-timeout").unlink()
+            self.assertEqual(start().returncode, 0)
+            calls = (root / "calls").read_text().splitlines()
+            self.assertEqual(calls[-1], "cmd bluetooth_manager wait-for-state:STATE_ON")
+            self.assertEqual(calls.count("setprop bluetooth.profile.avrcp.controller.enabled true"), 1)
+            for key in ("a2dp.source", "avrcp.target", "bas.client"):
+                self.assertNotIn(f"setprop bluetooth.profile.{key}.enabled true", calls)
+            self.assertFalse(any(row.startswith("pm install") for row in calls))
 
     def test_usb_read_ahead_is_raised_before_the_apk_installs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -482,206 +547,19 @@ esac
             rows = self.run_boot(root)
             self.assertEqual(ime_installs(rows), [])
             self.assertFalse((root / "data/.remotehangul_ime_v1").exists())
-            # Android 16 keeps up to 1024 cached processes; the old persistent cap of 16 goes away.
-            self.assertIn("device_config delete activity_manager max_cached_processes", rows)
-            self.assertFalse([row for row in rows
-                              if row.startswith("device_config put activity_manager max_cached_processes")])
+            # Max cached processes is tuned to 4 for 2 GiB DDR4 & CMA GraphicBuffer hygiene.
+            self.assertIn("device_config put activity_manager max_cached_processes 4", rows)
             bundled.write_bytes(b"IME v0")
             self.assertEqual(len(ime_installs(self.run_boot(root))), 1)
 
-    def test_art_helper_speed_compiles_our_packages_once_per_install_and_build(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.booted_sandbox(root)
-            try:
-                def compiled(rows):
-                    return [row.split()[-1] for row in rows if row.startswith("cmd package compile ")]
-
-                rows = self.start_service(root)
-                self.assertEqual([row for row in rows if row.startswith("cmd package compile ")],
-                                 [f"cmd package compile -m speed -f -p PRIORITY_BACKGROUND {package}"
-                                  for package in ART_PACKAGES])
-                # Not at startup: after the 15 min wait, at low priority, on CPUs 2-3 with 2 threads.
-                first = next(index for index, row in enumerate(rows) if row.startswith("cmd package compile "))
-                self.assertLess(rows.index("sleep 900"), first)
-                self.assertEqual((root / "compile-limits").read_text().splitlines(),
-                                 [f"{package} 2,3 2" for package in ART_PACKAGES])
-                for package in ART_PACKAGES:
-                    self.assertIn(f"/data/app/{package}-1/base.apk:4096.1700000000",
-                                  (root / f"data/.artopt_speed_{package}").read_text())
-
-                # Same installs and build: nothing to compile.
-                self.assertEqual(compiled(self.start_service(root)), [])
-                # A reinstall changes 'pm path', a replaced /system APK its size and mtime, a new
-                # build the fingerprint. A package that is not installed is skipped.
-                (root / "install-org.ct1105.input.tv").write_text("2\n")
-                self.assertEqual(compiled(self.start_service(root)), ["org.ct1105.input.tv"])
-                (root / "apk-stat").write_text("8192.1800000000\n")
-                self.assertEqual(compiled(self.start_service(root)), list(ART_PACKAGES))
-                (root / "prop-ro.build.fingerprint").write_text("ct1105/build:2\n")
-                (root / "missing-org.ct1105.homebrowser.tv").touch()
-                self.assertEqual(compiled(self.start_service(root)),
-                                 [package for package in ART_PACKAGES if package != "org.ct1105.homebrowser.tv"])
-
-                # A failure keeps the old stamp and is attempted once per service start.
-                stamp = root / "data/.artopt_speed_org.ct1105.input.tv"
-                recorded = stamp.read_text()
-                (root / "compile-fails").touch()
-                (root / "prop-ro.build.fingerprint").write_text("ct1105/build:3\n")
-                rows = self.start_service(root, checks=3)
-                self.assertEqual(rows.count("sleep 600"), 3)
-                self.assertEqual(compiled(rows).count("org.ct1105.input.tv"), 1)
-                self.assertEqual(stamp.read_text(), recorded)
-                self.assertIn("Speed compile of org.ct1105.input.tv failed (Failure)", "\n".join(rows))
-                (root / "compile-fails").unlink()
-                self.assertIn("org.ct1105.input.tv", compiled(self.start_service(root)))
-                self.assertNotEqual(stamp.read_text(), recorded)
-
-                # Only while HomePanel is the top resumed activity.
-                (root / "prop-ro.build.fingerprint").write_text("ct1105/build:4\n")
-                (root / "top-activity").write_text(APP_ON_TOP)
-                rows = self.start_service(root, checks=2)
-                self.assertEqual(compiled(rows), [])
-                self.assertFalse([row for row in rows if row.startswith("setprop ")])
-            finally:
-                self.stop_helpers(root)
-
-    def test_art_helper_runs_the_daily_dexopt_job_at_home_and_yields_to_the_user(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.booted_sandbox(root)
-            stamp = root / "data/.artopt_bg_dexopt_v1"
-            job = "cmd package bg-dexopt-job"
-
-            def at(epoch):
-                (root / "now").write_text(f"{epoch}\n")
-
-            try:
-                rows = self.start_service(root, checks=2)
-                self.assertEqual(rows.count(job), 1)
-                self.assertEqual(stamp.read_text().strip(), "1800000000")
-                self.assertEqual((root / "job-limits").read_text().splitlines(), ["2,3 2"])
-                last_compile = max(index for index, row in enumerate(rows)
-                                   if row.startswith("cmd package compile "))
-                self.assertLess(rows.index("sleep 900"), last_compile)
-                self.assertLess(last_compile, rows.index(job))
-                self.assertIn("Background dexopt job finished", "\n".join(rows))
-
-                # Once a day: not again within 86400 s, again after it.
-                at(1800000000 + 86400)
-                self.assertNotIn(job, self.start_service(root))
-                at(1800000000 + 86401)
-                self.assertEqual(self.start_service(root).count(job), 1)
-                self.assertEqual(stamp.read_text().strip(), str(1800000000 + 86401))
-                # A stamp from the future (clock set back) or a damaged one counts as due.
-                at(1800000000)
-                self.assertEqual(self.start_service(root).count(job), 1)
-                stamp.write_text("garbage\n")
-                self.assertEqual(self.start_service(root).count(job), 1)
-
-                # Due, but another app is in front: nothing runs.
-                at(1800000000 + 3 * 86400)
-                (root / "top-activity").write_text(APP_ON_TOP)
-                rows = self.start_service(root, checks=2)
-                self.assertNotIn(job, rows)
-                self.assertEqual(stamp.read_text().strip(), "1800000000")
-
-                # A failed job is recorded and not retried at the next check.
-                (root / "top-activity").write_text(HOME_ON_TOP)
-                (root / "job-fails").touch()
-                rows = self.start_service(root, checks=2)
-                self.assertEqual(rows.count(job), 1)
-                self.assertEqual(stamp.read_text().strip(), str(1800000000 + 3 * 86400))
-                self.assertIn("Background dexopt job ended (exit 1): Error: dexopt failed", "\n".join(rows))
-                (root / "job-fails").unlink()
-
-                # The user leaves HomePanel while the job runs: the job is cancelled.
-                at(1800000000 + 5 * 86400)
-                (root / "job-leaves-home").touch()
-                rows = self.start_service(root)
-                self.assertEqual(rows.count(job), 1)
-                job_at = rows.index(job)
-                # A helper start first cancels a job left over from a killed helper ...
-                self.assertLess(rows.index(f"{job} --cancel"), job_at)
-                # ... and this run cancels its own job once HomePanel is left.
-                self.assertIn(f"{job} --cancel", rows[job_at + 1:])
-                self.assertIn("cancelling the background dexopt job", "\n".join(rows))
-                self.assertEqual(stamp.read_text().strip(), str(1800000000 + 5 * 86400))
-                (root / "job-leaves-home").unlink()
-
-                # dex2oat cannot be kept off CPUs 0-1: the helper stops without compiling.
-                at(1800000000 + 7 * 86400)
-                (root / "top-activity").write_text(HOME_ON_TOP)
-                (root / "prop-ro.build.fingerprint").write_text("ct1105/build:2\n")
-                (root / "sys/devices/system/cpu/cpu3").rmdir()
-                rows = self.start_service(root, checks=2)
-                # (The start-up "--cancel" of a leftover job is not a compile.)
-                self.assertFalse([row for row in rows if row == job or row.startswith("cmd package compile ")])
-                self.assertNotIn("sleep 600", rows)
-                self.assertIn("Cannot limit dex2oat to CPUs 2-3 with 2 threads; stopping", "\n".join(rows))
-            finally:
-                self.stop_helpers(root)
-
-    def test_art_helper_is_single_instance_and_never_delays_the_daemon(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.booted_sandbox(root)
-            pid_file = root / "data/.artopt.pid"
-            hold = root / "hold-900"
-            env = {**os.environ, "BOOT_TEST": directory}
-
-            def calls():
-                return (root / "calls").read_text().splitlines()
-
-            try:
-                # Init starts the service on sys.boot_completed=1; before that no helper starts.
-                (root / "prop-sys.boot_completed").unlink()
-                self.assertIn("getprop sys.boot_completed", self.run_boot(root))
-                time.sleep(0.5)
-                self.assertFalse(pid_file.exists())
-                self.assertFalse([row for row in calls() if row.startswith("renice -n 19 ")])
-                (root / "prop-sys.boot_completed").write_text("1\n")
-
-                # The daemon starts while the helper still waits out its first 15 minutes.
-                hold.touch()
-                rows = self.run_boot(root)
-                self.assertFalse(any(row.startswith("ct1105_whisperd ") for row in rows))
-                self.wait_for(lambda: pid_file.exists() and "sleep 900" in calls(),
-                              "the helper's first wait")
-                first = pid_file.read_text().split()
-                self.assertEqual(first[1:], ["boot-a"])
-
-                # Another start in the same boot leaves the running helper alone.
-                subprocess.run(["/bin/sh", str(root / "voice_boot.sh"), "--artopt"], check=True,
-                               timeout=10, env=env)
-                self.assertEqual(pid_file.read_text().split(), first)
-                self.assertEqual(calls().count("sleep 900"), 1)
-                self.assertEqual(len([row for row in calls() if row.startswith("renice -n 19 ")]), 1)
-
-                # A pid file from an earlier boot does not count. The new helper takes over and
-                # the old one stops at its next check without checking anything.
-                (root / "boot_id").write_text("boot-b\n")
-                self.run_boot(root)
-                self.wait_for(lambda: pid_file.exists() and pid_file.read_text().split()[1:] == ["boot-b"],
-                              "the new helper")
-                second = pid_file.read_text().split()
-                self.assertNotEqual(second[0], first[0])
-                (root / "sleep-budget").write_text("1\n")
-                hold.unlink()
-                self.wait_for(lambda: self.process_gone(int(first[0])) and self.process_gone(int(second[0])),
-                              "both helpers to stop")
-                self.assertEqual(calls().count("sleep 600"), 1)
-
-                # A dead helper's pid does not count either.
-                finished = subprocess.run(["/bin/sh", "-c", "echo $$"], capture_output=True, text=True,
-                                          check=True)
-                pid_file.write_text(f"{finished.stdout.strip()} boot-b\n")
-                (root / "calls").write_text("")
-                subprocess.run(["/bin/sh", str(root / "voice_boot.sh"), "--artopt"], check=True,
-                               timeout=30, env=env)
-                self.assertEqual(len([row for row in calls() if row.startswith("renice -n 19 ")]), 1)
-            finally:
-                self.stop_helpers(root)
+    def test_artopt_removed_and_zero_resident_shell_widevine_handoff(self):
+        txt = SCRIPT.read_text()
+        self.assertNotIn("bg-dexopt-job", txt)
+        self.assertNotIn("--artopt", txt)
+        self.assertNotIn("sleep 86400", txt)
+        self.assertIn('"$patches/ct1105_bootd" --steady', txt)
+        self.assertIn('exec "$wv_apex_bin" </dev/null >/dev/null 2>&1', txt)
+        self.assertIn("setprop ctl.stop ct1105-voice", txt)
 
 
 if __name__ == "__main__":

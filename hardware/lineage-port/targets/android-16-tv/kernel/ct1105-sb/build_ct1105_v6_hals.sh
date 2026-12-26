@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEFAULT_PROJECT="$(cd "$SCRIPT_DIR/../../../../../.." && pwd)"
-PROJECT="${PROJECT_ROOT:-$DEFAULT_PROJECT}"
-ANDROID_SRC="${ANDROID_SRC:-$PROJECT/runtime/android-src"
+PROJECT="${PROJECT_ROOT:?Set PROJECT_ROOT to your workspace root}"
+ANDROID_SRC="${ANDROID_SRC:?Set ANDROID_SRC to your Android source root}"
 WORK_HOST="$PROJECT/runtime/lineage-23.2/host/abi-linux-run02/work/ct1105-v6-hal-20261130"
 OUT_HOST="$PROJECT/runtime/lineage-23.2/boot-ct1105-sb-bringup/v6-hal-20261130"
 SB_K="$PROJECT/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb"
@@ -21,7 +19,7 @@ mkdir -p "$WORK_HOST/src/tools" "$WORK_HOST/gen/xsdc" "$OUT_HOST"
 
 cp "$SB_K/overlay_ro_allns.c" "$WORK_HOST/src/overlay_ro_allns.c"
 cp "$SB_K/tools/rtk_scaler.h" "$SB_K/tools/ct1105_rtk_ctl.c" \
-   "$SB_K/tools/ct1105_light_service.cpp" "$SB_K/tools/ct1105_audio_main.cpp" \
+   "$SB_K/tools/ct1105_speaker_pcm.h" "$SB_K/tools/ct1105_light_service.cpp" "$SB_K/tools/ct1105_audio_main.cpp" \
    "$WORK_HOST/src/tools/"
 
 echo "[1/3] Generating C++ XML parsers via xsdc.jar on macOS host..."
@@ -339,6 +337,8 @@ BT_DEF="/source/hardware/interfaces/bluetooth/audio/aidl/default"
 # Stage anti-pop primary speaker keepalive + fade-in + mute-safe volume patches in $W/patched/audio
 mkdir -p "$W/patched/audio/include" "$W/patched/audio/alsa" "$W/patched/audio/primary"
 cp -r "$AUDIO_DEF/include/core-impl" "$W/patched/audio/include/"
+cp "$W/src/tools/ct1105_speaker_pcm.h" "$W/patched/audio/include/"
+cp "$AUDIO_DEF/ModulePrimary.cpp" "$W/patched/audio/"
 cp "$AUDIO_DEF/alsa/Mixer.h" "$AUDIO_DEF/alsa/Mixer.cpp" \
    "$AUDIO_DEF/alsa/Utils.h" "$AUDIO_DEF/alsa/StreamAlsa.cpp" "$W/patched/audio/alsa/"
 cp "$AUDIO_DEF/primary/PrimaryMixer.h" "$AUDIO_DEF/primary/StreamPrimary.cpp" "$W/patched/audio/primary/"
@@ -349,9 +349,21 @@ import sys
 
 root = Path(sys.argv[1])
 
-# 1. StreamAlsa.h: add non-virtual keepalive & fade-in controls (preserves exact vtable layout)
+# Use the smaller PCM buffer only for primary output. Input, MMAP, BT and USB
+# keep their respective latency contracts.
+module_cpp = root / "ModulePrimary.cpp"
+s = module_cpp.read_text()
+old_latency = "    return hasMmapFlag(portConfig.flags.value()) ? kLowLatencyMs : kStandardLatencyMs;"
+assert old_latency in s, "ModulePrimary.cpp nominal latency mismatch"
+s = s.replace(old_latency, """    if (hasMmapFlag(portConfig.flags.value())) return kLowLatencyMs;
+    return portConfig.flags->getTag() == AudioIoFlags::output
+            ? ct1105::kSpeakerLatencyMs : kStandardLatencyMs;""", 1)
+module_cpp.write_text(s)
+
+# 1. StreamAlsa.h: add non-virtual speaker controls (preserves exact vtable layout)
 sa_h = root / "include/core-impl/StreamAlsa.h"
 s = sa_h.read_text()
+s = s.replace('#include "alsa/Utils.h"', '#include "alsa/Utils.h"\n#include "ct1105_speaker_pcm.h"', 1)
 old_prot = """  protected:
     // Called from 'start' to initialize 'mAlsaDeviceProxies', the vector must be non-empty.
     virtual std::vector<alsa::DeviceProfile> getDeviceProfiles() = 0;"""
@@ -359,6 +371,11 @@ new_prot = """  protected:
     // Called from 'start' to initialize 'mAlsaDeviceProxies', the vector must be non-empty.
     virtual std::vector<alsa::DeviceProfile> getDeviceProfiles() = 0;
     bool hasOpenAlsaProxies() const { return !mAlsaDeviceProxies.empty(); }
+    ct1105::SpeakerPcm mSpeaker;
+    bool refineSpeakerPosition(StreamDescriptor::Position* position) {
+        return hasOpenAlsaProxies() &&
+                mSpeaker.position(mAlsaDeviceProxies[0].get(), &position->frames, &position->timeNs);
+    }
     float getGain() const { return mGain.load(std::memory_order_relaxed); }
     void requestFadeIn() { mFadeInRequested.store(true, std::memory_order_relaxed); }
     void setKeepAliveOutput(bool keepAlive) {
@@ -375,11 +392,10 @@ assert old_gain in s, "StreamAlsa.h mGain mismatch"
 s = s.replace(old_gain, new_gain, 1)
 sa_h.write_text(s)
 
-# 2. StreamAlsa.cpp: non-dropping MonoPipe sink write + continuous zero-PCM bias + 12ms S16_LE fade-in
+# 2. StreamAlsa.cpp: hardware-paced primary output and a separate idle-only silence writer.
 sa_cpp = root / "alsa/StreamAlsa.cpp"
 s = sa_cpp.read_text()
 s = s.replace("#include <cmath>\n", "#include <algorithm>\n#include <cmath>\n", 1)
-s = s.replace('#include "core-impl/StreamAlsa.h"\n', '#include "core-impl/StreamAlsa.h"\n\nextern "C" int pcm_state(struct pcm* pcm);\n', 1)
 
 old_input_read = """    if (mIsInput) {
         const size_t i = 0;  // For the input case, only support a single device.
@@ -424,41 +440,20 @@ new_input_read = """    if (mIsInput) {
 assert old_input_read in s, "StreamAlsa.cpp input read mismatch"
 s = s.replace(old_input_read, new_input_read, 1)
 
-old_sink_write = """        for (size_t i = 0; i < mAlsaDeviceProxies.size(); ++i) {
-            LOG(VERBOSE) << __func__ << ": writing into sink " << i;
-            ssize_t framesWritten = mSinks[i]->write(buffer, frameCount);
-            LOG_IF(FATAL, framesWritten < 0) << "Error writing into the pipe: " << framesWritten;
-            if (ssize_t framesLost = static_cast<ssize_t>(frameCount) - framesWritten;
-                framesLost > 0) {
-                LOG(WARNING) << __func__ << ": sink " << i << " incomplete data sent, dropping "
-                             << framesLost << " frames";
-            }
-            maxLatency = std::max(maxLatency, proxy_get_latency(mAlsaDeviceProxies[i].get()));
-        }"""
-new_sink_write = """        for (size_t i = 0; i < mAlsaDeviceProxies.size(); ++i) {
-            LOG(VERBOSE) << __func__ << ": writing into sink " << i;
-            size_t totalWritten = 0;
-            const char* srcPtr = static_cast<const char*>(buffer);
-            for (int tries = 0; totalWritten < frameCount; ++tries) {
-                ssize_t framesWritten = mSinks[i]->write(
-                        srcPtr + totalWritten * mFrameSizeBytes, frameCount - totalWritten);
-                LOG_IF(FATAL, framesWritten < 0)
-                        << "Error writing into the pipe: " << framesWritten;
-                totalWritten += static_cast<size_t>(framesWritten);
-                if (totalWritten >= frameCount ||
-                    !mKeepAliveOutput.load(std::memory_order_relaxed) || tries >= 50) {
-                    break;
-                }
-                usleep(1000);
-            }
-            if (ssize_t framesLost = static_cast<ssize_t>(frameCount - totalWritten);
-                framesLost > 0) {
-                LOG(WARNING) << __func__ << ": sink " << i << " incomplete data sent, dropping "
-                             << framesLost << " frames";
-            }
-            maxLatency = std::max(maxLatency, proxy_get_latency(mAlsaDeviceProxies[i].get()));
-        }"""
-assert old_sink_write in s, "StreamAlsa.cpp sink write mismatch"
+old_sink_write = "        for (size_t i = 0; i < mAlsaDeviceProxies.size(); ++i) {"
+new_sink_write = """        if (mKeepAliveOutput.load(std::memory_order_relaxed)) {
+            // The primary speaker always has a single device. Deliver each
+            // burst once, synchronously, with no MonoPipe or emulator sleep.
+            auto* proxy = mAlsaDeviceProxies[0].get();
+            const int rc = mSpeaker.write(proxy, buffer, frameCount, mReadWriteRetries,
+                                         mFadeInRequested.exchange(false, std::memory_order_relaxed));
+            *actualFrameCount = rc == 0 ? frameCount : 0;
+            *latencyMs = proxy_get_latency(proxy);
+            if (rc != 0) LOG(WARNING) << "Speaker PCM write failed: " << rc;
+            return rc == 0 ? ::android::OK : ::android::INVALID_OPERATION;
+        }
+""" + old_sink_write
+assert s.count(old_sink_write) == 1, "StreamAlsa.cpp sink write mismatch"
 s = s.replace(old_sink_write, new_sink_write, 1)
 
 old_out_thread = """void StreamAlsa::outputIoThread(size_t idx) {
@@ -496,51 +491,22 @@ new_out_thread = """void StreamAlsa::outputIoThread(size_t idx) {
     pthread_setname_np(pthread_self(), threadName.c_str());
 #endif
     const size_t bufferSize = mBufferSizeFrames * mFrameSizeBytes;
-    const size_t keepAliveChunkFrames = std::min(
-            mBufferSizeFrames, std::max<size_t>(240, static_cast<size_t>(mSampleRate) / 100));
-    // snd_ct1105_aiao pulls HW_RING_TARGET_AHEAD = 6144 B (1536 frames = 32 ms) ahead of hw_ptr.
-    // Maintaining >= 1536 + keepAliveChunkFrames queued keeps DMA fed continuously with ~10 ms
-    // ALSA headroom so I2C Class-D amp 0x3e never power-cycles or pops between sounds.
-    const unsigned int minQueuedFrames =
-            static_cast<unsigned int>(1536 + keepAliveChunkFrames);
-    const size_t totalFadeFrames =
-            std::max<size_t>(1, (static_cast<size_t>(mSampleRate) * 12) / 1000);
-    size_t fadeFramesRemaining = totalFadeFrames;
+    if (mKeepAliveOutput.load(std::memory_order_relaxed)) {
+        std::vector<char> zeros(bufferSize, 0);
+        while (mIoThreadIsRunning && mKeepAliveOutput.load(std::memory_order_relaxed)) {
+            mSpeaker.keepAlive(mAlsaDeviceProxies[idx].get(), zeros.data(), mBufferSizeFrames,
+                               mReadWriteRetries);
+            usleep(5000);
+        }
+        return;
+    }
+    ct1105::FadeIn fade;
     std::vector<char> buffer(bufferSize);
-    std::vector<char> zeroBuffer(
-            std::max(bufferSize, keepAliveChunkFrames * mFrameSizeBytes), 0);
     while (mIoThreadIsRunning) {
         ssize_t framesReadOrError = mSources[idx]->read(&buffer[0], mBufferSizeFrames);
         if (framesReadOrError > 0) {
-            if (mFadeInRequested.exchange(false, std::memory_order_relaxed)) {
-                fadeFramesRemaining = totalFadeFrames;
-            }
-            if (fadeFramesRemaining > 0 && mConfig.has_value() &&
-                mConfig->format == PCM_FORMAT_S16_LE && mConfig->channels > 0) {
-                const size_t chCount = mConfig->channels;
-                auto* samples = reinterpret_cast<int16_t*>(buffer.data());
-                for (ssize_t f = 0; f < framesReadOrError && fadeFramesRemaining > 0; ++f) {
-                    int16_t* frame = samples + static_cast<size_t>(f) * chCount;
-                    if (fadeFramesRemaining == totalFadeFrames) {
-                        bool allZero = true;
-                        for (size_t c = 0; c < chCount; ++c) {
-                            if (frame[c] != 0) {
-                                allZero = false;
-                                break;
-                            }
-                        }
-                        if (allZero) continue;
-                    }
-                    const int32_t num =
-                            static_cast<int32_t>(totalFadeFrames - fadeFramesRemaining + 1);
-                    const int32_t den = static_cast<int32_t>(totalFadeFrames);
-                    for (size_t c = 0; c < chCount; ++c) {
-                        frame[c] = static_cast<int16_t>(
-                                (static_cast<int32_t>(frame[c]) * num) / den);
-                    }
-                    --fadeFramesRemaining;
-                }
-            }
+            fade.apply(mAlsaDeviceProxies[idx].get(), buffer.data(), framesReadOrError,
+                       mFadeInRequested.exchange(false, std::memory_order_relaxed));
             int ret = proxy_write_with_retries(mAlsaDeviceProxies[idx].get(), &buffer[0],
                                                framesReadOrError * mFrameSizeBytes,
                                                mReadWriteRetries);
@@ -548,47 +514,7 @@ new_out_thread = """void StreamAlsa::outputIoThread(size_t idx) {
             LOG_IF(WARNING, ret != 0 && mIoThreadIsRunning)
                     << __func__ << "[" << idx << "]: Error writing into ALSA: " << ret;
         } else if (framesReadOrError == 0) {
-            if (!mKeepAliveOutput.load(std::memory_order_relaxed)) {
-                if (mIoThreadIsRunning) usleep(1000);
-            } else if (mIoThreadIsRunning) {
-                alsa_device_proxy* rawProxy = mAlsaDeviceProxies[idx].get();
-                struct pcm* pcm = rawProxy != nullptr ? rawProxy->pcm : nullptr;
-                if (pcm != nullptr && pcm_state(pcm) != PCM_STATE_RUNNING) {
-                    const size_t primeFrames = std::min(
-                            mBufferSizeFrames, std::max<size_t>(2560, keepAliveChunkFrames));
-                    fadeFramesRemaining = totalFadeFrames;
-                    proxy_write_with_retries(rawProxy, zeroBuffer.data(),
-                                             primeFrames * mFrameSizeBytes, mReadWriteRetries);
-                } else if (pcm != nullptr) {
-                    unsigned int avail = 0;
-                    struct timespec ts{};
-                    if (pcm_get_htimestamp(pcm, &avail, &ts) == 0) {
-                        const unsigned int bufFrames = pcm_get_buffer_size(pcm);
-                        const unsigned int targetQueued = std::min(
-                                bufFrames > keepAliveChunkFrames
-                                        ? static_cast<unsigned int>(bufFrames - keepAliveChunkFrames)
-                                        : bufFrames,
-                                minQueuedFrames);
-                        const unsigned int queued = (avail <= bufFrames) ? (bufFrames - avail) : 0;
-                        if (queued < targetQueued) {
-                            fadeFramesRemaining = totalFadeFrames;
-                            proxy_write_with_retries(rawProxy, zeroBuffer.data(),
-                                                     keepAliveChunkFrames * mFrameSizeBytes,
-                                                     mReadWriteRetries);
-                        } else {
-                            usleep(2000);
-                        }
-                    } else {
-                        fadeFramesRemaining = totalFadeFrames;
-                        proxy_write_with_retries(rawProxy, zeroBuffer.data(),
-                                                 keepAliveChunkFrames * mFrameSizeBytes,
-                                                 mReadWriteRetries);
-                        usleep(4000);
-                    }
-                } else {
-                    usleep(2000);
-                }
-            }
+            if (mIoThreadIsRunning) usleep(1000);
         } else {
             LOG(WARNING) << __func__ << "[" << idx
                          << "]: Error while reading from the pipe: " << framesReadOrError;
@@ -683,6 +609,7 @@ new_standby_start = '''::android::status_t StreamPrimary::standby() {
         return mStubDriver.start();
     }
     setKeepAliveOutput(isPrimarySpeaker);
+    if (isPrimarySpeaker && !hasOpenAlsaProxies()) mSpeaker.reset(mContext.getFrameCount());
     const bool coldSpeakerOpen =
             isPrimarySpeaker && !hasOpenAlsaProxies() && !mSpeakerColdSettled;
     if (coldSpeakerOpen) {
@@ -696,6 +623,19 @@ new_standby_start = '''::android::status_t StreamPrimary::standby() {
         // Hold SoC ADAC at 1% (-64 dB) while I2C speaker amp 0x3e performs its one-time
         // power-up on zero PCM so coupling capacitor bias settles quietly.
         (void)primary::PrimaryMixer::getInstance().setVolumes({0.01f, 0.01f});
+        // Only check the master preset at a cold speaker open, before the
+        // first PCM burst. The boot service owns the separate amp limit.
+        if (::android::base::GetProperty("persist.ct1105.audio.amp_limit", "") == "true") {
+            static std::once_flag masterChecked;
+            std::call_once(masterChecked, [] {
+                const auto result = ct1105::adjustSpeakerMaster();
+                if (result == ct1105::MasterAdjustment::Applied) {
+                    LOG(INFO) << "CT1105 speaker master set to 75/75";
+                } else if (result == ct1105::MasterAdjustment::Failed) {
+                    LOG(WARNING) << "Could not set or verify the CT1105 speaker master";
+                }
+            });
+        }
     }
     ::android::status_t startStatus = StreamAlsa::start();
     if (coldSpeakerOpen) {
@@ -721,6 +661,29 @@ new_standby_start = '''::android::status_t StreamPrimary::standby() {
 }'''
 assert old_standby_start in s, "StreamPrimary.cpp standby/start mismatch"
 s = s.replace(old_standby_start, new_standby_start, 1)
+
+old_transfer = """    if (isStubStreamOnWorker()) {
+        return mStubDriver.transfer(buffer, frameCount, actualFrameCount, latencyMs);
+    }"""
+assert old_transfer in s, "StreamPrimary.cpp transfer mismatch"
+s = s.replace(old_transfer, old_transfer + """
+    if (!mIsInput && mCurrAlsaDeviceId == kDefaultCardAndDeviceId) {
+        return StreamAlsa::transfer(buffer, frameCount, actualFrameCount, latencyMs);
+    }""", 1)
+
+old_position = """::android::status_t StreamPrimary::refinePosition(StreamDescriptor::Position*) {
+    // Since not all data is actually sent to the HAL, use the position maintained by Stream class
+    // which accounts for all frames passed from / to the client.
+    return ::android::OK;
+}"""
+new_position = """::android::status_t StreamPrimary::refinePosition(StreamDescriptor::Position* position) {
+    if (!mIsInput && mCurrAlsaDeviceId == kDefaultCardAndDeviceId && hasOpenAlsaProxies()) {
+        return refineSpeakerPosition(position) ? ::android::OK : ::android::INVALID_OPERATION;
+    }
+    return ::android::OK;
+}"""
+assert old_position in s, "StreamPrimary.cpp position mismatch"
+s = s.replace(old_position, new_position, 1)
 
 old_pacing = """    if (!mIsAsynchronous) {
         const long bufferDurationUs =
@@ -857,7 +820,7 @@ ms = mx_cpp.read_text()
 assert "*muted = mutedValues[0] != 0;" in ms, "Mixer.cpp mute line mismatch"
 ms = ms.replace("*muted = mutedValues[0] != 0;", "*muted = mutedValues[0] == 0;", 1)
 mx_cpp.write_text(ms)
-print("[guest] Applied CT1105-SB anti-pop primary speaker keepalive + 12ms fade-in + mute-safe volume patches.")
+print("[guest] Applied CT1105-SB hardware-paced speaker, ALSA presentation timestamps and 12ms fade-in.")
 PY
 
 AUDIO_CXX_SRCS=(
@@ -871,7 +834,7 @@ AUDIO_CXX_SRCS=(
   "$AUDIO_DEF/Configuration.cpp"
   "$AUDIO_DEF/EngineConfigXmlConverter.cpp"
   "$AUDIO_DEF/Module.cpp"
-  "$AUDIO_DEF/ModulePrimary.cpp"
+  "$W/patched/audio/ModulePrimary.cpp"
   "$AUDIO_DEF/SoundDose.cpp"
   "$AUDIO_DEF/Stream.cpp"
   "$AUDIO_DEF/Telephony.cpp"

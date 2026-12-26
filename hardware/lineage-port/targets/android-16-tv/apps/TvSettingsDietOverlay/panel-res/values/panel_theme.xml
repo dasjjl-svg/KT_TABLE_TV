@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keep the original pane geometry. TwoPanelSettingsFragment uses the
+         same width to scroll between the main panel and its live preview. -->
+    <color name="settings_background">#090B10</color>
+    <color name="tp_fragment_container_background_color">#090B10</color>
+    <color name="tp_preference_panel_background_color">#090B10</color>
+    <color name="tp_preview_panel_background_color">#0C0F16</color>
+    <color name="tp_preference_decor_title_text_color">#FFFFFF</color>
+    <color name="tp_preference_category_text_color">#9DC5FF</color>
+    <color name="tp_preference_item_primary_text_default_color">#FFFFFF</color>
+    <color name="tp_preference_item_primary_text_focused_color">#102444</color>
+    <color name="tp_preference_item_primary_text_disabled_color">#989FAC</color>
+    <color name="tp_preference_item_secondary_text_default_color">#CDD7E8</color>
+    <color name="tp_preference_item_secondary_text_focused_color">#425774</color>
+    <color name="tp_preference_item_secondary_text_disabled_color">#9099AB</color>
+    <color name="info_title_text_color">#FFFFFF</color>
+    <color name="info_subtitle_text_color">#BDCADF</color>
+
+    <!-- Focus, a checked value and a disabled option must remain distinct. -->
+    <color name="tp_preference_control_on_default_color">#9DC5FF</color>
+    <color name="tp_preference_control_on_focused_color">#1F61CB</color>
+    <color name="tp_preference_control_off_default_color">#BAC3D5</color>
+    <color name="tp_preference_control_off_focused_color">#425774</color>
+    <color name="tp_preference_control_disabled_default_color">#777F91</color>
+    <color name="tp_preference_control_disabled_focused_color">#697485</color>
+    <color name="tp_preference_switch_thumb_on_default_color">#FFFFFF</color>
+    <color name="tp_preference_switch_thumb_on_focused_color">#FFFFFF</color>
+    <color name="tp_preference_switch_thumb_off_default_color">#F1F4FA</color>
+    <color name="tp_preference_switch_thumb_off_focused_color">#FFFFFF</color>
+    <color name="tp_preference_switch_track_on_default_color">#3979E6</color>
+    <color name="tp_preference_switch_track_on_focused_color">#1F61CB</color>
+    <color name="tp_preference_switch_track_off_default_color">#525C6E</color>
+    <color name="tp_preference_switch_track_off_focused_color">#63738C</color>
+    <color name="tp_preference_switch_track_decoration_on_default_color">#3979E6</color>
+    <color name="tp_preference_switch_track_decoration_on_focused_color">#1F61CB</color>
+    <color name="tp_preference_switch_track_decoration_off_default_color">#525C6E</color>
+    <color name="tp_preference_switch_track_decoration_off_focused_color">#63738C</color>
+
+    <!-- 960 x 540 dp canvas. Leave space for the native focus enlargement. -->
+    <dimen name="tp_preference_width">370dp</dimen>
+    <dimen name="tp_preference_fragment_start_padding">13dp</dimen>
+    <dimen name="tp_preference_decor_start_padding">23dp</dimen>
+    <dimen name="lb_preference_decor_title_margin_top">30dp</dimen>
+    <dimen name="tp_preference_decor_title_padding_bottom">12dp</dimen>
+    <dimen name="tp_preference_decor_container_margin_bottom">4dp</dimen>
+    <dimen name="tp_preference_decor_title_text_size">30sp</dimen>
+    <dimen name="tp_preference_category_title_padding_start">12dp</dimen>
+    <dimen name="tp_preference_category_text_size">13.5sp</dimen>
+    <dimen name="preference_category_top_decoration">18dp</dimen>
+    <dimen name="tp_preference_min_height">56dp</dimen>
+    <dimen name="tp_preference_item_margin_bottom">8dp</dimen>
+    <dimen name="lb_preference_item_text_space_top">8dp</dimen>
+    <dimen name="lb_preference_item_text_space_bottom">8dp</dimen>
+    <dimen name="lb_preference_item_icon_size">36dp</dimen>
+    <dimen name="lb_preference_item_icon_margin_end">13dp</dimen>
+    <dimen name="preference_icon_offset">8dp</dimen>
+    <dimen name="tp_preference_item_primary_text_size">16sp</dimen>
+    <dimen name="tp_preference_item_secondary_text_size">13.5sp</dimen>
+    <dimen name="tp_preference_title_min_height">21dp</dimen>
+    <dimen name="tp_preference_summary_min_height">18dp</dimen>
+    <dimen name="settings_info_fragment_title_text_size">19sp</dimen>
+    <dimen name="settings_info_fragment_summary_text_size">15sp</dimen>
+
+    <style name="TextAppearance.TwoPanelPreference.Title" parent="@android:style/TextAppearance">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/tp_preference_decor_title_text_color</item>
+        <item name="android:textSize">@dimen/tp_preference_decor_title_text_size</item>
+        <item name="android:letterSpacing">-0.015</item>
+    </style>
+    <style name="TextAppearance.TwoPanelPreference.ListItem" parent="@android:style/TextAppearance">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/tp_preference_item_primary_text_color_selector</item>
+        <item name="android:textSize">@dimen/tp_preference_item_primary_text_size</item>
+    </style>
+    <style name="TextAppearance.TwoPanelPreference.ListItem.Secondary" parent="@android:style/TextAppearance">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/tp_preference_item_secondary_text_color_selector</item>
+        <item name="android:textSize">@dimen/tp_preference_item_secondary_text_size</item>
+    </style>
+    <style name="TextAppearance.TwoPanelPreference.Category" parent="@android:style/TextAppearance">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/tp_preference_category_text_color</item>
+        <item name="android:textSize">@dimen/tp_preference_category_text_size</item>
+    </style>
+</resources>

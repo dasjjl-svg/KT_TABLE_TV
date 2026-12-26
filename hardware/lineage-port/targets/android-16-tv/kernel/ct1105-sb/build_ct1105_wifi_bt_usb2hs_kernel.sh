@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT="${PROJECT_ROOT}"
-LINEAGE_SRC="${LINEAGE_SOURCE_ROOT}"
+PROJECT="${PROJECT_ROOT:?Set PROJECT_ROOT to your workspace root}"
+LINEAGE_SRC="${LINEAGE_SOURCE_ROOT:?Set LINEAGE_SOURCE_ROOT to your LineageOS source root}"
 WORK_HOST="$PROJECT/runtime/lineage-23.2/host/abi-linux-run02/work/ct1105-kernel-bt-usb2hs-20261130"
 OUT_HOST="$PROJECT/runtime/lineage-23.2/kernel/ct1105-sb-wifi-bt-usb2hs-20261130"
 ACK_SRC="$LINEAGE_SRC/ack-workspace"
@@ -19,6 +19,7 @@ cp "$WSL_K/drivers/hisi_ct1105_vdp_handoff.c" "$WORK_HOST/inputs/"
 cp "$WSL_K/drivers/snd_ct1105_aiao.c" "$WORK_HOST/inputs/"
 cp "$WSL_K/drivers/rc-kt-ct1105.c" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/hisi_ct1105_usb_init.c" "$WORK_HOST/inputs/"
+cp "$SB_K/drivers/ct1105_panel_bus.h" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-bringup.dts" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-bringup-usb2hs.dts" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-panfrost.dts" "$WORK_HOST/inputs/"
@@ -156,6 +157,7 @@ done
 install -m 0644 "$IN/hisi_ct1105_vdp_handoff.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_vdp_handoff.c"
 install -m 0644 "$IN/snd_ct1105_aiao.c" "$K/common/drivers/soc/hisilicon/snd_ct1105_aiao.c"
 install -m 0644 "$IN/hisi_ct1105_usb_init.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_usb_init.c"
+install -m 0644 "$IN/ct1105_panel_bus.h" "$K/common/drivers/soc/hisilicon/ct1105_panel_bus.h"
 install -m 0644 "$IN/rc-kt-ct1105.c" "$K/common/drivers/media/rc/keymaps/rc-kt-ct1105.c"
 
 python3 - "$K/common" <<'PY'

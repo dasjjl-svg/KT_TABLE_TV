@@ -1,9 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="31" android:versionName="0.31">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="61" android:versionName="0.61">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <queries>
@@ -17,11 +17,13 @@
         <package android:name="kr.co.afreecatv.atv" />
         <package android:name="kr.co.nowcom.mobile.afreeca" />
         <package android:name="me.knighthat.kreate" />
+        <package android:name="com.metrolist.music.ct1105" />
         <package android:name="com.metrolist.music" />
         <package android:name="com.google.android.youtube.tvmusic" />
         <package android:name="com.google.android.apps.youtube.music" />
         <package android:name="org.ct1105.homebrowser.tv" />
         <package android:name="org.ct1105.input.tv" />
+        <package android:name="org.ct1105.remotekeys.tv" />
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
@@ -31,6 +33,18 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
         </activity>
+        <!-- Keep the caller's Settings task underneath each panel dialog. -->
+        <activity android:name=".HomeSettingsActivity" android:exported="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS"
+            android:label="홈설정" android:theme="@style/HomeSettingsDialogHost">
+            <intent-filter>
+                <action android:name="org.ct1105.homepanel.tv.action.PANEL_ADDRESS" />
+                <action android:name="org.ct1105.homepanel.tv.action.BRIGHTNESS" />
+                <action android:name="org.ct1105.homepanel.tv.action.CONNECTION_STATUS" />
+                <action android:name="org.ct1105.homepanel.tv.action.REFRESH_PANEL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity android:name=".SystemNoticeActivity" android:exported="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar">
             <intent-filter><action android:name="com.google.android.gms.settings.ADS_PRIVACY" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
             <intent-filter><action android:name="com.google.android.settings.USAGE_AND_DIAGNOSTICS_SETTING" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
@@ -38,5 +52,20 @@
         <receiver android:name=".GenieKeyReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.GLOBAL_BUTTON" /></intent-filter>
         </receiver>
+        <service android:name=".PanelClockDreamService" android:exported="true"
+                 android:label="대기 시계" android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <service android:name=".MediaNoticeListener"
+                 android:exported="true"
+                 android:directBootAware="true"
+                 android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

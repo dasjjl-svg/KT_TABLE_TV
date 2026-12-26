@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_PROJECT="$(cd "$SCRIPT_DIR/../../../../../.." && pwd)"
 PROJECT="${PROJECT_ROOT:-$DEFAULT_PROJECT}"
+export PROJECT_ROOT="$PROJECT"
 WORK_HOST="$PROJECT/runtime/lineage-23.2/host/abi-linux-run02/work/ct1105-v7-hal-20261130"
 OUT_HOST="$PROJECT/runtime/lineage-23.2/boot-ct1105-sb-bringup/v7-hal-20261130"
 SB_K="$PROJECT/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb"
@@ -25,6 +26,26 @@ mkdir -p "$WORK_HOST/src" "$WORK_HOST/out" "$OUT_HOST"
 cp "$SB_K/tools/ct1105_c2_service.cpp" "$WORK_HOST/src/ct1105_c2_service.cpp"
 if [[ $HWC_ONLY == 0 ]]; then
   cp "$SB_K/tools/codec2/ct1105-vp9-row-mt.patch" "$WORK_HOST/src/"
+  cp "$SB_K/tools/ct1105_c2_ffmpeg_dec.cpp" "$WORK_HOST/src/"
+  sync_dir=${CT1105_HWC_SYNC:-"${WORK_HOST%/*}/ct1105-hwc-sync"}
+  ndk_root=${ANDROID_NDK_HOME:-}
+  if [[ -z "$ndk_root" ]]; then
+    if [[ -n ${NDK:-} ]]; then
+      ndk_root=${NDK%/toolchains/llvm/prebuilt/*}
+    else
+      ndk_root="$PROJECT/hardware/tooling/android/android-ndk-r30"
+    fi
+  fi
+  toolchains=("$ndk_root"/toolchains/llvm/prebuilt/*/bin)
+  if [[ ${#toolchains[@]} != 1 || ! -x "${toolchains[0]}/armv7a-linux-androideabi31-clang" ]]; then
+    echo "Set ANDROID_NDK_HOME to an Android NDK r30 installation" >&2
+    exit 1
+  fi
+  export FFMPEG_TAR=${FFMPEG_TAR:-"$sync_dir/archives/ffmpeg-7.1.1.tar.xz"}
+  NDK="${toolchains[0]}" bash "$SB_K/../../host/hevc-vdec/stage_codec2.sh" "$WORK_HOST/src/hevc-vdec"
+  NDK="${toolchains[0]}" bash "$SB_K/../../host/dav1d/stage.sh" "$WORK_HOST/src/dav1d"
+  ANDROID_NDK_HOME="$ndk_root" bash "$SB_K/build_ct1105_ffmpeg.sh" --stage "$sync_dir" "$WORK_HOST/src"
+  cp "$SB_K/tools"/{ct1105_hevc_vdec.h,ct1105_vdec_yuv.h} "$WORK_HOST/src/hevc-vdec/"
 fi
 cp "$SB_K/tools/ct1105_yuv420.h" "$WORK_HOST/src/"
 
@@ -449,7 +470,9 @@ HWC3::Error findDrmDisplays(const DrmClient& drm, std::vector<DisplayMultiConfig
     for (const DrmClient::DisplayConfig drmDisplayConfig : drmDisplayConfigs) {
         outDisplays->push_back(DisplayMultiConfigs{
             .displayId = drmDisplayConfig.id,
-            .activeConfigId = static_cast<int32_t>(drmDisplayConfig.id),
+            .activeConfigId = drmDisplayConfig.supportsScaledClient
+                                  ? kCt1105ScaledConfig
+                                  : static_cast<int32_t>(drmDisplayConfig.id),
             .configs = {
                 DisplayConfig(static_cast<int32_t>(drmDisplayConfig.id),
                               static_cast<int32_t>(drmDisplayConfig.width),
@@ -1442,8 +1465,10 @@ class ClientFrameComposer : public FrameComposer {
 #include "ClientFrameComposer.h"
 
 #include <android-base/properties.h>
+#include <hardware/gralloc.h>
 #include <cros_gralloc_handle.h>
 #include <drm_fourcc.h>
+#include <sync/sync.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -1584,7 +1609,7 @@ bool ClientFrameComposer::canOffloadVideoLayer(DisplayInfo& info,
                                                uint32_t dispW, uint32_t dispH,
                                                Layer* layer,
                                                StagedVideoPlan* outPlan) {
-    if (layer == nullptr) {
+    if (!layer || info.rejectedVideoLayerId == layer->getId()) {
         return false;
     }
     const auto comp = layer->getCompositionType();
@@ -1608,7 +1633,8 @@ bool ClientFrameComposer::canOffloadVideoLayer(DisplayInfo& info,
     if (crosHandle->format != DRM_FORMAT_NV12 && crosHandle->format != DRM_FORMAT_NV21) {
         return false;
     }
-    if (crosHandle->num_planes < 2 ||
+    if ((crosHandle->usage & GRALLOC_USAGE_PROTECTED) || crosHandle->tiling != 0 ||
+        crosHandle->format_modifier != DRM_FORMAT_MOD_LINEAR || crosHandle->num_planes != 2 ||
         (crosHandle->strides[0] % 16) != 0 || (crosHandle->strides[1] % 16) != 0 ||
         (crosHandle->offsets[0] & 0xfU) != 0 || (crosHandle->offsets[1] & 0xfU) != 0) {
         return false;
@@ -1763,13 +1789,28 @@ HWC3::Error ClientFrameComposer::presentDisplay(
     auto [flushError, flushCompleteFence] = mDrmClient.flushToDisplay(
         static_cast<uint32_t>(displayId), primaryBuf,
         ::android::base::borrowed_fd(primaryFence.get()), videoPtr, displayInfo.scaleClient);
-    if (flushError != HWC3::Error::None && videoPtr != nullptr && displayInfo.clientTargetDrmBuffer) {
-        ALOGW("%s: video overlay commit failed; retrying with primary plane fallback", __FUNCTION__);
-        ::android::base::unique_fd fallbackFence = display->getClientTarget().getFence();
-        std::tie(flushError, flushCompleteFence) = mDrmClient.flushToDisplay(
-            static_cast<uint32_t>(displayId), displayInfo.clientTargetDrmBuffer,
-            ::android::base::borrowed_fd(fallbackFence.get()), nullptr);
-        videoLayerId = -1;
+    if (flushError != HWC3::Error::None && videoPtr != nullptr) {
+        // The client target omits the DEVICE layer and may only contain transparent UI.
+        // Keep the current scanout until SF redraws the whole video into a client frame.
+        ALOGW("%s: V0 commit failed, revalidate with client composition", __FUNCTION__);
+        displayInfo.rejectedVideoLayerId = videoLayerId;
+        displayInfo.videoPlan.reset();
+        displayInfo.directPrimaryLayerId.reset();
+        displayInfo.directPrimaryBackdropId.reset();
+        displayInfo.layerFbCache.clear();
+        displayInfo.primaryFbCache.clear();
+        displayInfo.cachedLayerId = -1;
+        displayInfo.cachedPrimaryLayerId = -1;
+        return HWC3::Error::NotValidated;
+    }
+    if (flushError != HWC3::Error::None && directPrimaryLayerId >= 0) {
+        ALOGW("%s: G0 direct commit failed, revalidate with client composition", __FUNCTION__);
+        displayInfo.rejectedPrimaryLayerId = directPrimaryLayerId;
+        displayInfo.directPrimaryLayerId.reset();
+        displayInfo.directPrimaryBackdropId.reset();
+        displayInfo.primaryFbCache.clear();
+        displayInfo.cachedPrimaryLayerId = -1;
+        return HWC3::Error::NotValidated;
     }
 
     if (videoLayerId >= 0 && outLayerFences != nullptr && flushCompleteFence.get() >= 0) {
@@ -1797,6 +1838,24 @@ from pathlib import Path
 import sys
 
 root = Path(sys.argv[1])
+
+# HWC receives an explicit identity when Android turns a display or layer
+# transform off. Keep the optional empty so direct scanout can resume.
+identity_reset = """
+    constexpr std::array<float, 16> identity = {
+        1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
+    };
+    if (*mColorTransform == identity) {
+        mColorTransform.reset();
+    }"""
+for name, assignment in (
+    ("Display.cpp", "std::copy_n(transformMatrix.data(), colorTransform.size(), colorTransform.begin());"),
+    ("Layer.cpp", "std::copy_n(colorTransform.data(), 16, mColorTransform->data());"),
+):
+    path = root / name
+    code = path.read_text()
+    assert code.count(assignment) == 1, f"{name}: color transform setter changed"
+    path.write_text(code.replace(assignment, assignment + identity_reset, 1))
 
 # 7a. DrmAtomicRequest: non-blocking page-flips (no ALLOW_MODESET stall on 60 Hz frame flips)
 (root / "DrmAtomicRequest.h").write_text("""\
@@ -1961,10 +2020,22 @@ old_info = "        std::deque<CachedFbEntry> fbCache;\n        std::optional<St
 new_info = (
     "        std::deque<CachedFbEntry> fbCache;\n"
     "        std::deque<CachedFbEntry> layerFbCache;\n"
+    "        std::deque<CachedFbEntry> primaryFbCache;\n"
     "        int64_t cachedLayerId = -1;\n"
+    "        int64_t cachedPrimaryLayerId = -1;\n"
+    "        int64_t rejectedVideoLayerId = -1;\n"
+    "        int64_t rejectedPrimaryLayerId = -1;\n"
     "        std::optional<StagedVideoPlan> videoPlan;\n"
     "        std::optional<int64_t> directPrimaryLayerId;\n"
     "        std::optional<int64_t> directPrimaryBackdropId;\n"
+    "        std::shared_ptr<DrmBuffer> activeVideoClientBuf;\n"
+    "        std::shared_ptr<DrmBuffer> pendingVideoClientBuf;\n"
+    "        ::android::base::unique_fd pendingVideoClientFence;\n"
+    "        int32_t lastVideoDstX = 0;\n"
+    "        int32_t lastVideoDstY = 0;\n"
+    "        int32_t lastVideoDstW = 0;\n"
+    "        int32_t lastVideoDstH = 0;\n"
+    "        bool hasLastVideoDst = false;\n"
 )
 assert old_info in hs
 hs = hs.replace(old_info, new_info, 1)
@@ -1973,6 +2044,8 @@ new_decl = (
     "    std::shared_ptr<DrmBuffer> getOrCreateCachedDrmBuffer(\n"
     "        std::deque<CachedFbEntry>& cache, size_t maxEntries, const native_handle_t* handle);\n"
     "    std::shared_ptr<DrmBuffer> getOrCreateLayerDrmBuffer(\n"
+    "        DisplayInfo& info, int64_t layerId, const native_handle_t* handle);\n"
+    "    std::shared_ptr<DrmBuffer> getOrCreatePrimaryLayerDrmBuffer(\n"
     "        DisplayInfo& info, int64_t layerId, const native_handle_t* handle);\n"
     + old_decl
     + "\n    bool canOffloadPrimaryLayer(DisplayInfo& info, Display* display, uint32_t dispW, uint32_t dispH,\n                                Layer* layer);"
@@ -1986,7 +2059,7 @@ cs = cfc_c.read_text()
 assert "constexpr size_t kMaxCachedFramebuffers = 24;\n" in cs
 cs = cs.replace(
     "constexpr size_t kMaxCachedFramebuffers = 24;\n",
-    "constexpr size_t kMaxCachedFramebuffers = 3;\nconstexpr size_t kMaxCachedLayerFramebuffers = 3;\n",
+    "constexpr size_t kMaxCachedFramebuffers = 4;\nconstexpr size_t kMaxCachedLayerFramebuffers = 8;\nconstexpr size_t kMaxCachedPrimaryFramebuffers = 6;\n",
     1,
 )
 
@@ -2097,13 +2170,50 @@ std::shared_ptr<DrmBuffer> ClientFrameComposer::getOrCreateDrmBuffer(
     return getOrCreateCachedDrmBuffer(info.fbCache, kMaxCachedFramebuffers, handle);
 }
 
+// Some CT1105 panels wire the V0 chroma order opposite to the DRM format.
+static uint32_t vdpVideoFormat(uint32_t format, bool swap) {
+    if (!swap) return format;
+    if (format == DRM_FORMAT_NV12) return DRM_FORMAT_NV21;
+    if (format == DRM_FORMAT_NV21) return DRM_FORMAT_NV12;
+    return format;
+}
+
 std::shared_ptr<DrmBuffer> ClientFrameComposer::getOrCreateLayerDrmBuffer(
     DisplayInfo& info, int64_t layerId, const native_handle_t* handle) {
     if (info.cachedLayerId != layerId) {
         info.layerFbCache.clear();
         info.cachedLayerId = layerId;
     }
+    // Only change the KMS import. The decoder and GLES still see the original
+    // FourCC. The framebuffer cache includes the effective format in its key.
+    constexpr int words = (sizeof(cros_gralloc_handle) - sizeof(native_handle_t)) / sizeof(int);
+    if (handle && handle->version == sizeof(native_handle_t) &&
+        (handle->numFds == 2 || handle->numFds == 3) &&
+        handle->numInts == words - handle->numFds) {
+        const auto* raw = reinterpret_cast<const cros_gralloc_handle*>(handle);
+        if (raw->magic == kCrosGrallocMagic && raw->num_planes == 2 &&
+            !(raw->usage & GRALLOC_USAGE_PROTECTED) && !raw->tiling &&
+            raw->format_modifier == DRM_FORMAT_MOD_LINEAR) {
+            const auto format = vdpVideoFormat(raw->format,
+                ::android::base::GetBoolProperty("persist.ct1105.vdp.swap_uv", false));
+            if (format != raw->format) {
+                cros_gralloc_handle view = *raw;
+                view.format = format;
+                return getOrCreateCachedDrmBuffer(info.layerFbCache, kMaxCachedLayerFramebuffers,
+                                                   static_cast<const native_handle_t*>(&view));
+            }
+        }
+    }
     return getOrCreateCachedDrmBuffer(info.layerFbCache, kMaxCachedLayerFramebuffers, handle);
+}
+
+std::shared_ptr<DrmBuffer> ClientFrameComposer::getOrCreatePrimaryLayerDrmBuffer(
+    DisplayInfo& info, int64_t layerId, const native_handle_t* handle) {
+    if (info.cachedPrimaryLayerId != layerId) {
+        info.primaryFbCache.clear();
+        info.cachedPrimaryLayerId = layerId;
+    }
+    return getOrCreateCachedDrmBuffer(info.primaryFbCache, kMaxCachedPrimaryFramebuffers, handle);
 }"""
 assert old_get_fb in cs, "getOrCreateDrmBuffer block mismatch"
 cs = cs.replace(old_get_fb, new_get_fb, 1)
@@ -2111,7 +2221,7 @@ cs = cs.replace(old_get_fb, new_get_fb, 1)
 assert "        it->second.videoPlan.reset();\n" in cs
 cs = cs.replace(
     "        it->second.videoPlan.reset();\n",
-    "        it->second.videoPlan.reset();\n        it->second.directPrimaryLayerId.reset();\n        it->second.directPrimaryBackdropId.reset();\n        it->second.layerFbCache.clear();\n        it->second.cachedLayerId = -1;\n",
+    "        it->second.videoPlan.reset();\n        it->second.directPrimaryLayerId.reset();\n        it->second.directPrimaryBackdropId.reset();\n        it->second.activeVideoClientBuf.reset();\n        it->second.pendingVideoClientBuf.reset();\n        it->second.pendingVideoClientFence.reset();\n        it->second.hasLastVideoDst = false;\n        it->second.layerFbCache.clear();\n        it->second.primaryFbCache.clear();\n        it->second.cachedLayerId = -1;\n        it->second.cachedPrimaryLayerId = -1;\n",
     1,
 )
 
@@ -2163,7 +2273,7 @@ bool ClientFrameComposer::canOffloadPrimaryLayer(DisplayInfo& info,
                                                  Display* display,
                                                  uint32_t dispW, uint32_t dispH,
                                                  Layer* layer) {
-    if (layer == nullptr || display == nullptr) {
+    if (layer == nullptr || display == nullptr || info.rejectedPrimaryLayerId == layer->getId()) {
         return false;
     }
     if (info.scaleClient || info.eglScale || info.nativeRecovery || display->hasColorTransform()) {
@@ -2204,7 +2314,7 @@ bool ClientFrameComposer::canOffloadPrimaryLayer(DisplayInfo& info,
         (crosHandle->strides[0] % 16) != 0) {
         return false;
     }
-    return getOrCreateLayerDrmBuffer(info, layer->getId(), rawBuf) != nullptr;
+    return getOrCreatePrimaryLayerDrmBuffer(info, layer->getId(), rawBuf) != nullptr;
 }
 
 """
@@ -2265,17 +2375,38 @@ new_val = """    DisplayInfo& displayInfo = it->second;
         ::android::base::GetBoolProperty("persist.ct1105.vdp.overlay", false);
 
     StagedVideoPlan plan;
+    size_t videoIdx = 0;
     if (allowOverlay && !layers.empty() &&
         canOffloadVideoLayer(displayInfo, dispW, dispH, layers[0], &plan)) {
         plan.backdropLayerId = -1;
         plan.fullscreenVideoOnly = (layers.size() == 1);
         displayInfo.videoPlan = plan;
+        videoIdx = 0;
     } else if (allowOverlay && layers.size() >= 2 &&
                isOpaqueBlackBackdropLayer(layers[0]) &&
                canOffloadVideoLayer(displayInfo, dispW, dispH, layers[1], &plan)) {
         plan.backdropLayerId = layers[0]->getId();
         plan.fullscreenVideoOnly = (layers.size() == 2);
         displayInfo.videoPlan = plan;
+        videoIdx = 1;
+    }
+
+    if (displayInfo.videoPlan.has_value()) {
+        if (layers.size() == videoIdx + 2) {
+            Layer* topUi = layers[videoIdx + 1];
+            const auto* topHandle =
+                topUi ? reinterpret_cast<const cros_gralloc_handle*>(topUi->getBuffer().getBuffer())
+                      : nullptr;
+            if (topUi != nullptr &&
+                topUi->getBlendMode() == common::BlendMode::PREMULTIPLIED &&
+                topHandle != nullptr && topHandle->magic == kCrosGrallocMagic &&
+                (topHandle->format == DRM_FORMAT_ABGR8888 ||
+                 topHandle->format == DRM_FORMAT_ARGB8888) &&
+                canOffloadPrimaryLayer(displayInfo, display, dispW, dispH, topUi)) {
+                displayInfo.directPrimaryLayerId = topUi->getId();
+                displayInfo.videoPlan->fullscreenVideoOnly = false;
+            }
+        }
     } else if (layers.size() == 1 &&
                canOffloadPrimaryLayer(displayInfo, display, dispW, dispH, layers[0])) {
         displayInfo.directPrimaryLayerId = layers[0]->getId();
@@ -2285,15 +2416,25 @@ new_val = """    DisplayInfo& displayInfo = it->second;
         displayInfo.directPrimaryLayerId = layers[1]->getId();
     }
 
-    int64_t activeOffloadLayerId = -1;
-    if (displayInfo.videoPlan.has_value()) {
-        activeOffloadLayerId = displayInfo.videoPlan->layerId;
-    } else if (displayInfo.directPrimaryLayerId.has_value()) {
-        activeOffloadLayerId = *displayInfo.directPrimaryLayerId;
-    }
-    if (activeOffloadLayerId != displayInfo.cachedLayerId) {
-        displayInfo.layerFbCache.clear();
-        displayInfo.cachedLayerId = activeOffloadLayerId;
+    const int64_t activeVideoLayerId =
+        displayInfo.videoPlan.has_value() ? displayInfo.videoPlan->layerId : -1;
+    const int64_t activePrimaryLayerId =
+        displayInfo.directPrimaryLayerId.has_value() ? *displayInfo.directPrimaryLayerId : -1;
+    if (activeVideoLayerId != displayInfo.cachedLayerId ||
+        activePrimaryLayerId != displayInfo.cachedPrimaryLayerId) {
+        if (displayInfo.videoPlan.has_value() || allowOverlay) {
+            ALOGI("VDP scanout: video=%d directRGB=%d layers=%zu",
+                  displayInfo.videoPlan.has_value(), displayInfo.directPrimaryLayerId.has_value(),
+                  layers.size());
+        }
+        if (activeVideoLayerId != displayInfo.cachedLayerId) {
+            displayInfo.layerFbCache.clear();
+            displayInfo.cachedLayerId = activeVideoLayerId;
+        }
+        if (activePrimaryLayerId != displayInfo.cachedPrimaryLayerId) {
+            displayInfo.primaryFbCache.clear();
+            displayInfo.cachedPrimaryLayerId = activePrimaryLayerId;
+        }
     }
 
     for (size_t idx = 0; idx < layers.size(); ++idx) {
@@ -2357,17 +2498,17 @@ new_pres = """    if (videoPtr == nullptr && displayInfo.videoPlan.has_value()) 
         if (rawBuf == nullptr || !isDirectPrimaryRgbHandle(rawBuf)) {
             displayInfo.directPrimaryLayerId.reset();
             displayInfo.directPrimaryBackdropId.reset();
-            displayInfo.layerFbCache.clear();
-            displayInfo.cachedLayerId = -1;
+            displayInfo.primaryFbCache.clear();
+            displayInfo.cachedPrimaryLayerId = -1;
             return HWC3::Error::NotValidated;
         }
-        primaryBuf = getOrCreateLayerDrmBuffer(
+        primaryBuf = getOrCreatePrimaryLayerDrmBuffer(
             displayInfo, *displayInfo.directPrimaryLayerId, rawBuf);
         if (!primaryBuf) {
             displayInfo.directPrimaryLayerId.reset();
             displayInfo.directPrimaryBackdropId.reset();
-            displayInfo.layerFbCache.clear();
-            displayInfo.cachedLayerId = -1;
+            displayInfo.primaryFbCache.clear();
+            displayInfo.cachedPrimaryLayerId = -1;
             return HWC3::Error::NotValidated;
         }
         primaryFence = directLayer->getBuffer().getFence();
@@ -2381,6 +2522,61 @@ new_pres = """    if (videoPtr == nullptr && displayInfo.videoPlan.has_value()) 
             }
         } else {
             primaryFence = display->getClientTarget().getFence();
+        }
+    }
+
+    const auto resetVideoClientPipeline = [&displayInfo]() {
+        displayInfo.activeVideoClientBuf.reset();
+        displayInfo.pendingVideoClientBuf.reset();
+        displayInfo.pendingVideoClientFence.reset();
+        displayInfo.hasLastVideoDst = false;
+    };
+    if (videoPtr == nullptr || !needPrimary || directPrimaryLayerId >= 0 || !primaryBuf ||
+        !::android::base::GetBoolProperty("persist.ct1105.hwc.decouple_ui_fence", true)) {
+        resetVideoClientPipeline();
+    } else {
+        const bool sameVideoDst =
+            displayInfo.hasLastVideoDst &&
+            displayInfo.lastVideoDstX == videoOverlay.dstX &&
+            displayInfo.lastVideoDstY == videoOverlay.dstY &&
+            displayInfo.lastVideoDstW == videoOverlay.dstW &&
+            displayInfo.lastVideoDstH == videoOverlay.dstH;
+        displayInfo.lastVideoDstX = videoOverlay.dstX;
+        displayInfo.lastVideoDstY = videoOverlay.dstY;
+        displayInfo.lastVideoDstW = videoOverlay.dstW;
+        displayInfo.lastVideoDstH = videoOverlay.dstH;
+        displayInfo.hasLastVideoDst = true;
+
+        const bool incomingReady =
+            (primaryFence.get() < 0 || sync_wait(primaryFence.get(), 0) == 0);
+        if (!sameVideoDst || incomingReady ||
+            (!displayInfo.activeVideoClientBuf && !displayInfo.pendingVideoClientBuf)) {
+            if (incomingReady) {
+                primaryFence.reset();
+            }
+            displayInfo.activeVideoClientBuf = primaryBuf;
+            displayInfo.pendingVideoClientBuf.reset();
+            displayInfo.pendingVideoClientFence.reset();
+        } else if (displayInfo.pendingVideoClientBuf != nullptr) {
+            std::shared_ptr<DrmBuffer> nextActive = std::move(displayInfo.pendingVideoClientBuf);
+            ::android::base::unique_fd nextFence = std::move(displayInfo.pendingVideoClientFence);
+            if (nextFence.get() >= 0 && sync_wait(nextFence.get(), 0) == 0) {
+                nextFence.reset();
+            }
+            if (primaryBuf != nextActive) {
+                displayInfo.pendingVideoClientBuf = primaryBuf;
+                displayInfo.pendingVideoClientFence = std::move(primaryFence);
+            } else {
+                primaryFence.reset();
+            }
+            primaryBuf = nextActive;
+            primaryFence = std::move(nextFence);
+            displayInfo.activeVideoClientBuf = primaryBuf;
+        } else {
+            displayInfo.pendingVideoClientBuf = primaryBuf;
+            displayInfo.pendingVideoClientFence = std::move(primaryFence);
+            primaryBuf = displayInfo.activeVideoClientBuf;
+            primaryFence.reset();
         }
     }"""
 assert old_pres in cs, "presentDisplay primaryBuf block mismatch"
@@ -2565,15 +2761,15 @@ echo "[guest] Built hwc3 ($(stat -c%s "$T/out/hwc3") B)"
 #         4-core Cortex-A53 ARMv8-A SIMD + KEEP_THREADS_ACTIVE=1 + Direct NV12
 # ==============================================================================
 if [[ $HWC_ONLY == 0 ]]; then
-echo "[guest] Staging libavc, libhevc, libvpx, libgav1, and Codec2 AIDL sources into /tmp..."
+echo "[guest] Staging libavc, libhevc, libvpx, dav1d, and Codec2 AIDL sources into /tmp..."
 mkdir -p "$T/src/c2/decoders"
 cp "$W_PERSIST/src/ct1105_c2_service.cpp" "$T/src/c2/ct1105_c2_service.cpp"
+cp "$W_PERSIST/src/ct1105_c2_ffmpeg_dec.cpp" "$T/src/c2/decoders/ct1105_c2_ffmpeg_dec.cpp"
 cp "$W_PERSIST/src/ct1105_yuv420.h" "$T/src/c2/decoders/"
 cp /source/hardware/interfaces/common/support/NativeHandle.cpp "$T/src/c2/AidlNativeHandle.cpp"
 cp -r /source/external/libavc "$T/src/libavc"
 cp -r /source/external/libhevc "$T/src/libhevc"
 cp -r /source/external/libvpx "$T/src/libvpx"
-cp -r /source/external/libgav1 "$T/src/libgav1"
 cp -r /source/frameworks/av/media/codec2/hal/aidl "$T/src/c2/aidl_hal"
 cp -r /source/frameworks/av/media/codec2/components/base "$T/src/c2/base"
 cp /source/frameworks/av/media/codec2/components/avc/C2SoftAvcDec.h \
@@ -2586,9 +2782,7 @@ cp /source/frameworks/av/media/codec2/components/vpx/C2SoftVpxDec.h \
    /source/frameworks/av/media/codec2/components/vpx/C2SoftVpxDec.cpp \
    /source/frameworks/av/media/codec2/components/vpx/C2SoftVpxCommon.h \
    "$T/src/c2/decoders/" 2>/dev/null || true
-cp /source/frameworks/av/media/codec2/components/gav1/C2SoftGav1Dec.h \
-   /source/frameworks/av/media/codec2/components/gav1/C2SoftGav1Dec.cpp \
-   "$T/src/c2/decoders/"
+cp "$W_PERSIST/src/dav1d"/{C2SoftDav1dDec.cpp,C2SoftDav1dDec.h,C2SoftDav1dDump.h} "$T/src/c2/decoders/"
 patch -f -F 0 -d "$T/src" -p1 < "$W_PERSIST/src/ct1105-vp9-row-mt.patch"
 
 python3 - "$T/src" <<'PY'
@@ -2716,7 +2910,7 @@ private:
 
 }  // namespace android
 
-extern "C" ::C2ComponentFactory* CreateCt1105AvcFactory(
+extern "C" ::C2ComponentFactory* CreateCt1105IttiamAvcFactory(
         const std::shared_ptr<C2ReflectorHelper>& helper) {
     return new ::android::C2SoftAvcDecFactory(helper);
 }
@@ -2774,22 +2968,636 @@ private:
 
 }  // namespace android
 
-extern "C" ::C2ComponentFactory* CreateCt1105HevcFactory(
+extern "C" ::C2ComponentFactory* CreateCt1105IttiamHevcFactory(
         const std::shared_ptr<C2ReflectorHelper>& helper) {
     return new ::android::C2SoftHevcDecFactory(helper);
 }
 """
 hevc_p.write_text(s)
 
-# 4. Patch C2SoftVpxDec.cpp -> c2.ct1105.vp9.decoder + NEON I420ToNV12 + HW_COMPOSER
+# 4. Patch libvpx + C2SoftVpxDec -> c2.ct1105.vp9.decoder + 4-core Row-MT zero-alloc + adaptive LPF + 4-thread NEON I420ToNV12
+vpx_onyx_hdr = src / "libvpx/vp9/common/vp9_onyxc_int.h"
+s = vpx_onyx_hdr.read_text()
+assert "#define FRAME_BUFFERS (REF_FRAMES + 1 + REFS_PER_FRAME)" in s
+s = s.replace(
+    "#define FRAME_BUFFERS (REF_FRAMES + 1 + REFS_PER_FRAME)",
+    "#define FRAME_BUFFERS (REF_FRAMES + 5 + REFS_PER_FRAME)",
+    1,
+)
+vpx_onyx_hdr.write_text(s)
+
+vpx_dec_hdr = src / "libvpx/vp9/decoder/vp9_decoder.h"
+s = vpx_dec_hdr.read_text()
+old_td = """typedef struct ThreadData {
+  struct VP9Decoder *pbi;
+  LFWorkerData *lf_data;
+  VP9LfSync *lf_sync;
+} ThreadData;"""
+new_td = """typedef struct ThreadData {
+  struct VP9Decoder *pbi;
+  LFWorkerData *lf_data;
+  VP9LfSync *lf_sync;
+  struct TileWorkerData *recon_tile_data;
+} ThreadData;"""
+assert old_td in s, "vp9_decoder.h ThreadData mismatch"
+s = s.replace(old_td, new_td, 1)
+assert "  int frame_row_mt;  // Selected after reading the current frame's tile header." in s
+s = s.replace(
+    "  int frame_row_mt;  // Selected after reading the current frame's tile header.",
+    "  int frame_row_mt;  // Selected after reading the current frame's tile header.\n  int skip_lpf_mode;\n  int async_pinned_fb_idx;",
+    1,
+)
+vpx_dec_hdr.write_text(s)
+
+vpx_iface = src / "libvpx/vp9/vp9_dx_iface.c"
+s = vpx_iface.read_text()
+assert "  ctx->pbi->lpf_mt_opt = ctx->lpf_opt;" in s
+s = s.replace(
+    "  ctx->pbi->lpf_mt_opt = ctx->lpf_opt;",
+    "  ctx->pbi->lpf_mt_opt = ctx->lpf_opt;\n  ctx->pbi->async_pinned_fb_idx = -1;",
+    1,
+)
+old_init_cb = """  cm->byte_alignment = ctx->byte_alignment;
+  cm->skip_loop_filter = ctx->skip_loop_filter;"""
+new_init_cb = """  cm->byte_alignment = ctx->byte_alignment;
+  ctx->pbi->skip_lpf_mode = ctx->skip_loop_filter;
+  cm->skip_loop_filter = (ctx->skip_loop_filter == 1) ? 1 : 0;"""
+assert old_init_cb in s, "vp9_dx_iface.c init_buffer_callbacks mismatch"
+s = s.replace(old_init_cb, new_init_cb, 1)
+old_ctrl_lpf = """  if (ctx->pbi != NULL) {
+    ctx->pbi->common.skip_loop_filter = ctx->skip_loop_filter;
+  }"""
+new_ctrl_lpf = """  if (ctx->pbi != NULL) {
+    ctx->pbi->skip_lpf_mode = ctx->skip_loop_filter;
+    ctx->pbi->common.skip_loop_filter = (ctx->skip_loop_filter == 1) ? 1 : 0;
+  }"""
+assert old_ctrl_lpf in s, "vp9_dx_iface.c ctrl_set_skip_loop_filter mismatch"
+s = s.replace(old_ctrl_lpf, new_ctrl_lpf, 1)
+s += """
+int ct1105_vp9_acquire_last_show_fb(vpx_codec_ctx_t *ctx) {
+  if (!ctx || !ctx->priv) return -1;
+  vpx_codec_alg_priv_t *alg = (vpx_codec_alg_priv_t *)ctx->priv;
+  if (!alg->pbi || !alg->pbi->common.buffer_pool) return -1;
+  const int idx = alg->last_show_frame;
+  if (idx < 0 || idx >= FRAME_BUFFERS) return -1;
+  ++alg->pbi->common.buffer_pool->frame_bufs[idx].ref_count;
+  alg->pbi->async_pinned_fb_idx = idx;
+  return idx;
+}
+
+void ct1105_vp9_release_fb(vpx_codec_ctx_t *ctx, int idx) {
+  if (!ctx || !ctx->priv || idx < 0 || idx >= FRAME_BUFFERS) return;
+  vpx_codec_alg_priv_t *alg = (vpx_codec_alg_priv_t *)ctx->priv;
+  if (!alg->pbi || !alg->pbi->common.buffer_pool) return;
+  if (alg->pbi->async_pinned_fb_idx == idx) {
+    alg->pbi->async_pinned_fb_idx = -1;
+  }
+  BufferPool *pool = alg->pbi->common.buffer_pool;
+  decrease_ref_count(idx, pool->frame_bufs, pool);
+}
+"""
+vpx_iface.write_text(s)
+
+vpx_jobq_hdr = src / "libvpx/vp9/decoder/vp9_job_queue.h"
+s = vpx_jobq_hdr.read_text()
+assert "  int terminate;\n" in s
+s = s.replace("  int terminate;\n", "  int terminate;\n  int waiters;\n", 1)
+vpx_jobq_hdr.write_text(s)
+
+vpx_jobq_c = src / "libvpx/vp9/decoder/vp9_job_queue.c"
+vpx_jobq_c.write_text("""#include <assert.h>
+#include <string.h>
+
+#include "vpx/vpx_integer.h"
+#include "vpx_util/vpx_pthread.h"
+
+#include "vp9/decoder/vp9_job_queue.h"
+
+void vp9_jobq_init(JobQueueRowMt *jobq, uint8_t *buf, size_t buf_size) {
+#if CONFIG_MULTITHREAD
+  pthread_mutex_init(&jobq->mutex, NULL);
+  pthread_cond_init(&jobq->cond, NULL);
+#endif
+  jobq->buf_base = buf;
+  jobq->buf_wr = buf;
+  jobq->buf_rd = buf;
+  jobq->buf_end = buf + buf_size;
+  jobq->terminate = 0;
+  jobq->waiters = 0;
+}
+
+void vp9_jobq_reset(JobQueueRowMt *jobq) {
+#if CONFIG_MULTITHREAD
+  pthread_mutex_lock(&jobq->mutex);
+#endif
+  jobq->buf_wr = jobq->buf_base;
+  jobq->buf_rd = jobq->buf_base;
+  jobq->terminate = 0;
+  jobq->waiters = 0;
+#if CONFIG_MULTITHREAD
+  pthread_mutex_unlock(&jobq->mutex);
+#endif
+}
+
+void vp9_jobq_deinit(JobQueueRowMt *jobq) {
+  vp9_jobq_reset(jobq);
+#if CONFIG_MULTITHREAD
+  pthread_mutex_destroy(&jobq->mutex);
+  pthread_cond_destroy(&jobq->cond);
+#endif
+}
+
+void vp9_jobq_terminate(JobQueueRowMt *jobq) {
+#if CONFIG_MULTITHREAD
+  pthread_mutex_lock(&jobq->mutex);
+  __atomic_store_n(&jobq->terminate, 1, __ATOMIC_RELEASE);
+  if (jobq->waiters > 0) {
+    pthread_cond_broadcast(&jobq->cond);
+  }
+  pthread_mutex_unlock(&jobq->mutex);
+#else
+  jobq->terminate = 1;
+#endif
+}
+
+int vp9_jobq_queue(JobQueueRowMt *jobq, void *job, size_t job_size) {
+  int ret = 0;
+#if CONFIG_MULTITHREAD
+  pthread_mutex_lock(&jobq->mutex);
+#endif
+  if (jobq->buf_end >= jobq->buf_wr + job_size) {
+    memcpy(jobq->buf_wr, job, job_size);
+    __atomic_store_n(&jobq->buf_wr, jobq->buf_wr + job_size, __ATOMIC_RELEASE);
+#if CONFIG_MULTITHREAD
+    if (jobq->waiters > 0) {
+      pthread_cond_signal(&jobq->cond);
+    }
+#endif
+    ret = 0;
+  } else {
+    assert(0);
+    ret = 1;
+  }
+#if CONFIG_MULTITHREAD
+  pthread_mutex_unlock(&jobq->mutex);
+#endif
+  return ret;
+}
+
+int vp9_jobq_dequeue(JobQueueRowMt *jobq, void *job, size_t job_size,
+                     int blocking) {
+  int ret = 0;
+#if CONFIG_MULTITHREAD
+  pthread_mutex_lock(&jobq->mutex);
+#endif
+  int spun = 0;
+  while (1) {
+    if (jobq->buf_end < jobq->buf_rd + job_size) {
+      ret = 1;
+      break;
+    }
+    if (jobq->buf_wr >= jobq->buf_rd + job_size) {
+      memcpy(job, jobq->buf_rd, job_size);
+      jobq->buf_rd = jobq->buf_rd + job_size;
+      ret = 0;
+      break;
+    }
+    if (jobq->terminate == 1) {
+      ret = 1;
+      break;
+    }
+    if (blocking == 1) {
+#if CONFIG_MULTITHREAD
+      if (!spun) {
+        uint8_t *const rd_snap = jobq->buf_rd;
+        spun = 1;
+        pthread_mutex_unlock(&jobq->mutex);
+        for (int s = 0; s < 4096; ++s) {
+          __asm__ __volatile__("yield" ::: "memory");
+          if (__atomic_load_n(&jobq->buf_wr, __ATOMIC_ACQUIRE) >= rd_snap + job_size ||
+              __atomic_load_n(&jobq->terminate, __ATOMIC_ACQUIRE) == 1) {
+            break;
+          }
+        }
+        pthread_mutex_lock(&jobq->mutex);
+        continue;
+      }
+      ++jobq->waiters;
+      pthread_cond_wait(&jobq->cond, &jobq->mutex);
+      --jobq->waiters;
+#endif
+    } else {
+      ret = 1;
+      break;
+    }
+  }
+#if CONFIG_MULTITHREAD
+  pthread_mutex_unlock(&jobq->mutex);
+#endif
+  return ret;
+}
+""")
+
+vpx_df = src / "libvpx/vp9/decoder/vp9_decodeframe.c"
+s = vpx_df.read_text()
+old_map_rw = """static void map_write(RowMTWorkerData *const row_mt_worker_data, int map_idx,
+                      int sync_idx) {
+#if CONFIG_MULTITHREAD
+  pthread_mutex_lock(&row_mt_worker_data->recon_sync_mutex[sync_idx]);
+  row_mt_worker_data->recon_map[map_idx] = 1;
+  pthread_cond_signal(&row_mt_worker_data->recon_sync_cond[sync_idx]);
+  pthread_mutex_unlock(&row_mt_worker_data->recon_sync_mutex[sync_idx]);
+#else
+  (void)row_mt_worker_data;
+  (void)map_idx;
+  (void)sync_idx;
+#endif  // CONFIG_MULTITHREAD
+}
+
+static void map_read(RowMTWorkerData *const row_mt_worker_data, int map_idx,
+                     int sync_idx) {
+#if CONFIG_MULTITHREAD
+  volatile int8_t *map = row_mt_worker_data->recon_map + map_idx;
+  pthread_mutex_t *const mutex =
+      &row_mt_worker_data->recon_sync_mutex[sync_idx];
+  pthread_mutex_lock(mutex);
+  while (!(*map)) {
+    pthread_cond_wait(&row_mt_worker_data->recon_sync_cond[sync_idx], mutex);
+  }
+  pthread_mutex_unlock(mutex);"""
+new_map_rw = """static void map_write(RowMTWorkerData *const row_mt_worker_data, int map_idx,
+                      int sync_idx) {
+#if CONFIG_MULTITHREAD
+  const int8_t prev =
+      __atomic_exchange_n(&row_mt_worker_data->recon_map[map_idx], 1, __ATOMIC_RELEASE);
+  if (prev == 2) {
+    pthread_mutex_t *const mutex = &row_mt_worker_data->recon_sync_mutex[sync_idx];
+    pthread_mutex_lock(mutex);
+    pthread_cond_broadcast(&row_mt_worker_data->recon_sync_cond[sync_idx]);
+    pthread_mutex_unlock(mutex);
+  }
+#else
+  (void)row_mt_worker_data;
+  (void)map_idx;
+  (void)sync_idx;
+#endif  // CONFIG_MULTITHREAD
+}
+
+static void map_read(RowMTWorkerData *const row_mt_worker_data, int map_idx,
+                     int sync_idx) {
+#if CONFIG_MULTITHREAD
+  int8_t *const map = &row_mt_worker_data->recon_map[map_idx];
+  if (__atomic_load_n(map, __ATOMIC_ACQUIRE) == 1) return;
+  for (int spin = 0; spin < 4096; ++spin) {
+    __asm__ __volatile__("yield" ::: "memory");
+    if (__atomic_load_n(map, __ATOMIC_ACQUIRE) == 1) return;
+  }
+  pthread_mutex_t *const mutex =
+      &row_mt_worker_data->recon_sync_mutex[sync_idx];
+  pthread_mutex_lock(mutex);
+  int8_t expected = 0;
+  __atomic_compare_exchange_n(map, &expected, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+  while (__atomic_load_n(map, __ATOMIC_ACQUIRE) != 1) {
+    pthread_cond_wait(&row_mt_worker_data->recon_sync_cond[sync_idx], mutex);
+  }
+  pthread_mutex_unlock(mutex);"""
+assert old_map_rw in s, "vp9_decodeframe.c map_write/map_read mismatch"
+s = s.replace(old_map_rw, new_map_rw, 1)
+
+old_recon_alloc = """  volatile int corrupted = 0;
+  TileWorkerData *volatile tile_data_recon = NULL;"""
+new_recon_alloc = """  volatile int corrupted = 0;
+  TileWorkerData *volatile tile_data_recon = thread_data->recon_tile_data;
+  int owns_tile_data_recon = 0;"""
+assert old_recon_alloc in s, "vp9_decodeframe.c tile_data_recon decl mismatch"
+s = s.replace(old_recon_alloc, new_recon_alloc, 1)
+
+old_recon_check = """      if (!tile_data_recon)
+        CHECK_MEM_ERROR(&cm->error, tile_data_recon,
+                        vpx_memalign(32, sizeof(TileWorkerData)));"""
+new_recon_check = """      if (!tile_data_recon) {
+        CHECK_MEM_ERROR(&cm->error, tile_data_recon,
+                        vpx_memalign(32, sizeof(TileWorkerData)));
+        owns_tile_data_recon = 1;
+      }"""
+assert old_recon_check in s, "vp9_decodeframe.c tile_data_recon alloc mismatch"
+s = s.replace(old_recon_check, new_recon_check, 1)
+
+old_recon_free = """  vpx_free(tile_data_recon);
+  return !corrupted;
+}"""
+new_recon_free = """  if (owns_tile_data_recon) vpx_free(tile_data_recon);
+  return !corrupted;
+}"""
+assert old_recon_free in s, "vp9_decodeframe.c tile_data_recon free mismatch"
+s = s.replace(old_recon_free, new_recon_free, 1)
+
+old_td_bind = """    thread_data->pbi = pbi;
+
+    worker->hook = row_decode_worker_hook;"""
+new_td_bind = """    thread_data->pbi = pbi;
+    thread_data->recon_tile_data =
+        (pbi->max_threads > 1 && n < pbi->max_threads)
+            ? &pbi->tile_worker_data[pbi->total_tiles + n]
+            : NULL;
+
+    worker->hook = row_decode_worker_hook;"""
+assert old_td_bind in s, "vp9_decodeframe.c thread_data bind mismatch"
+s = s.replace(old_td_bind, new_td_bind, 1)
+
+old_seg_lpf = """  setup_segmentation_dequant(cm);
+
+  setup_tile_info(cm, rb);"""
+new_seg_lpf = """  setup_segmentation_dequant(cm);
+  if (pbi->skip_lpf_mode >= 3) {
+    cm->skip_loop_filter = frame_is_intra_only(cm) ? 0 : 1;
+  } else if (pbi->skip_lpf_mode == 2) {
+    cm->skip_loop_filter =
+        (frame_is_intra_only(cm) || pbi->refresh_frame_flags != 0) ? 0 : 1;
+  } else {
+    cm->skip_loop_filter = (pbi->skip_lpf_mode == 1) ? 1 : 0;
+  }
+
+  setup_tile_info(cm, rb);"""
+assert old_seg_lpf in s, "vp9_decodeframe.c setup_segmentation_dequant mismatch"
+s = s.replace(old_seg_lpf, new_seg_lpf, 1)
+assert "cm->log2_tile_cols <= 2" in s
+s = s.replace("cm->log2_tile_cols <= 2", "cm->log2_tile_cols <= 3", 1)
+assert "  vp9_reset_lfm(cm);" in s
+s = s.replace("  vp9_reset_lfm(cm);", "  if (!cm->skip_loop_filter) vp9_reset_lfm(cm);", 1)
+old_flush_kf = """static INLINE void flush_all_fb_on_key(VP9_COMMON *cm) {
+  if (cm->frame_type == KEY_FRAME && cm->current_video_frame > 0) {
+    RefCntBuffer *const frame_bufs = cm->buffer_pool->frame_bufs;
+    BufferPool *const pool = cm->buffer_pool;
+    int i;
+    for (i = 0; i < FRAME_BUFFERS; ++i) {
+      if (i == cm->new_fb_idx) continue;
+      frame_bufs[i].ref_count = 0;"""
+new_flush_kf = """static INLINE void flush_all_fb_on_key(VP9_COMMON *cm, int pinned_idx) {
+  if (cm->frame_type == KEY_FRAME && cm->current_video_frame > 0) {
+    RefCntBuffer *const frame_bufs = cm->buffer_pool->frame_bufs;
+    BufferPool *const pool = cm->buffer_pool;
+    int i;
+    for (i = 0; i < FRAME_BUFFERS; ++i) {
+      if (i == cm->new_fb_idx) continue;
+      if (i == pinned_idx) {
+        frame_bufs[i].ref_count = 1;
+        continue;
+      }
+      frame_bufs[i].ref_count = 0;"""
+assert old_flush_kf in s, "vp9_decodeframe.c flush_all_fb_on_key mismatch"
+s = s.replace(old_flush_kf, new_flush_kf, 1)
+assert "      flush_all_fb_on_key(cm);" in s
+s = s.replace("      flush_all_fb_on_key(cm);", "      flush_all_fb_on_key(cm, pbi->async_pinned_fb_idx);", 1)
+vpx_df.write_text(s)
+
+vpx_h = src / "c2/decoders/C2SoftVpxDec.h"
+sh = vpx_h.read_text()
+assert "#include <SimpleC2Component.h>" in sh
+sh = sh.replace(
+    "#include <SimpleC2Component.h>",
+    "#include <condition_variable>\n#include <mutex>\n#include <thread>\n#include <SimpleC2Component.h>",
+    1,
+)
+assert "    int mCoreCount;\n" in sh
+sh = sh.replace(
+    "    int mCoreCount;\n",
+    """    int mCoreCount;
+    int64_t mPtsRing[8]{};
+    uint32_t mPtsCount{0};
+    uint32_t mPtsWriteIdx{0};
+    bool mHighFpsDetected{false};
+    bool mFast1080p60Enabled{true};
+    int mAppliedSkipLpfMode{-1};
+
+    struct AsyncOutJob {
+        std::shared_ptr<C2BlockPool> pool;
+        uint64_t frameIndex{0};
+        int fbIdx{-1};
+        uint32_t width{0};
+        uint32_t height{0};
+        uint32_t format{0};
+        const uint8_t *srcY{nullptr};
+        const uint8_t *srcU{nullptr};
+        const uint8_t *srcV{nullptr};
+        size_t srcYStride{0};
+        size_t srcUStride{0};
+        size_t srcVStride{0};
+        std::shared_ptr<C2GraphicBlock> outBlock;
+        c2_status_t status{C2_OK};
+    };
+    std::mutex mAsyncOutMutex;
+    std::condition_variable mAsyncOutCv;
+    std::thread mAsyncOutThread;
+    AsyncOutJob mAsyncOutJob;
+    bool mAsyncOutRunning{false};
+    bool mAsyncOutStop{false};
+    bool mAsyncOutSubmitted{false};
+    bool mAsyncOutDone{false};
+    bool mAsyncOutActive{false};
+
+    void startAsyncOutputWorker();
+    void stopAsyncOutputWorker();
+    void asyncOutputThreadLoop();
+    void completePendingAsyncOutput(bool deliver);
+""",
+    1,
+)
+vpx_h.write_text(sh)
+
 vpx_p = src / "c2/decoders/C2SoftVpxDec.cpp"
 s = vpx_p.read_text()
 assert '#include "C2SoftVpxDec.h"' in s
-s = s.replace('#include "C2SoftVpxDec.h"', '#include "C2SoftVpxDec.h"\n#include "ct1105_yuv420.h"', 1)
+s = s.replace(
+    '#include "C2SoftVpxDec.h"',
+    """#include "C2SoftVpxDec.h"
+#include <sys/resource.h>
+#include <android-base/properties.h>
+#include "ct1105_yuv420.h"
+
+extern "C" int ct1105_vp9_acquire_last_show_fb(vpx_codec_ctx_t *ctx);
+extern "C" void ct1105_vp9_release_fb(vpx_codec_ctx_t *ctx, int idx);""",
+    1,
+)
 assert '"c2.android.vp9.decoder"' in s
 s = s.replace('"c2.android.vp9.decoder"', '"c2.ct1105.vp9.decoder"')
 assert "\nvoid fillEmptyWork(" in s
 s = s.replace("\nvoid fillEmptyWork(", "\nstatic void fillEmptyWork(", 1)
+
+old_vpx_delay = """        noInputLatency();
+        noTimeStretch();
+
+        // TODO: output latency and reordering"""
+new_vpx_delay = """        noTimeStretch();
+
+        addParameter(
+                DefineParam(mActualInputDelay, C2_PARAMKEY_INPUT_DELAY)
+                .withDefault(new C2PortActualDelayTuning::input(4u))
+                .withFields({C2F(mActualInputDelay, value).inRange(0u, 8u)})
+                .withSetter(Setter<decltype(*mActualInputDelay)>::StrictValueWithNoDeps)
+                .build());
+
+        addParameter(
+                DefineParam(mActualPipelineDelay, C2_PARAMKEY_PIPELINE_DELAY)
+                .withDefault(new C2ActualPipelineDelayTuning(4u))
+                .withFields({C2F(mActualPipelineDelay, value).inRange(0u, 8u)})
+                .withSetter(Setter<decltype(*mActualPipelineDelay)>::StrictValueWithNoDeps)
+                .build());
+
+        addParameter(
+                DefineParam(mActualOutputDelay, C2_PARAMKEY_OUTPUT_DELAY)
+                .withDefault(new C2PortActualDelayTuning::output(8u))
+                .withFields({C2F(mActualOutputDelay, value).inRange(0u, 16u)})
+                .withSetter(Setter<decltype(*mActualOutputDelay)>::StrictValueWithNoDeps)
+                .build());"""
+assert old_vpx_delay in s, "C2SoftVpxDec delay tuning mismatch"
+s = s.replace(old_vpx_delay, new_vpx_delay, 1)
+
+old_vpx_conv_spawn = """        for (int i = 0; i < mCoreCount; ++i) {
+            sp<ConverterThread> thread(new ConverterThread(mQueue));
+            mConverterThreads.push_back(thread);
+            if (thread->run(("vp9conv #"s + std::to_string(i)).c_str(),
+                            ANDROID_PRIORITY_AUDIO) != OK) {
+                return UNKNOWN_ERROR;
+            }
+        }"""
+new_vpx_conv_spawn = """        for (int i = 0; i < 1; ++i) {
+            sp<ConverterThread> thread(new ConverterThread(mQueue));
+            mConverterThreads.push_back(thread);
+            if (thread->run(("vp9conv #"s + std::to_string(i)).c_str(),
+                            ANDROID_PRIORITY_VIDEO) != OK) {
+                return UNKNOWN_ERROR;
+            }
+        }
+        startAsyncOutputWorker();"""
+assert old_vpx_conv_spawn in s, "C2SoftVpxDec ConverterThread spawn mismatch"
+s = s.replace(old_vpx_conv_spawn, new_vpx_conv_spawn, 1)
+
+old_vpx_onstop = """c2_status_t C2SoftVpxDec::onStop() {
+    mSignalledError = false;"""
+new_vpx_onstop = """c2_status_t C2SoftVpxDec::onStop() {
+    completePendingAsyncOutput(false);
+    mSignalledError = false;"""
+assert old_vpx_onstop in s, "C2SoftVpxDec onStop mismatch"
+s = s.replace(old_vpx_onstop, new_vpx_onstop, 1)
+
+old_vpx_destroy = """status_t C2SoftVpxDec::destroyDecoder() {
+    if  (mCodecCtx) {"""
+new_vpx_destroy = """status_t C2SoftVpxDec::destroyDecoder() {
+    completePendingAsyncOutput(false);
+    stopAsyncOutputWorker();
+    if  (mCodecCtx) {"""
+assert old_vpx_destroy in s, "C2SoftVpxDec destroyDecoder mismatch"
+s = s.replace(old_vpx_destroy, new_vpx_destroy, 1)
+
+old_vpx_flush_entry = """c2_status_t C2SoftVpxDec::onFlush_sm() {
+    if (mFrameParallelMode) {"""
+new_vpx_flush_entry = """c2_status_t C2SoftVpxDec::onFlush_sm() {
+    completePendingAsyncOutput(false);
+    if (mFrameParallelMode) {"""
+assert old_vpx_flush_entry in s, "C2SoftVpxDec onFlush_sm entry mismatch"
+s = s.replace(old_vpx_flush_entry, new_vpx_flush_entry, 1)
+
+old_vpx_flush = """    mSignalledError = false;
+    mSignalledOutputEos = false;
+    return C2_OK;"""
+new_vpx_flush = """    mPtsCount = 0;
+    mPtsWriteIdx = 0;
+    mHighFpsDetected = false;
+    mSignalledError = false;
+    mSignalledOutputEos = false;
+    return C2_OK;"""
+assert old_vpx_flush in s, "C2SoftVpxDec onFlush_sm mismatch"
+s = s.replace(old_vpx_flush, new_vpx_flush, 1)
+
+old_vpx_threads = "    cfg.threads = mCoreCount = GetCPUCoreCount();"
+new_vpx_threads = """    cfg.threads = mCoreCount = std::max(GetCPUCoreCount(), 4);
+    mPtsCount = 0;
+    mPtsWriteIdx = 0;
+    mHighFpsDetected = false;
+    mFast1080p60Enabled = ::android::base::GetBoolProperty("persist.ct1105.c2.fast1080p60", true);
+    mAppliedSkipLpfMode = -1;"""
+assert old_vpx_threads in s, "C2SoftVpxDec cfg.threads mismatch"
+s = s.replace(old_vpx_threads, new_vpx_threads, 1)
+
+old_vpx_dec_call = """    if (inSize) {
+        uint8_t *bitstream = const_cast<uint8_t *>(rView.data() + inOffset);
+        vpx_codec_err_t err = vpx_codec_decode(
+                mCodecCtx, bitstream, inSize, &work->input.ordinal.frameIndex, 0);
+        if (err != VPX_CODEC_OK) {
+            ALOGE("on2 decoder failed to decode frame. err: %d", err);
+            mSignalledError = true;
+            work->workletsProcessed = 1u;
+            work->result = C2_CORRUPTED;
+            return;
+        }
+    }"""
+new_vpx_dec_call = """    if (inSize) {
+        const int64_t tsUs = static_cast<int64_t>(work->input.ordinal.timestamp.peekull());
+        if (tsUs >= 0) {
+            const uint32_t prevSlot = (mPtsWriteIdx + 7u) & 7u;
+            if (mPtsCount == 0u || mPtsRing[prevSlot] != tsUs) {
+                mPtsRing[mPtsWriteIdx] = tsUs;
+                mPtsWriteIdx = (mPtsWriteIdx + 1u) & 7u;
+                if (mPtsCount < 8u) ++mPtsCount;
+                if (mPtsCount >= 3u) {
+                    int64_t minTs = mPtsRing[0];
+                    int64_t maxTs = mPtsRing[0];
+                    for (uint32_t k = 1u; k < mPtsCount; ++k) {
+                        if (mPtsRing[k] < minTs) minTs = mPtsRing[k];
+                        if (mPtsRing[k] > maxTs) maxTs = mPtsRing[k];
+                    }
+                    const int64_t avgDt = (maxTs - minTs) / static_cast<int64_t>(mPtsCount - 1u);
+                    if (avgDt >= 4000 && avgDt <= 23500) {
+                        mHighFpsDetected = true;
+                    } else if (avgDt >= 27000 && avgDt <= 100000) {
+                        mHighFpsDetected = false;
+                    }
+                }
+            }
+        }
+        if (mMode == MODE_VP9) {
+            int targetSkipMode = 0;
+            if (mFast1080p60Enabled &&
+                static_cast<uint64_t>(mWidth) * static_cast<uint64_t>(mHeight) >= 1440ULL * 800ULL) {
+                targetSkipMode = mHighFpsDetected ? 3 : 2;
+            }
+            if (targetSkipMode != mAppliedSkipLpfMode) {
+                if (vpx_codec_control(mCodecCtx, VP9_SET_SKIP_LOOP_FILTER, targetSkipMode) ==
+                    VPX_CODEC_OK) {
+                    mAppliedSkipLpfMode = targetSkipMode;
+                    ALOGI("c2.ct1105.vp9.decoder %ux%u highFps=%d -> skip_lpf_mode=%d",
+                          mWidth, mHeight, mHighFpsDetected ? 1 : 0, targetSkipMode);
+                }
+            }
+        }
+        uint8_t *bitstream = const_cast<uint8_t *>(rView.data() + inOffset);
+        vpx_codec_err_t err = vpx_codec_decode(
+                mCodecCtx, bitstream, inSize, &work->input.ordinal.frameIndex, 0);
+        rView = mDummyReadView;
+        work->input.buffers.clear();
+        if (err != VPX_CODEC_OK) {
+            if (err == VPX_CODEC_MEM_ERROR) {
+                completePendingAsyncOutput(false);
+                ALOGE("on2 decoder fatal memory error: %d", err);
+                mSignalledError = true;
+                work->workletsProcessed = 1u;
+                work->result = C2_CORRUPTED;
+                return;
+            }
+            completePendingAsyncOutput(true);
+            ALOGW("on2 decoder transient error %d at frame %lld; resyncing",
+                  err, work->input.ordinal.frameIndex.peekll());
+            if (!eos) {
+                fillEmptyWork(work);
+                return;
+            }
+            inSize = 0;
+        }
+        completePendingAsyncOutput(true);
+    }"""
+assert old_vpx_dec_call in s, "C2SoftVpxDec decode call mismatch"
+s = s.replace(old_vpx_dec_call, new_vpx_dec_call, 1)
 
 assert "uint32_t format = HAL_PIXEL_FORMAT_YV12;" in s
 s = s.replace("uint32_t format = HAL_PIXEL_FORMAT_YV12;",
@@ -2802,9 +3610,40 @@ old_vpx_fetch = """    C2MemoryUsage usage = { C2MemoryUsage::CPU_READ, C2Memory
     c2_status_t err = pool->fetchGraphicBlock(align(mWidth, 16),
                                               align(mHeight, 2), format, usage,
                                               &block);"""
-new_vpx_fetch = """    C2MemoryUsage usage = {
-        C2MemoryUsage::CPU_READ | C2AndroidMemoryUsage::HW_COMPOSER_READ |
-            C2AndroidMemoryUsage::HW_TEXTURE_READ,
+new_vpx_fetch = """    if (mMode == MODE_VP9 && mAsyncOutRunning &&
+        img->fmt == VPX_IMG_FMT_I420 && work &&
+        !(work->input.flags & C2FrameData::FLAG_END_OF_STREAM) &&
+        work->input.configUpdate.empty() &&
+        work->worklets.front()->output.configUpdate.empty()) {
+        completePendingAsyncOutput(true);
+        const int fbIdx = ct1105_vp9_acquire_last_show_fb(mCodecCtx);
+        if (fbIdx >= 0) {
+            {
+                std::lock_guard<std::mutex> lock(mAsyncOutMutex);
+                mAsyncOutJob = AsyncOutJob{};
+                mAsyncOutJob.pool = pool;
+                mAsyncOutJob.frameIndex = ((c2_cntr64_t *)img->user_priv)->peekull();
+                mAsyncOutJob.fbIdx = fbIdx;
+                mAsyncOutJob.width = mWidth;
+                mAsyncOutJob.height = mHeight;
+                mAsyncOutJob.format = format;
+                mAsyncOutJob.srcY = (const uint8_t *)img->planes[VPX_PLANE_Y];
+                mAsyncOutJob.srcU = (const uint8_t *)img->planes[VPX_PLANE_U];
+                mAsyncOutJob.srcV = (const uint8_t *)img->planes[VPX_PLANE_V];
+                mAsyncOutJob.srcYStride = img->stride[VPX_PLANE_Y];
+                mAsyncOutJob.srcUStride = img->stride[VPX_PLANE_U];
+                mAsyncOutJob.srcVStride = img->stride[VPX_PLANE_V];
+                mAsyncOutDone = false;
+                mAsyncOutSubmitted = true;
+            }
+            mAsyncOutActive = true;
+            mAsyncOutCv.notify_one();
+            return OK;
+        }
+    }
+    completePendingAsyncOutput(true);
+    C2MemoryUsage usage = {
+        C2AndroidMemoryUsage::HW_COMPOSER_READ | C2AndroidMemoryUsage::HW_TEXTURE_READ,
         C2MemoryUsage::CPU_WRITE
     };
     c2_status_t err = pool->fetchGraphicBlock(align(mWidth, 16),
@@ -2818,10 +3657,63 @@ new_vpx_fetch = """    C2MemoryUsage usage = {
 assert old_vpx_fetch in s, "C2SoftVpxDec fetchGraphicBlock mismatch"
 s = s.replace(old_vpx_fetch, new_vpx_fetch, 1)
 
+old_vpx_drain = """    while (outputBuffer(pool, work) == OK) {
+    }"""
+new_vpx_drain = """    completePendingAsyncOutput(true);
+    while (outputBuffer(pool, work) == OK) {
+    }"""
+assert old_vpx_drain in s, "C2SoftVpxDec drainInternal mismatch"
+s = s.replace(old_vpx_drain, new_vpx_drain, 1)
+
 old_vpx_conv = """        convertYUV420Planar8ToYV12(dstY, dstU, dstV, srcY, srcU, srcV, srcYStride, srcUStride,
                                    srcVStride, dstYStride, dstVStride, dstVStride, mWidth, mHeight);"""
-new_vpx_conv = """        if (!ct1105::copyYuv8To420(ct1105::Sampling::Yuv420, srcY, srcYStride, srcU, srcUStride,
-                                   srcV, srcVStride, layout, dstY, dstU, dstV, mWidth, mHeight)) {
+new_vpx_conv = """        bool copyOk = false;
+        if (mMode == MODE_VP9 && !mConverterThreads.empty() &&
+            static_cast<uint64_t>(mWidth) * static_cast<uint64_t>(mHeight) >= 1280ULL * 720ULL &&
+            mHeight >= 16u) {
+            const int midRow = static_cast<int>((mHeight / 2u) & ~1u);
+            bool topOk = false;
+            bool bottomOk = false;
+            {
+                Mutexed<ConversionQueue>::Locked queue(*mQueue);
+                CHECK_EQ(0u, queue->numPending);
+                bool *okPtr = &bottomOk;
+                queue->entries.push_back(
+                    [okPtr, srcY, srcYStride, srcU, srcUStride, srcV, srcVStride,
+                     &layout, dstY, dstU, dstV, width = static_cast<int>(mWidth),
+                     height = static_cast<int>(mHeight), midRow] {
+                        *okPtr = ct1105::copyYuv420SliceTo420(
+                            srcY, srcYStride, srcU, srcUStride, srcV, srcVStride,
+                            layout, dstY, dstU, dstV, width, height, midRow, height);
+                    });
+                queue->numPending = 1u;
+                queue->cond.signal();
+                queue.unlock();
+
+                topOk = ct1105::copyYuv420SliceTo420(
+                    srcY, srcYStride, srcU, srcUStride, srcV, srcVStride,
+                    layout, dstY, dstU, dstV,
+                    static_cast<int>(mWidth), static_cast<int>(mHeight),
+                    0, midRow);
+
+                queue.lock();
+                while (queue->numPending > 0u) {
+                    queue.waitForCondition(queue->cond);
+                }
+            }
+            copyOk = topOk && bottomOk;
+            if (copyOk) {
+                ct1105::padBottomRows420(layout, dstY, dstU, dstV, mWidth, mHeight, wView.height());
+            }
+        } else {
+            copyOk = ct1105::copyYuv8To420(
+                ct1105::Sampling::Yuv420, srcY, srcYStride, srcU, srcUStride,
+                srcV, srcVStride, layout, dstY, dstU, dstV, mWidth, mHeight);
+            if (copyOk) {
+                ct1105::padBottomRows420(layout, dstY, dstU, dstV, mWidth, mHeight, wView.height());
+            }
+        }
+        if (!copyOk) {
             ALOGE("Unsupported VP9 8-bit output layout");
             mSignalledError = true;
             work->workletsProcessed = 1u;
@@ -2832,7 +3724,162 @@ assert old_vpx_conv in s, "C2SoftVpxDec convert mismatch"
 s = s.replace(old_vpx_conv, new_vpx_conv, 1)
 
 idx_fac = s.index("class C2SoftVpxFactory : public C2ComponentFactory {")
-s = s[:idx_fac] + """class C2SoftVpxFactory : public C2ComponentFactory {
+s = s[:idx_fac] + """void C2SoftVpxDec::startAsyncOutputWorker() {
+    std::lock_guard<std::mutex> lock(mAsyncOutMutex);
+    if (mAsyncOutRunning) return;
+    mAsyncOutStop = false;
+    mAsyncOutSubmitted = false;
+    mAsyncOutDone = false;
+    mAsyncOutRunning = true;
+    mAsyncOutThread = std::thread(&C2SoftVpxDec::asyncOutputThreadLoop, this);
+}
+
+void C2SoftVpxDec::stopAsyncOutputWorker() {
+    std::thread toJoin;
+    {
+        std::lock_guard<std::mutex> lock(mAsyncOutMutex);
+        if (!mAsyncOutRunning) return;
+        mAsyncOutStop = true;
+        mAsyncOutRunning = false;
+        toJoin = std::move(mAsyncOutThread);
+    }
+    mAsyncOutCv.notify_all();
+    if (toJoin.joinable()) {
+        toJoin.join();
+    }
+}
+
+void C2SoftVpxDec::asyncOutputThreadLoop() {
+    (void)setpriority(PRIO_PROCESS, 0, ANDROID_PRIORITY_VIDEO);
+    while (true) {
+        AsyncOutJob job;
+        {
+            std::unique_lock<std::mutex> lock(mAsyncOutMutex);
+            mAsyncOutCv.wait(lock, [this] { return mAsyncOutStop || mAsyncOutSubmitted; });
+            if (mAsyncOutStop) return;
+            job = mAsyncOutJob;
+            mAsyncOutSubmitted = false;
+        }
+
+        std::shared_ptr<C2GraphicBlock> block;
+        C2MemoryUsage usage = {
+            C2AndroidMemoryUsage::HW_COMPOSER_READ | C2AndroidMemoryUsage::HW_TEXTURE_READ,
+            C2MemoryUsage::CPU_WRITE
+        };
+        c2_status_t err = job.pool->fetchGraphicBlock(
+            align(job.width, 16), align(job.height, 2), job.format, usage, &block);
+        if (err != C2_OK) {
+            C2MemoryUsage swUsage = { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE };
+            err = job.pool->fetchGraphicBlock(
+                align(job.width, 16), align(job.height, 2), job.format, swUsage, &block);
+        }
+        if (err == C2_OK && block) {
+            C2GraphicView wView = block->map().get();
+            if (wView.error() != C2_OK) {
+                err = C2_CORRUPTED;
+            } else {
+                uint8_t *dstY = const_cast<uint8_t *>(wView.data()[C2PlanarLayout::PLANE_Y]);
+                uint8_t *dstU = const_cast<uint8_t *>(wView.data()[C2PlanarLayout::PLANE_U]);
+                uint8_t *dstV = const_cast<uint8_t *>(wView.data()[C2PlanarLayout::PLANE_V]);
+                C2PlanarLayout layout = wView.layout();
+                bool copyOk = false;
+                if (!mConverterThreads.empty() &&
+                    static_cast<uint64_t>(job.width) * static_cast<uint64_t>(job.height) >= 1280ULL * 720ULL &&
+                    job.height >= 16u) {
+                    const int midRow = static_cast<int>((job.height / 2u) & ~1u);
+                    bool topOk = false;
+                    bool bottomOk = false;
+                    {
+                        Mutexed<ConversionQueue>::Locked queue(*mQueue);
+                        CHECK_EQ(0u, queue->numPending);
+                        bool *okPtr = &bottomOk;
+                        queue->entries.push_back(
+                            [okPtr, srcY = job.srcY, srcYStride = job.srcYStride,
+                             srcU = job.srcU, srcUStride = job.srcUStride,
+                             srcV = job.srcV, srcVStride = job.srcVStride,
+                             &layout, dstY, dstU, dstV,
+                             width = static_cast<int>(job.width),
+                             height = static_cast<int>(job.height), midRow] {
+                                *okPtr = ct1105::copyYuv420SliceTo420(
+                                    srcY, srcYStride, srcU, srcUStride, srcV, srcVStride,
+                                    layout, dstY, dstU, dstV, width, height, midRow, height);
+                            });
+                        queue->numPending = 1u;
+                        queue->cond.signal();
+                        queue.unlock();
+
+                        topOk = ct1105::copyYuv420SliceTo420(
+                            job.srcY, job.srcYStride, job.srcU, job.srcUStride,
+                            job.srcV, job.srcVStride, layout, dstY, dstU, dstV,
+                            static_cast<int>(job.width), static_cast<int>(job.height), 0, midRow);
+
+                        queue.lock();
+                        while (queue->numPending > 0u) {
+                            queue.waitForCondition(queue->cond);
+                        }
+                    }
+                    copyOk = topOk && bottomOk;
+                } else {
+                    copyOk = ct1105::copyYuv8To420(
+                        ct1105::Sampling::Yuv420,
+                        job.srcY, job.srcYStride, job.srcU, job.srcUStride,
+                        job.srcV, job.srcVStride, layout, dstY, dstU, dstV,
+                        job.width, job.height);
+                }
+                if (copyOk) {
+                    ct1105::padBottomRows420(
+                        layout, dstY, dstU, dstV, job.width, job.height, wView.height());
+                } else {
+                    err = C2_CORRUPTED;
+                }
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mAsyncOutMutex);
+            mAsyncOutJob.outBlock = (err == C2_OK) ? std::move(block) : nullptr;
+            mAsyncOutJob.status = err;
+            mAsyncOutDone = true;
+        }
+        mAsyncOutCv.notify_all();
+    }
+}
+
+void C2SoftVpxDec::completePendingAsyncOutput(bool deliver) {
+    if (!mAsyncOutActive) return;
+    AsyncOutJob finished;
+    {
+        std::unique_lock<std::mutex> lock(mAsyncOutMutex);
+        mAsyncOutCv.wait(lock, [this] { return mAsyncOutDone; });
+        finished = std::move(mAsyncOutJob);
+        mAsyncOutJob = AsyncOutJob{};
+        mAsyncOutDone = false;
+    }
+    mAsyncOutActive = false;
+    if (mCodecCtx && finished.fbIdx >= 0) {
+        ct1105_vp9_release_fb(mCodecCtx, finished.fbIdx);
+    }
+    if (deliver) {
+        if (finished.status == C2_OK && finished.outBlock) {
+            std::shared_ptr<C2Buffer> buffer = createGraphicBuffer(
+                std::move(finished.outBlock), C2Rect(finished.width, finished.height));
+            finish(finished.frameIndex, [buffer](const std::unique_ptr<C2Work> &w) {
+                w->worklets.front()->output.flags = (C2FrameData::flags_t)0;
+                w->worklets.front()->output.buffers.clear();
+                w->worklets.front()->output.buffers.push_back(buffer);
+                w->worklets.front()->output.ordinal = w->input.ordinal;
+                w->workletsProcessed = 1u;
+                w->result = C2_OK;
+            });
+        } else {
+            finish(finished.frameIndex, [](const std::unique_ptr<C2Work> &w) {
+                fillEmptyWork(w);
+            });
+        }
+    }
+}
+
+class C2SoftVpxFactory : public C2ComponentFactory {
 public:
     explicit C2SoftVpxFactory(std::shared_ptr<C2ReflectorHelper> helper)
         : mHelper(std::move(helper)) {}
@@ -2868,122 +3915,12 @@ private:
 
 }  // namespace android
 
-extern "C" ::C2ComponentFactory* CreateCt1105Vp9Factory(
+extern "C" ::C2ComponentFactory* CreateCt1105LibvpxVp9Factory(
         const std::shared_ptr<C2ReflectorHelper>& helper) {
     return new ::android::C2SoftVpxFactory(helper);
 }
 """
 vpx_p.write_text(s)
-
-# 5. Patch C2SoftGav1Dec.cpp -> c2.ct1105.av1.decoder + 4-thread NEON + I420ToNV12 + HW_COMPOSER
-av1_p = src / "c2/decoders/C2SoftGav1Dec.cpp"
-s = av1_p.read_text()
-assert '#include "C2SoftGav1Dec.h"' in s
-s = s.replace('#include "C2SoftGav1Dec.h"', '#include "C2SoftGav1Dec.h"\n#include "ct1105_yuv420.h"', 1)
-assert "\nvoid fillEmptyWork(" in s
-s = s.replace("\nvoid fillEmptyWork(", "\nstatic void fillEmptyWork(", 1)
-assert "settings.threads = GetCPUCoreCount();" in s
-s = s.replace("settings.threads = GetCPUCoreCount();",
-              "settings.threads = std::max(GetCPUCoreCount(), 4);", 1)
-assert "uint32_t format = HAL_PIXEL_FORMAT_YV12;" in s
-s = s.replace("uint32_t format = HAL_PIXEL_FORMAT_YV12;",
-              "uint32_t format = HAL_PIXEL_FORMAT_YCBCR_420_888;", 1)
-
-old_av1_fetch = """  C2MemoryUsage usage = {C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
-
-  // We always create a graphic block that is width aligned to 16 and height
-  // aligned to 2. We set the correct "crop" value of the image in the call to
-  // createGraphicBuffer() by setting the correct image dimensions.
-  c2_status_t err = pool->fetchGraphicBlock(align(mWidth, 16),
-                                            align(mHeight, 2), format, usage,
-                                            &block);"""
-new_av1_fetch = """  C2MemoryUsage usage = {
-      C2MemoryUsage::CPU_READ | C2AndroidMemoryUsage::HW_COMPOSER_READ |
-          C2AndroidMemoryUsage::HW_TEXTURE_READ,
-      C2MemoryUsage::CPU_WRITE
-  };
-  c2_status_t err = pool->fetchGraphicBlock(align(mWidth, 16),
-                                            align(mHeight, 2), format, usage,
-                                            &block);
-  if (err != C2_OK) {
-    C2MemoryUsage swUsage = {C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
-    err = pool->fetchGraphicBlock(align(mWidth, 16),
-                                  align(mHeight, 2), format, swUsage, &block);
-  }"""
-assert old_av1_fetch in s, "C2SoftGav1Dec fetchGraphicBlock mismatch"
-s = s.replace(old_av1_fetch, new_av1_fetch, 1)
-
-old_av1_conv = """    if (buffer->image_format == libgav1::kImageFormatYuv444) {
-        libyuv::I444ToI420(srcY, srcYStride, srcU, srcUStride, srcV, srcVStride,
-                           dstY, dstYStride, dstU, dstUStride, dstV, dstVStride,
-                           mWidth, mHeight);
-    } else if (buffer->image_format == libgav1::kImageFormatYuv422) {
-        libyuv::I422ToI420(srcY, srcYStride, srcU, srcUStride, srcV, srcVStride,
-                           dstY, dstYStride, dstU, dstUStride, dstV, dstVStride,
-                           mWidth, mHeight);
-    } else {
-        convertYUV420Planar8ToYV12(dstY, dstU, dstV, srcY, srcU, srcV, srcYStride, srcUStride,
-                                   srcVStride, dstYStride, dstUStride, dstVStride, mWidth, mHeight,
-                                   isMonochrome);
-    }"""
-new_av1_conv = """    ct1105::Sampling sampling;
-    switch (buffer->image_format) {
-        case libgav1::kImageFormatYuv420: sampling = ct1105::Sampling::Yuv420; break;
-        case libgav1::kImageFormatYuv422: sampling = ct1105::Sampling::Yuv422; break;
-        case libgav1::kImageFormatYuv444: sampling = ct1105::Sampling::Yuv444; break;
-        case libgav1::kImageFormatMonochrome400: sampling = ct1105::Sampling::Mono; break;
-        default: setError(work, C2_OMITTED); return false;
-    }
-    if (!ct1105::copyYuv8To420(sampling, srcY, srcYStride, srcU, srcUStride, srcV, srcVStride,
-                                layout, dstY, dstU, dstV, mWidth, mHeight)) {
-        ALOGE("Unsupported AV1 8-bit output layout");
-        setError(work, C2_CORRUPTED);
-        return false;
-    }"""
-assert old_av1_conv in s, "C2SoftGav1Dec convert mismatch"
-s = s.replace(old_av1_conv, new_av1_conv, 1)
-
-idx_fac = s.index("class C2SoftGav1Factory : public C2ComponentFactory {")
-s = s[:idx_fac] + """class C2SoftGav1Factory : public C2ComponentFactory {
- public:
-  explicit C2SoftGav1Factory(std::shared_ptr<C2ReflectorHelper> helper)
-      : mHelper(std::move(helper)) {}
-
-  c2_status_t createComponent(
-      c2_node_id_t id, std::shared_ptr<C2Component> *const component,
-      std::function<void(C2Component *)> deleter) override {
-    *component = std::shared_ptr<C2Component>(
-        new C2SoftGav1Dec(COMPONENT_NAME, id,
-                          std::make_shared<C2SoftGav1Dec::IntfImpl>(mHelper)),
-        deleter);
-    return C2_OK;
-  }
-
-  c2_status_t createInterface(
-      c2_node_id_t id, std::shared_ptr<C2ComponentInterface> *const interface,
-      std::function<void(C2ComponentInterface *)> deleter) override {
-    *interface = std::shared_ptr<C2ComponentInterface>(
-        new SimpleInterface<C2SoftGav1Dec::IntfImpl>(
-            COMPONENT_NAME, id,
-            std::make_shared<C2SoftGav1Dec::IntfImpl>(mHelper)),
-        deleter);
-    return C2_OK;
-  }
-
-  ~C2SoftGav1Factory() override = default;
-
- private:
-  std::shared_ptr<C2ReflectorHelper> mHelper;
-};
-
-}  // namespace android
-
-extern "C" ::C2ComponentFactory *CreateCt1105Av1Factory(
-    const std::shared_ptr<C2ReflectorHelper> &helper) {
-  return new ::android::C2SoftGav1Factory(helper);
-}
-"""
-av1_p.write_text(s)
 PY
 
 SIMD_A53_FLAGS=(
@@ -3202,47 +4139,18 @@ for f in "${VPX_SRCS[@]}"; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 
-# 3d. Extract exact libgav1 srcs from Android.bp and compile with Cortex-A53 SIMD (-O3)
-echo "[guest] Compiling libgav1 (Cortex-A53 ARMv8-A NEON, -O3)..."
-mapfile -t GAV1_SRCS < <(python3 - "$T/src/libgav1/Android.bp" <<'PY'
-from pathlib import Path
-import re, sys
-txt = Path(sys.argv[1]).read_text()
-m = re.search(r'name:\s*"libgav1".*?srcs:\s*\[(.*?)\]', txt, re.S)
-assert m, "Missing libgav1 srcs"
-for item in re.findall(r'"([^"]+)"', m.group(1)):
-    print(item)
-PY
-)
-
-pids=()
-for f in "${GAV1_SRCS[@]}"; do
-  obj="$T/obj/c2/gav1_${idx}_${f//\//_}.o"
-  idx=$((idx + 1))
-  "$CLANG_DIR/bin/clang++" "${BASE_SYSLIB_FLAGS[@]}" "${BASE_CXX_STD_INC[@]}" -std=c++20 \
-    "${SIMD_A53_FLAGS[@]}" \
-    -DANDROID -DLIBGAV1_MAX_BITDEPTH=12 -DLIBGAV1_THREADPOOL_USE_STD_MUTEX \
-    -I"$T/src/libgav1" -I"$T/src/libgav1/src" \
-    -Wno-unused-parameter \
-    -c "$T/src/libgav1/$f" -o "$obj" &
-  pids+=($!)
-  if [ "${#pids[@]}" -ge 8 ]; then
-    for p in "${pids[@]}"; do wait "$p"; done
-    pids=()
-  fi
-done
-for p in "${pids[@]}"; do wait "$p"; done
-
-# 3e. Compile Codec2 AIDL HAL runtime + SimpleC2Component/Interface + 4 upgraded decoders + service
-echo "[guest] Compiling Codec2 V1 AIDL store + 4 CT1105-SB decoders..."
+# 3d. Compile Codec2 AIDL HAL runtime + SimpleC2Component/Interface + 5 decoders + service
+echo "[guest] Compiling Codec2 V1 AIDL store + 5 CT1105-SB decoders..."
+# Keep Codec2 assertion paths independent of the temporary build directory.
 C2_INC=(
+  "-ffile-prefix-map=$T=/ct1105/c2"
   -I"$T/src/c2/decoders"
   -I"$T/src/c2/base/include"
   -I"$T/src/c2/aidl_hal/include"
   -I"$T/src/libvpx/config/arm-neon"
   -I"$T/src/libvpx"
-  -I"$T/src/libgav1"
-  -I"$T/src/libgav1/src"
+  -I"/source/frameworks/native/headers/media_plugin"
+  -I"/source/frameworks/native/headers/media_plugin/media/openmax"
   -I"/source/frameworks/av/media/codec2/core/include"
   -I"/source/frameworks/av/media/codec2/vndk/include"
   -I"/source/frameworks/av/media/codec2/vndk/internal"
@@ -3256,14 +4164,18 @@ C2_INC=(
   -I"/source/hardware/interfaces/media/bufferpool/aidl/default/include"
   -I"/source/system/libfmq/include"
   -I"/source/system/libfmq/base"
+  -I"$W_PERSIST/src/ffmpeg/include"
   -I"/source/external/libyuv/files/include"
   -I"/source/external/libyuv/include"
   "${COMMON_SYS_INC[@]}"
+  -I"$W_PERSIST/src/dav1d"
+  -I"$W_PERSIST/src/dav1d/include"
 )
 
 C2_HAL_SRCS=(
   "$T/src/c2/AidlNativeHandle.cpp"
   "$T/src/c2/ct1105_c2_service.cpp"
+  "$T/src/c2/decoders/ct1105_c2_ffmpeg_dec.cpp"
   "$T/src/c2/base/SimpleC2Component.cpp"
   "$T/src/c2/base/SimpleC2Interface.cpp"
   "$T/src/c2/aidl_hal/BufferTypes.cpp"
@@ -3277,7 +4189,7 @@ C2_HAL_SRCS=(
   "$T/src/c2/decoders/C2SoftAvcDec.cpp"
   "$T/src/c2/decoders/C2SoftHevcDec.cpp"
   "$T/src/c2/decoders/C2SoftVpxDec.cpp"
-  "$T/src/c2/decoders/C2SoftGav1Dec.cpp"
+  "$T/src/c2/decoders/C2SoftDav1dDec.cpp"
 )
 
 pids=()
@@ -3289,6 +4201,7 @@ for src_file in "${C2_HAL_SRCS[@]}"; do
   case "${src_file##*/}" in
     C2SoftAvcDec.cpp) codec=libavc ;;
     C2SoftHevcDec.cpp) codec=libhevc ;;
+    ct1105_c2_ffmpeg_dec.cpp) codec=; codec_flags=(-I"$W_PERSIST/src/hevc-vdec") ;;
     *) codec= ;;
   esac
   if [[ -n $codec ]]; then
@@ -3297,8 +4210,8 @@ for src_file in "${C2_HAL_SRCS[@]}"; do
   fi
   "$CLANG_DIR/bin/clang++" "${BASE_SYSLIB_FLAGS[@]}" "${BASE_CXX_STD_INC[@]}" -std=c++20 \
     "${SIMD_A53_FLAGS[@]}" \
-    -DANDROID -DBACKEND_NDK -DNO_C2_INPUT_SURFACE -D__ANDROID_APEX__ \
-    -DVP9 '-DCODECNAME="c2.ct1105.av1.decoder"' \
+    -DANDROID -DBACKEND_NDK -DNO_C2_INPUT_SURFACE -D__ANDROID_APEX__ -DKEEP_THREADS_ACTIVE=1 \
+    -DVP9 \
     "${codec_flags[@]}" "${C2_INC[@]}" \
     -Wno-invalid-specialization -Wno-deprecated-anon-enum-enum-conversion \
     -Wno-unused-parameter -Wno-deprecated-declarations -Wno-sign-compare \
@@ -3326,6 +4239,10 @@ done
   -march=armv8-a+crc -mtune=cortex-a53 -mfpu=crypto-neon-fp-armv8 -marm -pie -nostdlib++ \
   -L"$T/syslib" -Wl,--gc-sections,-s,--build-id=sha1 \
   "$T/obj/c2/"*.o \
+  "$W_PERSIST/src/dav1d/libdav1d.a" \
+  "$W_PERSIST/src/hevc-vdec/metadata/armv7/ct_hevc_stream.o" \
+  "$W_PERSIST/src/ffmpeg/lib/libavcodec.a" \
+  "$W_PERSIST/src/ffmpeg/lib/libavutil.a" \
   -l:android.hardware.media.c2-V1-ndk.so \
   -l:android.hardware.media.bufferpool2-V2-ndk.so \
   -l:android.hardware.common-V2-ndk.so \
@@ -3337,6 +4254,7 @@ done
   -lc++ -lc -lm -ldl \
   -o "$T/out/c2_hal"
 
+install -m 0755 "$W_PERSIST/src/dav1d/ct1105-dav1d64" "$T/out/ct1105-dav1d64"
 echo "[guest] Built c2_hal ($(stat -c%s "$T/out/c2_hal") B)"
 fi
 
@@ -3388,10 +4306,14 @@ def parse_elf(path: Path):
             defined.add(name)
     return needed, undef, defined
 
-targets = ("hwc3",) if sys.argv[4] == "1" else ("m.so", "hwc3", "c2_hal")
+targets = ("hwc3",) if sys.argv[4] == "1" else ("m.so", "hwc3", "c2_hal", "ct1105-dav1d64")
 for target_name in targets:
     target = out_dir / target_name
     needed, undef, defined = parse_elf(target)
+    if target_name == "ct1105-dav1d64":
+        headers = subprocess.check_output([readelf, "-h", "-l", str(target)], text=True)
+        if "ELF64" not in headers or "AArch64" not in headers or "INTERP" in headers or needed:
+            raise SystemExit("Expected a static AArch64 dav1d worker")
     visited = set()
     queue = list(needed)
     exported = set(defined)
@@ -3427,7 +4349,7 @@ PY
 if [[ $HWC_ONLY == 1 ]]; then
   cp "$T/out/hwc3" "$W_PERSIST/out/"
 else
-  cp "$T/out/m.so" "$T/out/hwc3" "$T/out/c2_hal" "$W_PERSIST/out/"
+  cp "$T/out/m.so" "$T/out/hwc3" "$T/out/c2_hal" "$T/out/ct1105-dav1d64" "$W_PERSIST/out/"
 fi
 ls -lh "$W_PERSIST/out/"
 GUEST_EOF
@@ -3441,8 +4363,9 @@ fi
 cp "$WORK_HOST/out/m.so" "$OUT_HOST/m.so"
 cp "$WORK_HOST/out/hwc3" "$OUT_HOST/hwc3"
 cp "$WORK_HOST/out/c2_hal" "$OUT_HOST/c2_hal"
+install -m 0755 "$WORK_HOST/out/ct1105-dav1d64" "$OUT_HOST/ct1105-dav1d64"
 chmod 0644 "$OUT_HOST/m.so"
 chmod 0755 "$OUT_HOST/hwc3" "$OUT_HOST/c2_hal"
 ls -lh "$OUT_HOST/"
-shasum -a 256 "$OUT_HOST/m.so" "$OUT_HOST/hwc3" "$OUT_HOST/c2_hal"
-echo "[DONE] Built and verified v7 m.so, hwc3, and c2_hal!"
+shasum -a 256 "$OUT_HOST/m.so" "$OUT_HOST/hwc3" "$OUT_HOST/c2_hal" "$OUT_HOST/ct1105-dav1d64"
+echo "[DONE] Built and verified v7 m.so, hwc3, c2_hal and ct1105-dav1d64!"

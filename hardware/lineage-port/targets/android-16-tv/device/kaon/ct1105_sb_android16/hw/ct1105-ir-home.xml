@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config>
+    <!-- IR is available at first boot. Keep manual pairing in TV Settings. -->
+    <component-override package="org.lineageos.setupwizard">
+        <component class=".SetupWizardActivity" enabled="false" />
+    </component-override>
+</config>

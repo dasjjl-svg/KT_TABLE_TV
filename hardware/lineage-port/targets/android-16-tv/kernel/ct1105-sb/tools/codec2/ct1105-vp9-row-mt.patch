@@ -52,7 +52,7 @@
 +  // Reuse the upstream grow-only workspace; removal uses the lifetime row_mt flag.
 +  pbi->frame_row_mt =
 +      pbi->row_mt && pbi->max_threads > 1 && cm->profile == PROFILE_0 &&
-+      cm->bit_depth == VPX_BITS_8 && !cm->log2_tile_rows && !cm->log2_tile_cols &&
++      cm->bit_depth == VPX_BITS_8 && !cm->log2_tile_rows && cm->log2_tile_cols <= 2 &&
 +      cm->width <= 1920 && cm->height <= 1080 &&
 +      cm->width * cm->height >= 720 * 480;
 +  if (pbi->frame_row_mt) {

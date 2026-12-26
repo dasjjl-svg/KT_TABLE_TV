@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Development variant only. Keep the three front-panel pads exactly as
+ * configured on entry. The GPIO controller still owns eight input lines.
+ * PL061 sets the direction. The common pinconf mapping remains in force
+ * for bank 2 offsets 0..4. Never guess the pull strength or the GPIO5 mux.
+ */
+#include "hi3798cv200-ct1105-sb-v7-usb2hs-speaker.dts"
+
+&gpio2 {
+    gpio-ranges = <&pmx0 0 16 5>;
+};

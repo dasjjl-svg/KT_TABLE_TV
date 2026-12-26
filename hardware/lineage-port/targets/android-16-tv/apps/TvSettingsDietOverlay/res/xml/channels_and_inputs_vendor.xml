@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    CT1105 hides the stock channel and input entries (config_hide_channels_and_inputs).
+    The vendor ChannelsAndInputFragment loads this XML, so TvSettings can preview
+    and navigate Home settings in its own second panel. Keep the stock entries hidden.
+-->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="홈설정">
+    <Preference
+        android:key="panel_address"
+        android:title="패널 주소 설정">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.PANEL_ADDRESS"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
+    <Preference
+        android:key="connection_status"
+        android:title="연결 상태 확인">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.CONNECTION_STATUS"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
+    <Preference
+        android:key="refresh_panel"
+        android:title="실시간 데이터 새로고침">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.REFRESH_PANEL"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
+</PreferenceScreen>

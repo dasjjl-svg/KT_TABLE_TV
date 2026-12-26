@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -49,13 +50,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime-overlay", action="store_true",
                         help="Also build the installable RRO with the target TvSettings platform signing key from ANDROID_SRC.")
+    parser.add_argument("--panel-settings-apk", type=Path,
+                        help="Build the runtime menu for a TvSettingsTwoPanel APK with TvSettingsPanel widgets.")
     args = parser.parse_args()
+    if args.panel_settings_apk and not args.runtime_overlay:
+        parser.error("--panel-settings-apk requires --runtime-overlay")
     android_src = os.environ.get("ANDROID_SRC")
     aosp_sec = Path(android_src) / "build/make/target/product/security" if android_src else None
     if args.runtime_overlay and (not aosp_sec or not all(
             (aosp_sec / name).is_file() for name in ("platform.pk8", "platform.x509.pem"))):
         parser.error("--runtime-overlay requires the target build's platform.pk8 and platform.x509.pem in ANDROID_SRC")
 
+    run([sys.executable, APP / "tests/test_device_preferences.py"])
     os.umask(0o077)
     RUNTIME.mkdir(parents=True, exist_ok=True)
     build = Path(tempfile.mkdtemp(prefix="build-", dir=RUNTIME))
@@ -91,6 +97,13 @@ def main():
     }
     if args.runtime_overlay:
         runtime_apk = RUNTIME / "Ct1105TvSettingsDietRuntime.apk"
+        if args.panel_settings_apk:
+            import panel_layouts
+            panel_layouts.check_host(args.panel_settings_apk)
+            panel_layouts.prepare(APP / "res", build / "panel-res")
+            res_zip = build / "panel-res.zip"
+            run([TOOLS / "aapt2", "compile", "--dir", build / "panel-res", "-o", res_zip])
+            record["panel_settings_sha256"] = digest(args.panel_settings_apk)
         runtime_aligned = link_overlay(build, res_zip, APP / "AndroidManifest.runtime.xml")
         sign_with_android_key(runtime_aligned, runtime_apk, aosp_sec / "platform")
         record["runtime_overlay"] = {"package": "org.ct1105.tvsettings.diet",

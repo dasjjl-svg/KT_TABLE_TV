@@ -26,7 +26,7 @@ key 114   VOLUME_DOWN         WAKE
 key 402   PAGE_UP             WAKE
 key 403   PAGE_DOWN           WAKE
 
-# Numeric Pad & Text Input (RemoteHangulIME Chunjiin / HomeBrowserTV / HomePanelTV)
+# Numeric pad for apps (the on-screen QWERTY IME uses D-pad and OK)
 key 2     1                   WAKE
 key 3     2                   WAKE
 key 4     3                   WAKE

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import gzip
+import hashlib
 import io
 import ipaddress
 import json
@@ -12,6 +13,12 @@ import string
 import sys
 import tarfile
 import zipfile
+
+
+# Only the existing public installer logo can match. A renamed image, a
+# replacement, an archive member or extra metadata must still fail the audit.
+INSTALLER_LOGO = 'hardware/usb-installer/logo.png'
+INSTALLER_LOGO_SHA256 = 'eb1bf57e800b09a71b93d1e8ee9f811d4fba5d5a0337c0fa42042679b421ee76'
 
 
 FORBIDDEN_DIRS = {
@@ -358,7 +365,7 @@ class Auditor:
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 self.flag(name, 'filesystem_link_or_special_file')
                 return
-            if not self.path(name) or not self.budget(name, info.st_size):
+            if (name != INSTALLER_LOGO and not self.path(name)) or not self.budget(name, info.st_size):
                 return
             descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
             with os.fdopen(descriptor, 'rb') as stream:
@@ -370,6 +377,13 @@ class Auditor:
                 after = os.fstat(stream.fileno())
             if len(data) != info.st_size or (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
                 self.flag(name, 'file_changed_during_scan')
+                return
+            if name == INSTALLER_LOGO:
+                self.files += 1
+                self.content(name, name.encode('utf-8'))
+                self.content(name, data)
+                if hashlib.sha256(data).hexdigest() != INSTALLER_LOGO_SHA256:
+                    self.flag(name, 'forbidden_artifact')
                 return
             self.payload(name, data)
         except OSError:

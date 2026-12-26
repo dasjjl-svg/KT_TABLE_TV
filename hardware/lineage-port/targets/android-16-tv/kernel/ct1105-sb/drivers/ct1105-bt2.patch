@@ -1,0 +1,213 @@
+--- a/drivers/hisi_ct1105_usb_init.c
++++ b/drivers/hisi_ct1105_usb_init.c
+@@ -28,6 +28,7 @@
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/of_address.h>
++#include <linux/usb.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ #include <linux/types.h>
+@@ -151,20 +152,16 @@
+ 	writel(v, peri + PERI_COMBPHY1_CFG);
+ 	msleep(10);
+ 
+-	/*
+-	 * Power on wireless/BT module rails and pulse PERST# while 100 MHz REFCLK is live.
+-	 * Stock speaker_unmute (@ 0xe08..0xe2e) also drives GPIO3_2 (HI_UNF_GPIO 0x1a = 26,
+-	 * BT_REG_ON / wireless BT enable): 0 -> 100 ms -> 1. Never touch GPIO7_4 (USB_PWREN).
+-	 */
++	/* Keep the existing WLAN timing. Preserve GPIO3_2 direction and data. */
+ 	g3 = ioremap(HI3798CV200_GPIO3_PHYS, 0x1000UL);
+ 	g6 = ioremap(HI3798CV200_GPIO6_PHYS, 0x1000UL);
+ 	g7 = ioremap(HI3798CV200_GPIO7_PHYS, 0x1000UL);
+ 	if (g3 && g6 && g7) {
+-		writel(readl(g3 + PL061_GPIO_DIR) | 0x15U, g3 + PL061_GPIO_DIR);
++		writel(readl(g3 + PL061_GPIO_DIR) | 0x11U, g3 + PL061_GPIO_DIR);
+ 		writel(readl(g6 + PL061_GPIO_DIR) | 0x10U, g6 + PL061_GPIO_DIR);
+ 		writel(readl(g7 + PL061_GPIO_DIR) | 0x09U, g7 + PL061_GPIO_DIR);
+ 
+-		writel(0x00U, g3 + (0x14U << 2)); /* Hold GPIO3_4 (PERST#) + GPIO3_2 (BT_REG_ON) low */
++		writel(0x00U, g3 + (0x10U << 2)); /* PERST# only */
+ 		writel(0x10U, g6 + (0x10U << 2)); /* GPIO6_4 = 1 */
+ 		msleep(10);
+ 		writel(0x08U, g7 + (0x08U << 2)); /* GPIO7_3 = 1 */
+@@ -173,7 +170,6 @@
+ 		msleep(10);
+ 		writel(0x01U, g3 + (0x01U << 2)); /* GPIO3_0 = 1 */
+ 		msleep(70);
+-		writel(0x04U, g3 + (0x04U << 2)); /* GPIO3_2 = 1 (BT_REG_ON release after 100 ms low) */
+ 		writel(0x10U, g3 + (0x10U << 2)); /* GPIO3_4 = 1 (PERST# release) */
+ 		msleep(30);
+ 	}
+@@ -450,6 +446,170 @@
+ 	return 0;
+ }
+ subsys_initcall(hisi_ct1105_usb_init);
++
++/*
++ * CT1105-SB, Android main-class request for the speaker_unmute pulse.
++ * GPIO3_2 is a board hypothesis. No retry, pin re-routing or USB reset.
++ * TableTV.reg selects U20 = 0x132. Check the pin and the DT before
++ * requesting the line: the generic GPIO request also invokes pinctrl.
++ */
++#define BT2_NAME "ct1105-bt2"
++#define BT2_PAD  0x068
++#define BT2_GPIO 0x132
++
++static struct gpiod_lookup_table bt2_lines = {
++	.dev_id = BT2_NAME,
++	.table = {
++		GPIO_LOOKUP("f8b23000.gpio", 2, "pulse", GPIO_ACTIVE_HIGH),
++		{}
++	},
++};
++
++static atomic_t bt2_attempted = ATOMIC_INIT(0);
++
++struct bt2_bus {
++	bool root, attached;
++};
++
++static int bt2_inspect(struct usb_device *udev, void *data)
++{
++	struct bt2_bus *bus = data;
++
++	if (le16_to_cpu(udev->descriptor.idVendor) == 0x0a5c &&
++	    le16_to_cpu(udev->descriptor.idProduct) == 0x21ff)
++		bus->attached = true;
++	if (!udev->bus || !udev->bus->controller || !udev->bus->root_hub ||
++	    strcmp(dev_name(udev->bus->controller), "f98a0000.usb") ||
++	    udev->bus->root_hub->speed != USB_SPEED_HIGH)
++		return 0;
++	if (udev->parent)
++		bus->attached = true;
++	else
++		bus->root = true;
++	return 0;
++}
++
++/* Verify the effective mux lookup, including the original GPIO3 bank range. */
++static bool bt2_mapping_ok(struct device_node *pads)
++{
++	struct device_node *bank;
++	struct of_phandle_args spec;
++	u32 ranges[4], mask;
++	int i;
++	bool ok;
++
++	if (!pads || !of_device_is_available(pads) ||
++	    !of_device_is_compatible(pads, "pinconf-single") ||
++	    of_property_read_u32(pads, "pinctrl-single,function-mask", &mask) ||
++	    mask != 7)
++		return false;
++	bank = of_find_node_by_path("/soc@f0000000/gpio@8b23000");
++	if (!bank)
++		return false;
++	ok = of_device_is_available(bank) && of_device_is_compatible(bank, "arm,pl061") &&
++	     !of_property_read_u32_array(bank, "gpio-ranges", ranges, 4) &&
++	     ranges[0] == pads->phandle && !ranges[1] && ranges[2] == 24 && ranges[3] == 4;
++	of_node_put(bank);
++	if (!ok)
++		return false;
++	for (i = 0; !of_parse_phandle_with_args(pads, "pinctrl-single,gpio-range",
++					     "#pinctrl-single,gpio-range-cells", i, &spec); i++) {
++		of_node_put(spec.np);
++		if (spec.args_count != 3)
++			return false;
++		if (spec.args[0] <= 26 && 26 - spec.args[0] < spec.args[1])
++			return spec.args[2] == 2;
++	}
++	return false;
++}
++
++/* Once the low phase starts, always issue the high edge before reporting errors. */
++static int bt2_pulse(struct device *dev, void __iomem *pads)
++{
++	struct gpio_desc *line;
++	int ret, low, high;
++	u32 pad = readl(pads + BT2_PAD);
++
++	pr_info("bt2: main pad26=%#x\n", pad);
++	if (pad != BT2_GPIO)
++		return -EINVAL;
++	line = devm_gpiod_get(dev, "pulse", GPIOD_ASIS);
++	if (IS_ERR(line))
++		return PTR_ERR(line);
++	if (gpiod_is_active_low(line) || readl(pads + BT2_PAD) != BT2_GPIO) {
++		devm_gpiod_put(dev, line);
++		return -EIO;
++	}
++	ret = gpiod_direction_output(line, 0);
++	if (ret) {
++		devm_gpiod_put(dev, line);
++		return ret;
++	}
++	/* Keep the line claimed at HIGH for the remaining lifetime of the board. */
++	low = gpiod_get_raw_value_cansleep(line);
++	usleep_range(100000, 101000);
++	gpiod_set_raw_value_cansleep(line, 1);
++	high = gpiod_get_raw_value_cansleep(line);
++	pad = readl(pads + BT2_PAD);
++	pr_info("bt2: gpio3_2 low=%d high=%d pad26=%#x\n", low, high, pad);
++	return low == 0 && high == 1 && pad == BT2_GPIO ? 0 : -EIO;
++}
++
++static ssize_t pulse_store(struct device *dev, struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct bt2_bus bus = {};
++	struct device_node *np;
++	void __iomem *pads;
++	int ret;
++
++	if (!sysfs_streq(buf, "main"))
++		return -EINVAL;
++	if (atomic_cmpxchg(&bt2_attempted, 0, 1))
++		return -EALREADY;
++	ret = usb_for_each_dev(&bus, bt2_inspect);
++	pr_info("bt2: xhci0_usb2=%u attached=%u scan=%d\n", bus.root, bus.attached, ret);
++	if (ret || !bus.root || bus.attached)
++		return -EBUSY;
++	np = of_find_node_by_path("/soc@f0000000/pinconf@8a21000");
++	if (!bt2_mapping_ok(np)) {
++		of_node_put(np);
++		pr_warn("bt2: incompatible DT, leaving GPIO3_2 untouched\n");
++		return -EINVAL;
++	}
++	pads = of_iomap(np, 0);
++	of_node_put(np);
++	if (!pads)
++		return -ENOMEM;
++	ret = bt2_pulse(dev, pads);
++	iounmap(pads);
++	if (ret) {
++		pr_warn("bt2: pulse status=%d\n", ret);
++		return ret;
++	}
++	return count;
++}
++static DEVICE_ATTR_WO(pulse);
++
++static int __init ct1105_bt2_init(void)
++{
++	struct platform_device *pdev;
++	int ret;
++
++	if (!of_machine_is_compatible("kaonmedia,ct1105-sb"))
++		return 0;
++	pdev = platform_device_register_simple(BT2_NAME, PLATFORM_DEVID_NONE, NULL, 0);
++	if (IS_ERR(pdev))
++		return PTR_ERR(pdev);
++	gpiod_add_lookup_table(&bt2_lines);
++	ret = device_create_file(&pdev->dev, &dev_attr_pulse);
++	if (ret) {
++		gpiod_remove_lookup_table(&bt2_lines);
++		platform_device_unregister(pdev);
++	}
++	return ret;
++}
++late_initcall(ct1105_bt2_init);
+ 
+ /*
+  * The front panel uses BOTH MSP430 INT# and three GPIO2 inputs. An ACK

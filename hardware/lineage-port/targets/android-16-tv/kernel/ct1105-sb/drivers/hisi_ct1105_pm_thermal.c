@@ -21,7 +21,7 @@
  *       (0xf8a22154) bits [7:5].
  *   - mpu_clk_init @ 0xa06e1c34 & mpu_init_clocks @ 0xa06e1f48:
  *       PERI_CRG18 (0xf8a22048): bits [2:0] glitchless CPU clock source mux:
- *         6 = 400 MHz, 7 = 600 MHz, 2 = 800 MHz, 5 = 1200 MHz, 0 = APLL (boot rate)
+ *         6 = 400 MHz, 7 = 600 MHz, 2 = 800 MHz, 5 = 1200 MHz, 3 = 1350 MHz, 0 = APLL (boot rate)
  *       bit 9 (0x200) triggers glitchless clock mux switch.
  *       Leaves PERI_PMC6 (0xf8a23018) vdd-cpu and PERI_PMC8 (0xf8a23020) vdd-gpu
  *       untouched at Fastboot nominal voltage.
@@ -458,13 +458,17 @@ static void __iomem *ct1105_crg_base;
 static DEFINE_MUTEX(ct1105_cpufreq_lock);
 static u32 ct1105_apll_boot_khz;
 
+#define CT1105_APLL_PLACEHOLDER_KHZ	CPUFREQ_TABLE_END
+#define CT1105_APLL_OPP_IDX		5
+
 /* driver_data encodes PERI_CRG18 bits [2:0] mux selector */
 static struct cpufreq_frequency_table ct1105_freq_table[] = {
 	{ .driver_data = 6, .frequency = 400000 },
 	{ .driver_data = 7, .frequency = 600000 },
 	{ .driver_data = 2, .frequency = 800000 },
 	{ .driver_data = 5, .frequency = 1200000 },
-	{ .driver_data = 0, .frequency = CPUFREQ_TABLE_END }, /* optional boot APLL > 1.2 GHz */
+	{ .driver_data = 3, .frequency = 1350000 },
+	{ .driver_data = 0, .frequency = CT1105_APLL_PLACEHOLDER_KHZ }, /* optional boot APLL > 1.375 GHz */
 	{ .driver_data = 0, .frequency = CPUFREQ_TABLE_END },
 };
 
@@ -585,10 +589,10 @@ static int ct1105_cpufreq_probe(struct platform_device *pdev)
 	 * and CPUFreq never lowers vdd-cpu PWM; expose that exact APLL rate as the top OPP
 	 * even across warm reboots where PERI_CRG18 boot_sel was left on a lower mux index.
 	 */
-	if (ct1105_apll_boot_khz > 1250000 &&
+	if (ct1105_apll_boot_khz > 1375000 &&
 	    ct1105_apll_boot_khz <= 1650000) {
-		ct1105_freq_table[4].driver_data = 0;
-		ct1105_freq_table[4].frequency = ct1105_apll_boot_khz;
+		ct1105_freq_table[CT1105_APLL_OPP_IDX].driver_data = 0;
+		ct1105_freq_table[CT1105_APLL_OPP_IDX].frequency = ct1105_apll_boot_khz;
 	}
 
 	/* Ensure glitchless switch enable bit is armed (mpu_clk_init @ 0xa06e1c54) */

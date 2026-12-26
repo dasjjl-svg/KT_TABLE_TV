@@ -2,30 +2,25 @@ package org.ct1105.homepanel.tv;
 
 import android.view.KeyEvent;
 
-/** Accepts just the first awake down event of each physical Genie press. */
+/** Android routes several different physical buttons through the global MACRO_4 key. */
 public final class GenieKeyPolicy {
     private GenieKeyPolicy() {}
 
-    public static boolean isVoicePress(int code, int action, int repeats, boolean canceled,
-            boolean beganFromNonInteractive) {
-        return code == KeyEvent.KEYCODE_MACRO_4 && action == KeyEvent.ACTION_DOWN
-                && repeats == 0 && !canceled && !beganFromNonInteractive;
+    public enum Target { CLOCK, ANDROID_SETTINGS, RESERVED }
+
+    public static Target target(int scan) {
+        if (scan == 116 || scan == 142) return Target.CLOCK;
+        if (scan == 102) return Target.RESERVED; // Reserved for the physical Genie voice button.
+        return Target.ANDROID_SETTINGS;
     }
 
-    /**
-     * Accepts a physical G / 홈 / 지니 / 음성 GLOBAL_BUTTON broadcast on initial ACTION_DOWN
-     * (or when EXTRA_KEY_EVENT is absent), ignoring key-up, repeats, and canceled events.
-     */
-    public static boolean isGlobalHomePress(KeyEvent event) {
-        if (event == null) return true;
-        return isGlobalHomeKeyEvent(
-                event.getKeyCode(), event.getAction(), event.getRepeatCount(), event.isCanceled());
+    public static boolean isShortcutPress(KeyEvent event) {
+        return event != null && isShortcutEvent(event.getKeyCode(), event.getAction(),
+                event.getRepeatCount(), event.isCanceled());
     }
 
-    public static boolean isGlobalHomeKeyEvent(int code, int action, int repeats, boolean canceled) {
+    public static boolean isShortcutEvent(int code, int action, int repeats, boolean canceled) {
         return code == KeyEvent.KEYCODE_MACRO_4
-                && action == KeyEvent.ACTION_DOWN
-                && repeats == 0
-                && !canceled;
+                && HomeRemotePolicy.firstPress(action, repeats, canceled);
     }
 }

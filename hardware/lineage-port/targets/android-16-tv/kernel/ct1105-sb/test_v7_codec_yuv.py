@@ -90,6 +90,39 @@ void check(int w, int h, Sampling input, Order order) {
     invalid.planes[2].colInc = 3;
     assert(!copy(invalid, v(out), sy));
     assert(out == original);
+
+    if (input == Sampling::Yuv420 && h >= 4) {
+        const int mid = (h / 2) & ~1;
+        if (mid > 0 && mid < h) {
+            out = original;
+            assert(ct1105::copyYuv420SliceTo420(sourceY.data(), sy, sourceU.data(), su,
+                sourceV.data(), sv, layout, out[0].data() + 1, u(out), v(out), w, h, 0, mid));
+            assert(ct1105::copyYuv420SliceTo420(sourceY.data(), sy, sourceU.data(), su,
+                sourceV.data(), sv, layout, out[0].data() + 1, u(out), v(out), w, h, mid, h));
+            assert(out == expected);
+            assert(!ct1105::copyYuv420SliceTo420(sourceY.data(), sy, sourceU.data(), su,
+                sourceV.data(), sv, layout, out[0].data() + 1, u(out), v(out), w, h, 1, h));
+        }
+    }
+}
+
+void checkBottomPad() {
+    const int w = 16, h = 5, allocH = 8;
+    const int cw = 8, allocCh = 4;
+    C2PlanarLayout nv12 = {C2PlanarLayout::TYPE_YUV, 3, {
+        {C2PlaneInfo::CHANNEL_Y, 1, w, 1, 1, 8, 8, 0},
+        {C2PlaneInfo::CHANNEL_CB, 2, cw * 2, 2, 2, 8, 8, 0},
+        {C2PlaneInfo::CHANNEL_CR, 2, cw * 2, 2, 2, 8, 8, 0}}};
+    Bytes dstY(w * allocH, 0x11);
+    Bytes dstUV(cw * 2 * allocCh, 0x22);
+    for (int c = 0; c < w; ++c) dstY[(h - 1) * w + c] = static_cast<uint8_t>(0x80 + c);
+    for (int c = 0; c < cw * 2; ++c) dstUV[2 * cw * 2 + c] = static_cast<uint8_t>(0x40 + c);
+    ct1105::padBottomRows420(nv12, dstY.data(), dstUV.data(), dstUV.data() + 1, w, h, allocH);
+    for (int r = h; r < allocH; ++r)
+        for (int c = 0; c < w; ++c)
+            assert(dstY[r * w + c] == static_cast<uint8_t>(0x80 + c));
+    for (int c = 0; c < cw * 2; ++c)
+        assert(dstUV[3 * cw * 2 + c] == static_cast<uint8_t>(0x40 + c));
 }
 
 int main() {
@@ -98,7 +131,9 @@ int main() {
             check(1, 1, input, output);
             check(5, 3, input, output);
             check(18, 4, input, output);
+            check(18, 6, input, output);
         }
+    checkBottomPad();
 }
 '''
 

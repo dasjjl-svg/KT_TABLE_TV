@@ -40,8 +40,11 @@ def main():
     resources = build / "resources.zip"
     run([TOOLS / "aapt2", "compile", "--dir", APP / "res", "-o", resources])
     unsigned = build / "unsigned.apk"
-    run([TOOLS / "aapt2", "link", "-o", unsigned, "-I", ANDROID, "--manifest", APP / "AndroidManifest.xml", resources])
+    run([TOOLS / "aapt2", "link", "-o", unsigned, "-I", ANDROID, "--manifest", APP / "AndroidManifest.xml",
+         "-A", APP / "assets", resources])
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as archive:
+        if archive.read("assets/spatial-navigation.js") != (APP / "assets/spatial-navigation.js").read_bytes():
+            raise ValueError("Spatial navigation script mismatch")
         for path in sorted(dex.glob("*.dex")): archive.write(path, path.name)
     aligned = build / "aligned.apk"
     run([TOOLS / "zipalign", "-f", "4", unsigned, aligned])
@@ -62,7 +65,7 @@ def main():
     permissions = [item.attrib[name] for item in manifest.findall("uses-permission")]
     if permissions != ["android.permission.INTERNET"]: raise ValueError("Unexpected browser permission")
     inputs = [APP / "AndroidManifest.xml", APP / "Android.bp", APP / "build.py",
-              *sources, *tests, *sorted((APP / "res").rglob("*.xml"))]
+              *sources, *tests, *sorted((APP / "res").rglob("*.xml")), APP / "assets/spatial-navigation.js"]
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(), "result": "passed",
         "package": "org.ct1105.homebrowser.tv", "compile_sdk": 36, "target_sdk": 36, "min_sdk": 28,

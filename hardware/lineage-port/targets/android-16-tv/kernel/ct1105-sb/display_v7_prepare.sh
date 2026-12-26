@@ -9,7 +9,7 @@
 #      [NOTE: internal speaker amp 0x3e is NEVER touched or unmuted!]
 #   4. Read-only /system/vendor/etc overlayfs exposing BOTH:
 #        - audio_policy_configuration.xml (Card 0 snd_ct1105_aiao + USB + BT A2DP/BLE + r_submix)
-#        - media_codecs.xml + media_codecs_performance.xml (c2.ct1105.{avc,hevc,vp9,av1}.decoder)
+#        - media_codecs.xml + media_codecs_performance.xml (c2.ct1105.{avc,hevc,vp8,vp9,av1}.decoder)
 #   5. Codec2 & DMA-BUF heap permissions + 4-core AV1 fallback tuning
 #   6. Native Hi3798CV200 VDP KMS (card*-HDMI-A-1) or simpledrm (card*-Unknown-1) connector bring-up
 #   7. Dynamic GPU selection (Panfrost Mesa3D 25.3 on Mali-T720 renderD128, else ANGLE) +
@@ -182,7 +182,7 @@ if [ -d /sys/class/net/eth0 ]; then
 fi
 
 # Lock down root/HAL executables in /data/local/tmp and self-bind wpa_supp read-only (SEC-2)
-for root_bin in "$patches/wpa_supp" "$patches/bt_hci" "$patches/c2_hal" "$patches/clearkey_hal" "$patches/light_hal" "$patches/ct1105_whisperd" "$patches/hwc3" "$patches/hwc3_v2"; do
+for root_bin in "$patches/wpa_supp" "$patches/bt_hci" "$patches/c2_hal" "$patches/ct1105-dav1d64" "$patches/clearkey_hal" "$patches/light_hal" "$patches/ct1105_whisperd" "$patches/hwc3" "$patches/hwc3_v2"; do
     if [ -f "$root_bin" ]; then
         chown 0:0 "$root_bin" 2>/dev/null || true
         chmod 0755 "$root_bin" 2>/dev/null || true
@@ -297,6 +297,7 @@ if [ -r "$patches/kt_ir.kl" ]; then
     for kl_name in Vendor_0001_Product_0001_Version_0100.kl Vendor_0001_Product_0001.kl hix5hd2-ir.kl; do
         sed -E \
             -e 's/^key (102|582|428)[[:space:]]+ASSIST[[:space:]]+WAKE$/key \1   MACRO_4             WAKE/' \
+            -e 's/^key (116|142)[[:space:]]+POWER[[:space:]]+WAKE$/key \1   MACRO_4             WAKE/' \
             "$patches/kt_ir.kl" > "$kl_dir/$kl_name"
         chown 1000:1000 "$kl_dir/$kl_name" 2>/dev/null || true
         chmod 0644 "$kl_dir/$kl_name" 2>/dev/null || true
@@ -335,7 +336,7 @@ if [ -x "$patches/overlay_ro" ] && [ -d "$patches/vendor_etc" ]; then
         cp "$patches/audio_policy_configuration.xml" "$patches/vendor_etc/audio_policy_configuration.xml"
     fi
     if [ -r "$patches/media_codecs.xml" ]; then
-        codec_profile 8 "$patches/vendor_etc/media_codecs.xml" || fail "prepare vendor codec profile"
+        codec_profile 6 "$patches/vendor_etc/media_codecs.xml" || fail "prepare vendor codec profile"
     fi
     if [ -r "$patches/media_codecs_performance.xml" ]; then
         cp "$patches/media_codecs_performance.xml" "$patches/vendor_etc/media_codecs_performance.xml"
@@ -382,6 +383,7 @@ if [ "$etc_overlaid" -eq 0 ] && [ -r "$patches/audio_policy_configuration.xml" ]
     "$patches/bind_ro" "$patches/audio_policy_configuration.xml" "$audio_xml" "$patches" > "$kmsg" 2>&1 ||
         echo "<4>[ct1105-audio] WARN: audio_policy_configuration.xml bind_ro skipped" > "$kmsg"
 fi
+swcodec_ready=0
 if [ -x "$patches/bind_ro" ] && [ -r /apex/com.android.media.swcodec/etc/media_codecs.xml ]; then
     sed -E \
         -e 's/max="4096x4096"/max="1920x1088"/g' \
@@ -390,13 +392,16 @@ if [ -x "$patches/bind_ro" ] && [ -r /apex/com.android.media.swcodec/etc/media_c
         -e 's/range="1-16384"/range="1-8160"/g' \
         -e 's/range="1-196608"/range="1-32640"/g' \
         -e 's/range="1-65536"/range="1-32640"/g' \
-        -e 's/range="1-2073600"/range="1-244800"/g' \
-        -e 's/range="1-2000000"/range="1-979200"/g' \
-        -e 's/range="1-491520"/range="1-244800"/g' \
-        -e 's/range="1-500000"/range="1-244800"/g' \
+        -e 's/range="1-2073600"/range="1-489600"/g' \
+        -e 's/range="1-2000000"/range="1-1958400"/g' \
+        -e 's/range="1-491520"/range="1-489600"/g' \
+        -e 's/range="1-500000"/range="1-489600"/g' \
+        -e 's/range="1-8192"/range="1-3600"/g' \
+        -e 's/range="1-245760"/range="1-108000"/g' \
+        -e '/c2\.android\.av1/,/<\/MediaCodec>/s/max="1920x1088"/max="1280x720"/g' \
         /apex/com.android.media.swcodec/etc/media_codecs.xml > "$patches/swcodec_media_codecs_1080p.xml" &&
         chmod 0644 "$patches/swcodec_media_codecs_1080p.xml" &&
-        "$patches/bind_ro" "$patches/swcodec_media_codecs_1080p.xml" /apex/com.android.media.swcodec/etc/media_codecs.xml "$patches" > "$kmsg" 2>&1 || true
+        swcodec_ready=1 || true
 fi
 
 # 6. Configure DMA-BUF CMA heap permissions, KMS/renderD128 node permissions, and 4-core Codec2 threading
@@ -413,16 +418,17 @@ if [ -e /dev/ct1105-vdec ]; then
     chmod 0660 /dev/ct1105-vdec 2>/dev/null || true
     chcon u:object_r:video_device:s0 /dev/ct1105-vdec 2>/dev/null || true
 fi
-# Keep VDP V0 hardware underlay disabled by default (V0 ZME outputs 8-bit SP422 without
-# 422->444 chroma conversion or V0_HIPP_CSC into the 10-bit YUV444 CBM mixer, causing
-# corrupted video output on YouTube / CHZZK / SOOP). Panfrost GLES 3.0 -> VDP G0 1080p
-# composites NV12 video cleanly unless persist.ct1105.vdp.overlay.force=true is set.
-if [ "$(getprop persist.ct1105.vdp.overlay.force)" = "true" ]; then
-    setprop persist.ct1105.vdp.overlay true 2>/dev/null || true
-else
+# Enable VDP V0 hardware zero-copy NV12/NV21 underlay by default now that V0 IFIR 422->444
+# and VDM->VCVM SDR color pipe + VDP_HDR_REGUP match stock Hi3798CV200 true-color output.
+# Set persist.ct1105.vdp.overlay.force=false to force Panfrost GLES client composition.
+if [ "$(getprop persist.ct1105.vdp.overlay.force)" = "false" ]; then
     setprop persist.ct1105.vdp.overlay false 2>/dev/null || true
+else
+    setprop persist.ct1105.vdp.overlay true 2>/dev/null || true
 fi
-if [ -z "$(getprop persist.ct1105.egl_720p)" ]; then
+if [ "$(getprop persist.ct1105.egl_720p.force)" = "true" ]; then
+    setprop persist.ct1105.egl_720p true 2>/dev/null || true
+elif [ "$(getprop persist.ct1105.vdp.overlay)" = "true" ] || [ -z "$(getprop persist.ct1105.egl_720p)" ]; then
     setprop persist.ct1105.egl_720p false 2>/dev/null || true
 fi
 if [ -z "$(getprop persist.sys.timezone)" ]; then
@@ -489,20 +495,26 @@ if [ "$gpu_mode" = "angle" ]; then
     echo "<6>[ct1105-gpu] Using ANGLE + v7 zero-copy VDP minigbm path (renderD128 absent or fallback)" > "$kmsg"
 fi
 
-# Only the EGL build tested on Mali-T720 can import dav1d's YV12 gralloc
-# buffers into RenderEngine. An older EGL build aborts SurfaceFlinger.
-if [ "$gpu_mode" = "panfrost-mesa" ] && [ "$(getprop ro.hardware.egl)" = mesa ] &&
-   [ "$etc_overlaid" -eq 1 ] && [ -f "$patches/media_codecs.xml" ]; then
-    if egl_digest=$(sha256sum "$vendor_lib/egl/libEGL_mesa.so" 2>/dev/null) &&
-       [ "${egl_digest%% *}" = "60834e6b3d29984d464246351b6341d4dab06efecbc2860f72d432240e1aec13" ]; then
-        dav1d_profile="$patches/media_codecs_dav1d.xml"
-        if codec_profile 768 "$dav1d_profile" &&
-           chcon u:object_r:vendor_configs_file:s0 "$dav1d_profile" &&
-           "$patches/bind_ro" "$dav1d_profile" "$vendor_etc/media_codecs.xml" "$patches" > "$kmsg" 2>&1; then
-            echo "<6>[ct1105-media] Selected dav1d with YV12-capable Panfrost EGL" > "$kmsg"
-        else
-            echo "<4>[ct1105-media] Retained vendor AV1 decoder" > "$kmsg"
-        fi
+# Keep the Android 720p fallback behind vendor dav1d on Mesa.
+if [ "$swcodec_ready" -eq 1 ]; then
+    swcodec_target=/apex/com.android.media.swcodec/etc/media_codecs.xml
+    swcodec_base="$patches/swcodec_media_codecs_1080p.xml"
+    dav1d_profile="$patches/swcodec_dav1d_720p.xml"
+    dav1d_tmp=""
+    if [ "$gpu_mode" = "panfrost-mesa" ] && [ "$(getprop ro.hardware.egl)" = mesa ] &&
+       [ "$etc_overlaid" -eq 1 ] && [ -f "$patches/media_codecs.xml" ] &&
+       egl_digest=$(sha256sum "$vendor_lib/egl/libEGL_mesa.so" 2>/dev/null) &&
+       [ "${egl_digest%% *}" = "60834e6b3d29984d464246351b6341d4dab06efecbc2860f72d432240e1aec13" ] &&
+       dav1d_tmp=$(mktemp "$patches/swcodec_dav1d.XXXXXXXX") &&
+       sed -E 's@<MediaCodec name="c2[.]android[.]av1-dav1d[.]decoder"@& rank="7"@' "$swcodec_base" > "$dav1d_tmp" &&
+       dav1d_digest=$(sha256sum "$dav1d_tmp" 2>/dev/null) &&
+       [ "${dav1d_digest%% *}" = "a25ecb2f202414f3e96562cf4127ce9c07fa567da123202f124e42515180a4b2" ] &&
+       chmod 0644 "$dav1d_tmp" && mv -f "$dav1d_tmp" "$dav1d_profile" &&
+       "$patches/bind_ro" "$dav1d_profile" "$swcodec_target" "$patches" > "$kmsg" 2>&1; then
+        echo "<6>[ct1105-media] Selected dav1d rank 7 with existing AV1 limits" > "$kmsg"
+    else
+        [ -z "$dav1d_tmp" ] || rm -f "$dav1d_tmp" 2>/dev/null || true
+        "$patches/bind_ro" "$swcodec_base" "$swcodec_target" "$patches" > "$kmsg" 2>&1 || true
     fi
 fi
 
@@ -525,6 +537,33 @@ case "$found_conn" in
         chmod 0644 /dev/.ct1105-crtc-ready 2>/dev/null || true
         crtc_ready_done=1
         echo "<6>[ct1105-display] v7 native VDP KMS ready (gpu=$gpu_mode, conn=$found_conn); handing KMS master to HWC3" > "$kmsg"
+        # BT2: init has passed the CRTC barrier. mediaextractor starts in class main.
+        # Keep this in the foreground of the oneshot and bound the poll.
+        bt2_main() {
+            bt2_node=/sys/devices/platform/ct1105-bt2/pulse
+            [ -w "$bt2_node" ] || return 0
+            bt2_i=0
+            while [ "$bt2_i" -lt 100 ]; do
+                bt2_state=$(getprop init.svc.mediaextractor 2>/dev/null) || return 0
+                if [ "$bt2_state" = running ]; then
+                    bt2_done=$(getprop sys.boot_completed 2>/dev/null) || return 0
+                    case "$bt2_done" in ""|0) ;; *) return 0 ;; esac
+                    for bt2_hci in /sys/class/bluetooth/hci*; do
+                        [ ! -d "$bt2_hci" ] || return 0
+                    done
+                    if ( printf 'main\n' > "$bt2_node" ) 2>/dev/null; then
+                        echo "<6>[ct1105-bt2] main pulse completed" > "$kmsg" || :
+                    else
+                        echo "<4>[ct1105-bt2] pulse skipped or failed" > "$kmsg" || :
+                    fi
+                    return 0
+                fi
+                bt2_i=$((bt2_i + 1))
+                sleep 0.1 || return 0
+            done
+            echo "<4>[ct1105-bt2] main timeout, no pulse" > "$kmsg" || :
+        }
+        bt2_main || :
         exit 0
         ;;
 esac

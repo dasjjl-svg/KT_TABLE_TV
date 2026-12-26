@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the network labels in sync with TvSettings (Apache-2.0). -->
+<resources>
+    <string name="connectivity_ethernet">Ethernet</string>
+    <string name="connectivity_network_category_title">Network &amp; Internet</string>
+    <string name="connectivity_network_diagnostics">Network diagnostics</string>
+    <string name="not_connected">Not connected</string>
+    <string name="share_thread_network">Share Thread network credentials</string>
+    <string name="title_wifi_ip_settings">IP settings</string>
+    <string name="title_wifi_proxy_settings">Proxy settings</string>
+    <string name="wifi_setting_always_scan">Scanning always available</string>
+    <string name="wifi_setting_always_scan_context">Let Google\'s location service and other apps scan for networks, even when Wi-Fi is off</string>
+    <string name="wifi_setting_available_networks">Available networks</string>
+    <string name="wifi_setting_enable_wifi">Wi-Fi</string>
+    <string name="wifi_setting_header_other_options">Other options</string>
+    <string name="wifi_setting_other_options_add_network">Add new network</string>
+    <string name="wifi_setting_other_options_add_network_via_easyconnect">Quick connect</string>
+    <string name="wifi_setting_see_all">See all</string>
+    <string name="wifi_setting_thread_network">Thread network</string>
+</resources>

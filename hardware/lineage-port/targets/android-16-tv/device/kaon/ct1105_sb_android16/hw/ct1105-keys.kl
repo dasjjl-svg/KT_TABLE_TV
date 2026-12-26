@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Front controls only. Keep the IR layout independent.
+key 116   POWER        WAKE
+key 114   VOLUME_DOWN  WAKE
+key 115   VOLUME_UP    WAKE
+key 248   MUTE
+key 237   PAIRING      WAKE
+# This TV has HomePanelTV, with no Live Channels input receiver.
+key 241   HOME         WAKE

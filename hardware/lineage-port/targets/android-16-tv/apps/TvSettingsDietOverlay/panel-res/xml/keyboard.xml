@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Derived from Android TV Settings res/xml/keyboard.xml (Apache-2.0). -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="키보드 및 자동 완성">
+    <PreferenceCategory
+        android:key="keyboardCategory"
+        android:title="키보드"
+        android:order="0" />
+    <ListPreference
+        android:key="currentKeyboard"
+        android:title="현재 키보드"
+        android:summary="%s"
+        android:order="1"
+        android:dialogTitle="현재 키보드" />
+    <!-- KeyboardFragment inserts IME settings at 2 and physical keyboards at 5. -->
+    <Preference
+        android:key="manageKeyboards"
+        android:title="키보드 관리"
+        android:order="3"
+        android:fragment="com.android.tv.settings.inputmethod.AvailableVirtualKeyboardFragment" />
+    <PreferenceCategory
+        android:key="autofillCategory"
+        android:title="자동 완성"
+        android:order="4">
+        <Preference
+            android:key="currentAutofill"
+            android:title="현재 자동 완성 서비스"
+            android:summary="%s"
+            android:fragment="com.android.tv.settings.autofill.AutofillPickerFragment" />
+    </PreferenceCategory>
+    <PreferenceCategory
+        android:key="key_input"
+        android:title="키 입력"
+        android:order="6">
+        <Preference
+            android:key="accessibility_key_repeat"
+            android:title="키 반복 지연"
+            android:summary="키 반복 전 지연 시간 조정"
+            android:fragment="com.android.tv.settings.accessibility.AccessibilityKeyRepeatFragment" />
+        <com.android.tv.settings.ct1105.PanelSwitchPreference
+            android:key="toggle_bounce_key"
+            android:persistent="false"
+            android:title="바운스 키"
+            android:summary="같은 키를 연달아 눌렀을 때 중복 입력을 무시합니다" />
+    </PreferenceCategory>
+</PreferenceScreen>

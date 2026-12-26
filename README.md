@@ -1,5 +1,7 @@
 # KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) 포팅
 
+> **[홈패널 0.61과 Android 16 소스 변경 사항](docs/TV_UPDATE_20261227_KO.md)** · 온도 버튼, 빠른 설정, 영상 코덱, Wi-Fi와 블루투스의 변경 내용 및 실기 검증 범위를 정리했습니다. 기존 USB 설치 묶음 v1.0.1은 그대로입니다.
+
 > **[v1.0.1 · 분해·납땜 없는 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1)** · **[USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)**
 >
 > 순정 CT1105-SB에 USB 메모리 하나로 LineageOS 23.2(Android 16 TV)를 내장 저장소에 설치합니다. 본체를 열지 않습니다. 설치하면 순정 시스템과 계정·앱·설정은 지워지고, 이 USB로는 순정으로 되돌릴 수 없습니다. CT1105-SB 한 대에서 USB 부팅·설치·첫 부팅을 확인했으며, 순정 상태의 TV에서 처음부터 끝까지 한 번에 돌려 본 것은 아닙니다. 시작하기 전에 매뉴얼의 "시작하기 전에 꼭 읽을 것"을 읽어 주세요.
@@ -58,7 +60,7 @@ USB 메모리(FAT32)에 설치 묶음을 풀어 TV에 꽂으면, 순정 시스�
   - **Linux (x86_64 정적 바이너리)**: [**`KT-TableTV-OneClick-Linux-x64.tar.gz` 바로 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Linux-x64.tar.gz) *(압축 해제 후 `KT-TableTV-OneClick-Linux-x64` 더블클릭 또는 `./KT-TableTV-OneClick-Linux-x64`)*
   - *(저장소 ZIP을 내려받은 경우에도 루트의 `KT-TableTV-OneClick.bat` / `KT-TableTV-OneClick.command` / `KT-TableTV-OneClick.sh`만 실행하면 파이썬 없이 자동 실행됩니다.)*
 - **처음부터 끝까지 따라 하기**: **[`docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md` — `UART0` 납땜부터 파이썬 불필요 진짜 딸깍 1번 LineageOS 23.2 Live-USB 구동까지 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)**
-- **주요 실기 검증 기능 (`v0.33`)**:
+- **이전 버전의 실기 검증 기록 (`v0.33`)**:
   - **1080p 하드웨어 GPU & 미디어**: `Mesa3D 25.3 Panfrost` (`Mali-T720 MP3` GLES 3.0) + 네이티브 `Hi3798CV200 VDP` Atomic KMS(`G0 1920×1080@60Hz` 무복사 플립, 비블로킹 VBlank 파이프라이닝 `HWC3 v2`) + 4코어 Direct-`NV12` Vendor `Codec2` HAL + 32비트 `Widevine L3` / `ClearKey` DRM으로 **유튜브 · 라프텔 · 치지직 · SOOP · 유튜브 뮤직 · 웹 브라우저** 무왜곡 재생
   - **고속 부팅 & 저전력 대기**: USB 2.0 `480 Mbps` High-Speed InnoPHY 보정(`1분대` 부팅), `768 MiB` LZ4 `zram`, 대기 화면 진입 시 `CPU 400~800 MHz / GPU 200 MHz` 저전력 자동 전환, 순정 대비 가용 RAM `+111.1 MiB` 확장(`2,004,132 kB`)
   - **입출력·사운드·네트워크·한글 키패드**: 11.6인치 FHD 비터치 액정(`RTD2313E` 백라이트 제어) + 하만카돈(Harman/Kardon) 전면 스테레오 스피커(`AIAO`), 순정 KT 적외선(IR) 리모컨 62키 + **천지인(`3×4`) 리모컨 한글 입력기(`RemoteHangulIME`)**, 외장 USB 키보드·마우스/블루투스 입력·오디오 지원, 기가비트 유선랜(`eth0`), 듀얼밴드 Wi-Fi(`QCA6174A`), 미지원 항목을 모두 정리한 TV 설정(`TvSettingsDietOverlay v1.4`), `HomePanelTV v0.31` Home Assistant 대시보드 연동

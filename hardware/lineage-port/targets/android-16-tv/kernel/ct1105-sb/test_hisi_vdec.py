@@ -94,7 +94,7 @@ static void swizzle_nv21_tile(const u8 *lin_y, const u8 *lin_u, const u8 *lin_v,
         for (u32 x = 0; x < width; x++) {
             u32 ty = (y / 16U) & 1U;
             u32 tx = (x / 64U) & 3U;
-            u32 mapped = ct1105_row_map_y[ty][tx][y & 15U];
+            u32 mapped = ct1105_row_map_y(ty, tx, y & 15U);
             size_t off = (size_t)strip * (y / 16U) + (size_t)(x / 64U) * 1024U +
                          (size_t)mapped * 64U + (x & 63U);
             tile_y_buf[off] = lin_y[(size_t)y * width + x];
@@ -105,7 +105,7 @@ static void swizzle_nv21_tile(const u8 *lin_y, const u8 *lin_u, const u8 *lin_v,
             u32 bx = cx * 2U;
             u32 ty = (cy / 8U) & 1U;
             u32 tx = (bx / 64U) & 3U;
-            u32 mapped = ct1105_row_map_uv[ty][tx][cy & 7U];
+            u32 mapped = ct1105_row_map_uv(ty, tx, cy & 7U);
             size_t off = (size_t)(strip / 2U) * (cy / 8U) + (size_t)(bx / 64U) * 512U +
                          (size_t)mapped * 64U + (bx & 63U);
             /* NV21 stores V then U */
@@ -166,6 +166,15 @@ int main(void) {
     assert(*(u32 *)(mmio + VDH_SMMU_SCR) == SMMU_SCR_GLB_BYPASS);
     assert(*(u32 *)(mmio + SCD_REG_EMAR_ID) == SCD_EMAR_ID_INIT_VAL);
 
+    *(u32 *)(mmio + SCD_REG_AVS_FLAG) = 1;
+    ct1105_vdec_select_picture(&vdec, CT1105_VDEC_STD_HEVC);
+    assert(*(u32 *)(mmio + SCD_REG_AVS_FLAG) == 0);
+    assert(*(u32 *)(mmio + SCD_REG_VDH_SELRST) == 1);
+    ct1105_vdec_select_picture(&vdec, CT1105_VDEC_STD_H264);
+    assert(*(u32 *)(mmio + SCD_REG_VDH_SELRST) == 0);
+    ct1105_vdec_select_picture(&vdec, CT1105_VDEC_STD_HEVC);
+    ct1105_vdec_select_picture(&vdec, CT1105_VDEC_STD_VP9);
+    assert(*(u32 *)(mmio + SCD_REG_VDH_SELRST) == 0);
     *(u32 *)(mmio + VDH_INT_STATE) = 0x1U;
     *(u32 *)(mmio + VDH_STATE) = VDH_STATE_DEC_OVER | 4U;
     assert(ct1105_vdec_isr(127, &vdec) == IRQ_HANDLED);

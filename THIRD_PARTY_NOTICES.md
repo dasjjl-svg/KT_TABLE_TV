@@ -27,3 +27,18 @@ Windows 실행 경로는 [Microsoft WSL2](https://learn.microsoft.com/windows/ws
 - `BL31` (HiSilicon ARM Trusted Firmware 빌드): 부트 이미지 안에 들어 있는 제조사 부트 코드입니다. 이 프로젝트는 재배포 허락을 받지 않았습니다.
 - 치지직(네이버), 라프텔, SOOP의 Android TV 앱: 각 회사의 상용 앱입니다. 수정하지 않은 원본이며 이 프로젝트는 재배포 허락을 받지 않았습니다.
 - Widevine DRM 서비스(Google): Google의 비공개 바이너리이며 이 프로젝트는 재배포 허락을 받지 않았습니다.
+
+## CT1105 영상 디코더와 빌드 의존성
+
+- [Android Open Source Project의 Codec2 구성요소](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/codec2/components/)에 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)이 적용됩니다. [AV1 어댑터](hardware/lineage-port/targets/android-16-tv/host/dav1d/)는 원본 저작권 표시를 유지합니다. CT1105용으로 영상 출력 변환과 별도 ARM64 처리 프로세스 연동을 추가했습니다.
+- [dav1d 1.6.0](https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/)은 VideoLAN과 dav1d 저작자의 BSD 2-Clause 소프트웨어입니다. [원문 고지와 면책 조항](hardware/lineage-port/targets/android-16-tv/host/dav1d/COPYING.dav1d)을 포함했습니다.
+- [FFmpeg 7.1.1](https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz)의 libavcodec과 libavutil을 사용하는 빌드에는 [FFmpeg 라이선스 안내](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/LICENSE.md)와 [GNU LGPL 2.1 원문](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/COPYING.LGPLv2.1)을 참조하세요. 빌드 스크립트는 VP9 필터 정책과 HEVC 메타데이터 처리 코드를 수정합니다. FFmpeg의 GPL 및 nonfree 옵션을 켜지 않습니다.
+- [libvpx](https://chromium.googlesource.com/webm/libvpx/+/refs/heads/main/)의 [라이선스](https://chromium.googlesource.com/webm/libvpx/+/refs/heads/main/LICENSE)와 [특허 고지](https://chromium.googlesource.com/webm/libvpx/+/refs/heads/main/PATENTS), [libyuv 라이선스](https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE)는 각 프로젝트에서 확인할 수 있습니다. [VP9 패치](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/tools/codec2/ct1105-vp9-row-mt.patch)는 행 단위 병렬 처리 조건을 조정합니다.
+- [CT1105 VDEC 커널 드라이버](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/drivers/hisi_ct1105_vdec.c)의 라이선스는 [GNU GPL 2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)입니다. [HEVC 빌드 안내](hardware/lineage-port/targets/android-16-tv/host/hevc-vdec/)는 선택 입력과 소프트웨어 디코딩 조건을 설명합니다.
+
+이 소스 배포에는 FFmpeg·dav1d 원본 압축 파일, 빌드한 코덱 바이너리, 기기별 CABAC 데이터가 들어 있지 않습니다.
+
+## 추가 앱 소스
+
+- [Metrolist TV 변경분](hardware/lineage-port/targets/android-16-tv/apps/MetrolistTV/README.md)은 Metrolist v14.1.0을 대상으로 합니다. [GPLv3 원문](hardware/lineage-port/targets/android-16-tv/apps/MetrolistTV/LICENSE)과 패치를 함께 제공합니다.
+- [시험 플레이어](hardware/lineage-port/targets/android-16-tv/apps/CT1105Player/README.md)는 [AndroidX Media3](https://github.com/androidx/media)를 Gradle 의존성으로 사용합니다.

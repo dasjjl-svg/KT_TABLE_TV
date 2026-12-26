@@ -123,10 +123,17 @@ class V6ContractTests(unittest.TestCase):
         baseline = mapped_keys(fallback)
         product = mapped_keys(vendor)
         self.assertEqual(product.keys(), baseline.keys())
-        self.assertEqual({scan for scan in product if product[scan] != baseline[scan]},
-                         {102, 428, 582})
-        for scan in (102, 428, 582):
+        global_scans = {102, 116, 142, 428, 582}
+        self.assertEqual({scan for scan in product if product[scan] != baseline[scan]}, global_scans)
+        for scan in global_scans:
             self.assertEqual(product[scan], ["MACRO_4", "WAKE"])
+        for scan in (116, 142, 265):
+            self.assertEqual(baseline[scan], ["POWER", "WAKE"])
+        self.assertEqual(product[265], ["POWER", "WAKE"])
+        # Older images use Generic.kl for the front panel.
+        front = vendor.with_name("ct1105-keys.kl")
+        if front.is_file():
+            self.assertEqual(mapped_keys(front)[116], ["POWER", "WAKE"])
         overlay = target / "apps/Ct1105RemoteKeyOverlay/res/xml/global_keys.xml"
         keys = ET.parse(overlay)
         for key, receiver in (("KEYCODE_MACRO_4", "org.ct1105.homepanel.tv/.GenieKeyReceiver"),
@@ -301,8 +308,14 @@ class V6ContractTests(unittest.TestCase):
         vproc = subprocess.run(["/bin/sh", "-n", str(voice_boot)], capture_output=True, text=True)
         self.assertEqual(vproc.returncode, 0, vproc.stderr)
         vb_txt = voice_boot.read_text(encoding="utf-8")
-        self.assertNotIn("ct1105_amp_ctl", vb_txt)
-        self.assertNotIn("ct1105_whisperd", vb_txt)
+        # Only allow removal of obsolete executables. Neither the amplifier
+        # control tool nor the old voice daemon may run during startup.
+        commands = vb_txt.replace("\\\n", " ").splitlines()
+        for binary in ("ct1105_amp_ctl", "ct1105_whisperd"):
+            for cmd in (line.strip() for line in commands if binary in line):
+                self.assertTrue(cmd.startswith("rm -f "), cmd)
+                self.assertIn(f'"$patches/{binary}"', cmd)
+                self.assertNotRegex(cmd.removesuffix(" 2>/dev/null || true"), r"[;&|\x60]|\$\(")
         self.assertIn("org.smarttube.stable", vb_txt)
         self.assertIn("net.laftel.tvapp.gts", vb_txt)
         self.assertIn("com.metrolist.music", vb_txt)

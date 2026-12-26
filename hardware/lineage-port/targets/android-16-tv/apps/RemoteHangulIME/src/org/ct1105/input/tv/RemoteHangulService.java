@@ -26,6 +26,7 @@ public final class RemoteHangulService extends InputMethodService {
 
     private final KeyboardModel model = new KeyboardModel();
     private RemoteKeyboardView keyboard;
+    private final NavigationRepeat navigation = new NavigationRepeat();
     private final HandledKeys handledKeys = new HandledKeys();
     private final InputSession session = new InputSession(new InputSession.Editor() {
         @Override public void commit(String text) {
@@ -105,6 +106,7 @@ public final class RemoteHangulService extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        navigation.reset();
         session.reset();
         if (!restarting) {
             model.setKeypadFocused(false);
@@ -119,23 +121,20 @@ public final class RemoteHangulService extends InputMethodService {
         String locale = subtype == null ? null : subtype.getLocale();
         model.setMode(initialModeForEditor(
                 attribute.inputType, attribute.hintText, attribute.fieldName, attribute.label, locale));
-        model.select(0, 0);
+        model.setKeypadFocused(isInputViewShown());
         refresh();
     }
 
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        if (!restarting) {
-            model.setKeypadFocused(false);
-        }
-        if (keyboard != null) {
-            refresh();
-        }
+        model.setKeypadFocused(true);
+        refresh();
     }
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        navigation.reset();
         model.setKeypadFocused(false);
         session.finish();
         super.onFinishInputView(finishingInput);
@@ -143,6 +142,7 @@ public final class RemoteHangulService extends InputMethodService {
 
     @Override
     public void onFinishInput() {
+        navigation.reset();
         session.reset();
         super.onFinishInput();
     }
@@ -156,25 +156,6 @@ public final class RemoteHangulService extends InputMethodService {
         }
     }
 
-    private static int digitFromKeyCode(int code) {
-        if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) {
-            return code - KeyEvent.KEYCODE_0;
-        }
-        if (code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9) {
-            return code - KeyEvent.KEYCODE_NUMPAD_0;
-        }
-        return -1;
-    }
-
-    private static boolean isDirectRemotePadKey(int code) {
-        return digitFromKeyCode(code) >= 0
-                || code == KeyEvent.KEYCODE_STAR
-                || code == KeyEvent.KEYCODE_POUND
-                || code == KeyEvent.KEYCODE_LANGUAGE_SWITCH
-                || code == KeyEvent.KEYCODE_DEL
-                || code == KeyEvent.KEYCODE_CLEAR;
-    }
-
     static boolean usesCharacterKeyboard(int deviceId, int keyboardType, int source) {
         // A keyboard can advertise both KEYBOARD and DPAD. Only an event explicitly
         // sent as DPAD should override the alphabetic/virtual keyboard identity.
@@ -183,20 +164,13 @@ public final class RemoteHangulService extends InputMethodService {
                         || deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD);
     }
 
-    static int multiTapDigit(int code, boolean characterKeyboard, boolean shifted) {
-        return multiTapDigit(code, characterKeyboard, shifted, KeyboardModel.Mode.ENGLISH);
-    }
-
-    static int multiTapDigit(int code, boolean characterKeyboard, boolean shifted, KeyboardModel.Mode mode) {
-        if (shifted) return -1;
-        if (mode == KeyboardModel.Mode.KOREAN || !characterKeyboard) {
-            return digitFromKeyCode(code);
-        }
-        return -1;
-    }
-
-    static boolean isDirectStarOrPound(int code, boolean shifted) {
-        return !shifted && (code == KeyEvent.KEYCODE_STAR || code == KeyEvent.KEYCODE_POUND);
+    // While the keyboard is open, prevent the remote's number pad from reaching
+    // the editor or triggering application shortcuts. Real keyboards still type.
+    static boolean ignoreRemotePad(int code, boolean visible, boolean characterKeyboard) {
+        return visible && !characterKeyboard && (
+                (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9)
+                || (code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9)
+                || code == KeyEvent.KEYCODE_STAR || code == KeyEvent.KEYCODE_POUND);
     }
 
     static boolean activatesCell(int code, boolean characterKeyboard) {
@@ -233,12 +207,66 @@ public final class RemoteHangulService extends InputMethodService {
             if (model.isKeypadFocused()) return NavDecision.ACTIVATE_CELL;
             if (code == KeyEvent.KEYCODE_DPAD_CENTER) {
                 model.setKeypadFocused(true);
-                model.select(0, 0);
                 return NavDecision.ENTERED_KEYPAD;
             }
             return NavDecision.PASS_THROUGH;
         }
         return NavDecision.NONE;
+    }
+
+    static boolean isArrow(int code) {
+        return code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
+    }
+
+    // Use incoming repeat events only. Keep the first few moves precise, then
+    // speed up sideways travel across the long rows. Never replay missed steps.
+    static final class NavigationRepeat {
+        private static final long HOLD_MS = 320;
+        private static final long NORMAL_MS = 120;
+        private static final long FAST_MS = 90;
+        private static final long MIN_RENDER_GAP_MS = 80;
+        private static final long MAX_AGE_MS = 120;
+        private int device, direction, steps;
+        private long started, lastSignal, lastStep;
+
+        void reset() { direction = 0; }
+
+        void start(int deviceId, int code, long downTime, long now) {
+            device = deviceId;
+            direction = code;
+            started = lastSignal = downTime;
+            lastStep = now;
+            steps = 0;
+        }
+
+        private boolean matches(int deviceId, int code, long downTime) {
+            return direction == code && device == deviceId && started == downTime;
+        }
+
+        void release(int deviceId, int code, long downTime) {
+            if (matches(deviceId, code, downTime)) reset();
+        }
+
+        boolean canMove(KeyboardModel model, int deviceId, int code, long downTime,
+                        long eventTime, long now) {
+            if (!matches(deviceId, code, downTime) || !model.isKeypadFocused()) return false;
+            boolean sideways = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT;
+            long interval = sideways && steps >= 3 ? FAST_MS : NORMAL_MS;
+            // Signal time gives a steady cadence even when dispatch jitters.
+            // Also bound actual movement when delayed events arrive together.
+            if (eventTime - started < HOLD_MS || eventTime - lastSignal < interval
+                    || now < eventTime || now - eventTime > MAX_AGE_MS
+                    || now - lastStep < MIN_RENDER_GAP_MS) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && model.column() == 0
+                    || code == KeyEvent.KEYCODE_DPAD_RIGHT && model.column() + 1 == model.columnCount(model.row())
+                    || code == KeyEvent.KEYCODE_DPAD_UP && model.row() == 0
+                    || code == KeyEvent.KEYCODE_DPAD_DOWN && model.row() + 1 == model.rowCount()) return false;
+            lastSignal = eventTime;
+            lastStep = now;
+            steps++;
+            return true;
+        }
     }
 
     // A release belongs to the same device and press, even when focus, Shift or
@@ -252,6 +280,11 @@ public final class RemoteHangulService extends InputMethodService {
 
         void remember(int deviceId, int code, long downTime) {
             downTimes.put(key(deviceId, code), downTime);
+        }
+
+        boolean held(int deviceId, int code, long downTime) {
+            Long original = downTimes.get(key(deviceId, code));
+            return original != null && original.longValue() == downTime;
         }
 
         boolean release(int deviceId, int code, long downTime) {
@@ -270,8 +303,25 @@ public final class RemoteHangulService extends InputMethodService {
     }
 
     private boolean routeKeyEvent(int code, KeyEvent event) {
+        int deviceId = event.getDeviceId();
+        long down = event.getDownTime();
         if (event.getAction() == KeyEvent.ACTION_UP) {
-            return handledKeys.release(event.getDeviceId(), code, event.getDownTime());
+            navigation.release(deviceId, code, down);
+            return handledKeys.release(deviceId, code, down);
+        }
+        boolean held = handledKeys.held(deviceId, code, down);
+        if (held && (activatesCell(code, false) || ignoreRemotePad(code, true, false))) return true;
+        if (isArrow(code) && (held || event.getRepeatCount() > 0)) {
+            // A late repeat must not reclaim a released key or replace the
+            // downTime of a newer press. Only a fresh DOWN owns a direction.
+            if (!held) return isInputViewShown() && model.isKeypadFocused();
+            if (event.getRepeatCount() > 0 && !event.isCanceled() && isInputViewShown()
+                    && navigation.canMove(model, deviceId, code, down,
+                            event.getEventTime(), SystemClock.uptimeMillis())) {
+                routeKeypadNavigation(code, false, model);
+                refresh();
+            }
+            return true;
         }
         if (!isEditableInputConnected()) {
             return false;
@@ -280,18 +330,11 @@ public final class RemoteHangulService extends InputMethodService {
         boolean characterKeyboard = usesCharacterKeyboard(event.getDeviceId(),
                 device == null ? InputDevice.KEYBOARD_TYPE_NONE : device.getKeyboardType(),
                 event.getSource());
-        if (!isInputViewShown()) {
-            boolean directPad = multiTapDigit(code, characterKeyboard, event.isShiftPressed(), model.mode()) >= 0
-                    || isDirectStarOrPound(code, event.isShiftPressed())
-                    || code == KeyEvent.KEYCODE_LANGUAGE_SWITCH
-                    || (!characterKeyboard && (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_CLEAR));
-            if (!directPad || event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed()) {
-                return false;
-            }
-            requestShowSelf(0);
-        }
+        if (!isInputViewShown() && !characterKeyboard) return false;
+        navigation.reset();
         if (!handleKey(code, event, characterKeyboard)) return false;
-        handledKeys.remember(event.getDeviceId(), code, event.getDownTime());
+        if (isArrow(code)) navigation.start(deviceId, code, down, SystemClock.uptimeMillis());
+        handledKeys.remember(deviceId, code, down);
         return true;
     }
 
@@ -301,35 +344,8 @@ public final class RemoteHangulService extends InputMethodService {
             return false;
         }
 
-        // 1. Direct KT remote numeric pad (0..9, *, #, 한/영, 지우기) -> Chunjiin / ABC / 123
-        int digit = multiTapDigit(code, characterKeyboard, event.isShiftPressed(), model.mode());
-        if (digit >= 0) {
-            if (event.getRepeatCount() == 0) {
-                long now = SystemClock.uptimeMillis();
-                model.selectDigitCell(digit);
-                edit(() -> session.chunjiinDigit(digit, model.mode(), model.shifted(), now));
-                refresh();
-            }
-            return true;
-        }
-        if (code == KeyEvent.KEYCODE_STAR && !event.isShiftPressed()) {
-            if (event.getRepeatCount() == 0) {
-                long now = SystemClock.uptimeMillis();
-                model.select(3, 0);
-                edit(() -> session.starKey(model.mode(), now));
-                refresh();
-            }
-            return true;
-        }
-        if (code == KeyEvent.KEYCODE_POUND && !event.isShiftPressed()) {
-            if (event.getRepeatCount() == 0) {
-                model.select(3, 2);
-                edit(session::finish);
-                model.cycleMode();
-                refresh();
-            }
-            return true;
-        }
+        if (ignoreRemotePad(code, isInputViewShown(), characterKeyboard)) return true;
+
         if (code == KeyEvent.KEYCODE_LANGUAGE_SWITCH) {
             if (event.getRepeatCount() == 0) {
                 edit(session::finish);
@@ -344,7 +360,7 @@ public final class RemoteHangulService extends InputMethodService {
             return true;
         }
 
-        // 2. D-pad navigation & OK on on-screen Chunjiin keypad (never traps dialog forms unless explicitly entered)
+        // The top and bottom edges allow leaving the keyboard for a dialog.
         if (isInputViewShown()) {
             NavDecision nav = routeKeypadNavigation(code, characterKeyboard, model);
             if (nav == NavDecision.PASS_THROUGH) {
@@ -367,7 +383,7 @@ public final class RemoteHangulService extends InputMethodService {
             return true;
         }
 
-        // 3. Hardware USB/Bluetooth QWERTY keyboard fallback
+        // Hardware USB/Bluetooth QWERTY keyboard fallback
         if (event.isPrintingKey()) {
             int unicode = event.getUnicodeChar();
             if (unicode != 0 && (unicode & KeyCharacterMap.COMBINING_ACCENT) == 0) {
@@ -392,20 +408,11 @@ public final class RemoteHangulService extends InputMethodService {
     }
 
     void press(KeyboardModel.Key key) {
-        long now = SystemClock.uptimeMillis();
+        navigation.reset();
         switch (key.action) {
-            case CHUNJIIN_DIGIT:
-                edit(() -> session.chunjiinDigit(key.codePoint, model.mode(), model.shifted(), now));
-                break;
-            case STAR:
-                edit(() -> session.starKey(model.mode(), now));
-                break;
-            case CYCLE_MODE:
-                edit(session::finish);
-                model.cycleMode();
-                break;
             case TEXT:
-                edit(() -> session.text(key.codePoint, false));
+                edit(() -> session.text(key.codePoint, model.mode() == KeyboardModel.Mode.KOREAN));
+                if (model.shifted() && Character.isLetter(key.codePoint)) model.toggleShift();
                 break;
             case DELETE:
                 edit(session::delete);
@@ -424,6 +431,12 @@ public final class RemoteHangulService extends InputMethodService {
             case SHIFT:
                 model.toggleShift();
                 break;
+            case CURSOR_LEFT:
+            case CURSOR_RIGHT:
+                edit(session::finish);
+                sendDownUpKeyEvents(key.action == KeyboardModel.Action.CURSOR_LEFT
+                        ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
+                break;
             case ENTER:
                 edit(session::finish);
                 enter();
@@ -441,7 +454,11 @@ public final class RemoteHangulService extends InputMethodService {
         InputConnection c = getCurrentInputConnection();
         EditorInfo info = getCurrentInputEditorInfo();
         if (c == null || info == null) return;
-        if (sendDefaultEditorAction(true)) return;
+        // Use the editor's own Next/Go/Done action. Some web fields only accept Enter.
+        if (info.actionLabel != null && info.actionId != 0 && c.performEditorAction(info.actionId)) return;
+        int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
+        if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
+                && c.performEditorAction(action)) return;
         if ((info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) {
             c.commitText("\n", 1);
         } else {

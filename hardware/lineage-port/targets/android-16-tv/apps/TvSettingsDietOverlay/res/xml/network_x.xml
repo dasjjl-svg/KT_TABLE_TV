@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Derived from Android TV Settings res/xml/network_x.xml (Apache-2.0). -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="@string/connectivity_network_category_title">
+    <com.android.tv.settings.widget.SwitchWithSoundPreference
+        android:key="wifi_enable"
+        android:persistent="true"
+        android:title="@string/wifi_setting_enable_wifi" />
+    <!-- Keep Bluetooth outside the dynamic Wi-Fi list and its visibility rules. -->
+    <Preference
+        android:key="remotes_and_accessories"
+        android:title="@string/remotes_and_accessories_category_title"
+        android:fragment="com.android.tv.settings.accessories.AccessoriesFragment" />
+    <com.android.tv.settings.connectivity.CollapsibleCategory
+        android:key="wifi_list"
+        android:title="@string/wifi_setting_available_networks" />
+    <Preference
+        android:key="wifi_collapse"
+        android:title="@string/wifi_setting_see_all" />
+    <PreferenceCategory
+        android:key="wifi_other"
+        android:title="@string/wifi_setting_header_other_options">
+        <!-- NetworkFragment checks no_config_wifi and no_add_wifi_config on both add rows. -->
+        <com.android.settingslib.RestrictedPreference
+            android:key="wifi_add_easyconnect"
+            android:title="@string/wifi_setting_other_options_add_network_via_easyconnect"
+            android:fragment="com.android.tv.settings.connectivity.WiFiEasyConnectInfoFragment" />
+        <com.android.settingslib.RestrictedPreference
+            android:key="wifi_add"
+            android:title="@string/wifi_setting_other_options_add_network">
+            <intent
+                android:targetClass="com.android.tv.settings.connectivity.AddWifiNetworkActivity"
+                android:targetPackage="com.android.tv.settings" />
+        </com.android.settingslib.RestrictedPreference>
+        <com.android.tv.settings.widget.CustomContentDescriptionSwitchPreference
+            android:key="wifi_always_scan"
+            android:persistent="true"
+            android:title="@string/wifi_setting_always_scan"
+            android:fragment="com.android.tv.settings.connectivity.WiFiAlwaysScanInfoFragment" />
+        <com.android.tv.settings.widget.CustomContentDescriptionSwitchPreference
+            android:key="wifi_thread_network"
+            android:persistent="true"
+            android:title="@string/wifi_setting_thread_network"
+            android:fragment="com.android.tv.settings.connectivity.WiFiThreadNetworkInfoFragment" />
+        <Preference
+            android:key="share_thread_network"
+            android:title="@string/share_thread_network"
+            android:fragment="com.android.tv.settings.connectivity.ShareThreadNetworkInfoFragment" />
+    </PreferenceCategory>
+    <PreferenceCategory
+        android:key="ethernet"
+        android:title="@string/connectivity_ethernet">
+        <Preference
+            android:key="ethernet_status"
+            android:title="@string/not_connected" />
+        <Preference
+            android:key="ethernet_proxy"
+            android:title="@string/title_wifi_proxy_settings" />
+        <Preference
+            android:key="ethernet_dhcp"
+            android:title="@string/title_wifi_ip_settings" />
+    </PreferenceCategory>
+    <Preference
+        android:icon="@drawable/ic_network"
+        android:key="network_diagnostics"
+        android:title="@string/connectivity_network_diagnostics" />
+    <!-- CT1105 has no advanced network slice provider. EmbeddedSlicePreference
+         requires an app-private URI attribute that an overlay cannot supply. -->
+</PreferenceScreen>

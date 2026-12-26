@@ -3,21 +3,24 @@ package org.ct1105.input.tv;
 public final class KeyboardModel {
     public enum Mode { KOREAN, ENGLISH, SYMBOLS }
     public enum Action {
-        CHUNJIIN_DIGIT, STAR, CYCLE_MODE, TEXT, LANGUAGE, SYMBOLS, SHIFT, SPACE, DELETE, ENTER, HIDE
+        TEXT, LANGUAGE, SYMBOLS, SHIFT, SPACE, DELETE, ENTER, HIDE, CURSOR_LEFT, CURSOR_RIGHT
     }
     public enum Direction { LEFT, RIGHT, UP, DOWN }
 
+    static final int UNITS = 11;
+    static final int ROWS = 5;
+
     public static final class Key {
-        public final String badge;
         public final String label;
         public final Action action;
         public final int codePoint;
+        final int units;
 
-        Key(String badge, String label, Action action, int codePoint) {
-            this.badge = badge;
+        Key(String label, Action action, int codePoint, int units) {
             this.label = label;
             this.action = action;
             this.codePoint = codePoint;
+            this.units = units;
         }
     }
 
@@ -25,9 +28,10 @@ public final class KeyboardModel {
     private Mode alphabet = Mode.KOREAN;
     private boolean shifted;
     private boolean keypadFocused;
-    private int row;
+    private int row = 1;
     private int column;
-    private Key[][] keys;
+    private int targetUnit;
+    private final Key[][] keys = new Key[ROWS][];
 
     public KeyboardModel() {
         rebuild();
@@ -50,29 +54,22 @@ public final class KeyboardModel {
         }
         row = r;
         column = c;
-    }
-
-    public void selectDigitCell(int digit) {
-        if (digit == 0) {
-            row = 3;
-            column = 1;
-        } else if (digit >= 1 && digit <= 9) {
-            row = (digit - 1) / 3;
-            column = (digit - 1) % 3;
-        }
+        targetUnit = 0;
+        for (int i = 0; i < column; ++i) targetUnit += keys[row][i].units;
     }
 
     public void move(Direction direction) {
-        if (direction == Direction.LEFT) {
-            column = (column + keys[row].length - 1) % keys[row].length;
-        } else if (direction == Direction.RIGHT) {
-            column = (column + 1) % keys[row].length;
-        } else if (direction == Direction.UP) {
-            row = (row + keys.length - 1) % keys.length;
-            column = Math.min(column, keys[row].length - 1);
+        if (direction == Direction.LEFT || direction == Direction.RIGHT) {
+            int length = keys[row].length;
+            select(row, (column + (direction == Direction.LEFT ? -1 : 1) + length) % length);
         } else {
-            row = (row + 1) % keys.length;
-            column = Math.min(column, keys[row].length - 1);
+            row = (row + (direction == Direction.UP ? -1 : 1) + ROWS) % ROWS;
+            // Keep the original horizontal position when passing through a wide key.
+            int unit = targetUnit;
+            column = 0;
+            while (unit >= keys[row][column].units) {
+                unit -= keys[row][column++].units;
+            }
         }
     }
 
@@ -81,6 +78,7 @@ public final class KeyboardModel {
         if (value != Mode.SYMBOLS) alphabet = value;
         shifted = false;
         rebuild();
+        select(1, 0);
     }
 
     public void toggleLanguage() {
@@ -91,13 +89,8 @@ public final class KeyboardModel {
         setMode(mode == Mode.SYMBOLS ? alphabet : Mode.SYMBOLS);
     }
 
-    public void cycleMode() {
-        if (mode == Mode.KOREAN) setMode(Mode.ENGLISH);
-        else if (mode == Mode.ENGLISH) setMode(Mode.SYMBOLS);
-        else setMode(Mode.KOREAN);
-    }
-
     public void toggleShift() {
+        if (mode == Mode.SYMBOLS) return;
         shifted = !shifted;
         rebuild();
     }
@@ -110,114 +103,43 @@ public final class KeyboardModel {
         return index < 0 ? value : jamo.charAt(index);
     }
 
-    private static Key digitKey(int digit, String label) {
-        return new Key(String.valueOf(digit), label, Action.CHUNJIIN_DIGIT, digit);
+    private static Key actionKey(String label, Action action, int units) {
+        return new Key(label, action, 0, units);
     }
 
-    private static Key actionKey(String badge, String label, Action action) {
-        return new Key(badge, label, action, 0);
-    }
-
-    private static Key textKey(String label, char ch) {
-        return new Key("", label, Action.TEXT, ch);
+    private Key[] characters(String layout) {
+        Key[] result = new Key[UNITS];
+        for (int i = 0; i < layout.length(); ++i) {
+            char ch = layout.charAt(i);
+            if (shifted) ch = Character.toUpperCase(ch);
+            if (mode == Mode.KOREAN) ch = (char) koreanForLatin(ch);
+            result[i] = new Key(String.valueOf(ch), Action.TEXT, ch, 1);
+        }
+        return result;
     }
 
     private void rebuild() {
-        if (mode == Mode.KOREAN) {
-            keys = new Key[][]{
-                    {
-                            digitKey(1, "ㅣ"),
-                            digitKey(2, "ㆍ"),
-                            digitKey(3, "ㅡ"),
-                            actionKey("", "← 지움", Action.DELETE),
-                            actionKey("", "띄움", Action.SPACE)
-                    },
-                    {
-                            digitKey(4, "ㄱ ㅋ"),
-                            digitKey(5, "ㄴ ㄹ"),
-                            digitKey(6, "ㄷ ㅌ"),
-                            actionKey("", "영문", Action.LANGUAGE),
-                            actionKey("", "123", Action.SYMBOLS)
-                    },
-                    {
-                            digitKey(7, "ㅂ ㅍ"),
-                            digitKey(8, "ㅅ ㅎ"),
-                            digitKey(9, "ㅈ ㅊ"),
-                            textKey(".", '.'),
-                            actionKey("", "입력 ↵", Action.ENTER)
-                    },
-                    {
-                            actionKey("*", "확정·띄움", Action.STAR),
-                            digitKey(0, "ㅇ ㅁ"),
-                            actionKey("#", "한/영/123", Action.CYCLE_MODE),
-                            textKey("?", '?'),
-                            actionKey("", "닫기", Action.HIDE)
-                    }
-            };
-        } else if (mode == Mode.ENGLISH) {
-            keys = new Key[][]{
-                    {
-                            digitKey(1, "./:@"),
-                            digitKey(2, shifted ? "ABC" : "abc"),
-                            digitKey(3, shifted ? "DEF" : "def"),
-                            actionKey("", "← 지움", Action.DELETE),
-                            actionKey("", "띄움", Action.SPACE)
-                    },
-                    {
-                            digitKey(4, shifted ? "GHI" : "ghi"),
-                            digitKey(5, shifted ? "JKL" : "jkl"),
-                            digitKey(6, shifted ? "MNO" : "mno"),
-                            actionKey("", shifted ? "⇧ 대문자" : "⇧ 소문자", Action.SHIFT),
-                            actionKey("", "123", Action.SYMBOLS)
-                    },
-                    {
-                            digitKey(7, shifted ? "PQRS" : "pqrs"),
-                            digitKey(8, shifted ? "TUV" : "tuv"),
-                            digitKey(9, shifted ? "WXYZ" : "wxyz"),
-                            textKey("/", '/'),
-                            actionKey("", "입력 ↵", Action.ENTER)
-                    },
-                    {
-                            actionKey("*", "확정·띄움", Action.STAR),
-                            digitKey(0, "띄움·0"),
-                            actionKey("#", "한/영/123", Action.CYCLE_MODE),
-                            textKey("@", '@'),
-                            actionKey("", "닫기", Action.HIDE)
-                    }
-            };
+        keys[0] = characters("1234567890");
+        keys[0][10] = actionKey("지움", Action.DELETE, 1);
+        if (mode == Mode.SYMBOLS) {
+            keys[1] = characters("!@#$%^&*()~");
+            keys[2] = characters("-_=+[]{}\\|`");
+            keys[3] = characters(";:'\",.<>/?₩");
         } else {
-            keys = new Key[][]{
-                    {
-                            digitKey(1, "1"),
-                            digitKey(2, "2"),
-                            digitKey(3, "3"),
-                            actionKey("", "← 지움", Action.DELETE),
-                            actionKey("", "띄움", Action.SPACE)
-                    },
-                    {
-                            digitKey(4, "4"),
-                            digitKey(5, "5"),
-                            digitKey(6, "6"),
-                            textKey(":", ':'),
-                            actionKey("", "한글", Action.LANGUAGE)
-                    },
-                    {
-                            digitKey(7, "7"),
-                            digitKey(8, "8"),
-                            digitKey(9, "9"),
-                            textKey("/", '/'),
-                            actionKey("", "입력 ↵", Action.ENTER)
-                    },
-                    {
-                            actionKey("*", ".:/?-", Action.STAR),
-                            digitKey(0, "0"),
-                            actionKey("#", "한/영/123", Action.CYCLE_MODE),
-                            textKey("-", '-'),
-                            actionKey("", "닫기", Action.HIDE)
-                    }
-            };
+            keys[1] = characters("qwertyuiop@");
+            keys[2] = characters("asdfghjkl.!");
+            keys[3] = characters(" zxcvbnm,-_");
+            keys[3][0] = actionKey(shifted ? "⇧ 켬" : "⇧", Action.SHIFT, 1);
         }
-        row = Math.min(row, keys.length - 1);
-        column = Math.min(column, keys[row].length - 1);
+        String alphabetLabel = alphabet == Mode.KOREAN ? "한글" : "ABC";
+        keys[4] = new Key[]{
+                actionKey(alphabet == Mode.KOREAN ? "ABC" : "한글", Action.LANGUAGE, 2),
+                actionKey(mode == Mode.SYMBOLS ? alphabetLabel : "특수문자", Action.SYMBOLS, 2),
+                actionKey("←", Action.CURSOR_LEFT, 1),
+                actionKey("띄어쓰기", Action.SPACE, 2),
+                actionKey("→", Action.CURSOR_RIGHT, 1),
+                actionKey("확인 ↵", Action.ENTER, 2),
+                actionKey("닫기", Action.HIDE, 1)
+        };
     }
 }

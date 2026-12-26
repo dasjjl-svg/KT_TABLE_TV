@@ -122,7 +122,10 @@ int main(void) {
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+typedef uint8_t u8;
+typedef int16_t s16;
 typedef uint32_t u32;
+typedef long long ktime_t;
 typedef unsigned long snd_pcm_uframes_t;
 #define BIT(n) (1U << (n))
 #define smp_load_acquire(p) (*(p))
@@ -147,6 +150,8 @@ struct ct1105_aiao_chip {
     u32 hw_wptr;
     void *aiao;
     bool hw_tx_started;
+    bool has_audible_pcm;
+    ktime_t last_audible_pcm_kt;
 };
 static int wptr_writes, starts, barriers;
 static u32 published;
@@ -172,17 +177,28 @@ int main(void) {
     memset(hw, 0xff, sizeof(hw));
     assert(TX_CTRL_MUTE_EN == 1);
 
-    ct1105_feed_hw_ring_locked(&c, &r, 0, HW_RING_PRIME_BYTES);
+    ct1105_feed_hw_ring_locked(&c, &r, 0, HW_RING_PRIME_BYTES, 100);
     ct1105_start_primed_tx_locked(&c, 0);
-    assert(!starts && !wptr_writes);
+    assert(!starts && !wptr_writes && !c.has_audible_pcm);
+    /* Near-zero dithering (|s| <= 2) must not mark PCM audible; real samples must. */
+    alsa[0] = 0x0002fffeU; /* L=-2, R=+2 */
+    control.appl_ptr = 1;
+    ct1105_feed_hw_ring_locked(&c, &r, 0, HW_RING_PRIME_BYTES, 111);
+    assert(!c.has_audible_pcm && c.alsa_feed_frame == 1);
+    alsa[0] = 0x12340000U;
+    c.alsa_feed_frame = 0;
+    c.hw_wptr = 0;
+    wptr_writes = barriers = 0;
+    memset(hw, 0xff, sizeof(hw));
     control.appl_ptr = 3;
-    ct1105_feed_hw_ring_locked(&c, &r, 0, HW_RING_PRIME_BYTES);
+    ct1105_feed_hw_ring_locked(&c, &r, 0, HW_RING_PRIME_BYTES, 222);
+    assert(c.has_audible_pcm && c.last_audible_pcm_kt == 222);
     assert(published == 12 && c.alsa_feed_frame == 3 && hw[3] == UINT32_MAX);
     assert(!memcmp(hw, alsa, 12));
     ct1105_start_primed_tx_locked(&c, 0);
     ct1105_start_primed_tx_locked(&c, 0);
     assert(starts == 1);
-    ct1105_feed_hw_ring_locked(&c, &r, 0, HW_RING_TARGET_AHEAD);
+    ct1105_feed_hw_ring_locked(&c, &r, 0, HW_RING_TARGET_AHEAD, 223);
     assert(wptr_writes == 1);
 
     /* Full ALSA buffer whose end offset equals its start; also wrap both
@@ -190,7 +206,7 @@ int main(void) {
     c.alsa_feed_frame = 248;
     c.hw_wptr = HW_RING_BYTES - 12;
     control.appl_ptr = 56;
-    ct1105_feed_hw_ring_locked(&c, &r, HW_RING_BYTES - 12, HW_RING_TARGET_AHEAD);
+    ct1105_feed_hw_ring_locked(&c, &r, HW_RING_BYTES - 12, HW_RING_TARGET_AHEAD, 300);
     assert(c.alsa_feed_frame == 56 && published == 244);
     for (unsigned i = 0; i < 64; ++i)
         assert(hw[(HW_RING_BYTES / 4 - 3 + i) % (HW_RING_BYTES / 4)] == alsa[(56 + i) % 64]);
@@ -199,14 +215,14 @@ int main(void) {
     c.alsa_feed_frame = 0;
     c.hw_wptr = 12;
     control.appl_ptr = 40;
-    ct1105_feed_hw_ring_locked(&c, &r, 4, 12);
+    ct1105_feed_hw_ring_locked(&c, &r, 4, 12, 400);
     assert(c.hw_wptr == 16 && c.alsa_feed_frame == 1);
     int count = wptr_writes;
     control.appl_ptr = 0; /* stale or rewound behind the published cursor */
-    ct1105_feed_hw_ring_locked(&c, &r, 16, 12);
+    ct1105_feed_hw_ring_locked(&c, &r, 16, 12, 401);
     assert(wptr_writes == count);
     control.appl_ptr = r.boundary + 1;
-    ct1105_feed_hw_ring_locked(&c, &r, 16, 12);
+    ct1105_feed_hw_ring_locked(&c, &r, 16, 12, 402);
     assert(wptr_writes == count);
 
     /* Stream across multiple complete 64 KiB DMA rings. The application may
@@ -223,7 +239,7 @@ int main(void) {
         control.appl_ptr = accepted % r.boundary;
         u32 read_pos = (consumed * 4) % HW_RING_BYTES;
         u32 write_before = c.hw_wptr;
-        ct1105_feed_hw_ring_locked(&c, &r, read_pos, HW_RING_TARGET_AHEAD);
+        ct1105_feed_hw_ring_locked(&c, &r, read_pos, HW_RING_TARGET_AHEAD, 500 + tick);
         copied += ((c.hw_wptr - write_before) & (HW_RING_BYTES - 1)) / 4;
         assert(consumed <= copied && copied <= accepted);
         unsigned drain = min2((tick * 11) % 27, copied - consumed);

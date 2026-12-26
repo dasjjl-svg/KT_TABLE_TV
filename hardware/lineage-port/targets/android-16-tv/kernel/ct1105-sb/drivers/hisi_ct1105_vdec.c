@@ -3,7 +3,7 @@
  * Native HiSilicon Hi3798CV200 Stateless Hardware Video Decoder (HiVDHV400R003)
  * Kernel Foundation Driver for Kaonmedia CT1105-SB (ACK 6.12)
  *
- * Verified against stock mmcblk0p18.analysis.elf (VFMW v5.0 / HiVDHV400R003):
+ * CT1105-SB register layout (VFMW v5.0 / HiVDHV400R003):
  *   - MMIO: 0xf8c30000..0xf8c3ffff (MFDE +0x0000, SCD +0xc000, SMMU +0xf000)
  *   - IRQ:  GIC SPI 95 (Linux NS VDH frame-completion interrupt)
  *   - CRG:  PERI_CRG30 (0xf8a22078) clock/reset + PERI_CRG93 (0xf8a22174) rst_ok
@@ -115,6 +115,8 @@
 #define VDH_AXI_DEFAULT_VAL		0xaaaaaaaaU
 
 /* SCD global wrapper registers (offset +0xc000) */
+#define SCD_REG_AVS_FLAG		0xc000U
+#define SCD_REG_VDH_SELRST		0xc008U
 #define SCD_REG_EMAR_ID			0xc004U
 #define SCD_EMAR_ID_INIT_VAL		0x0001a1f7U
 #define SCD_REG_VDH_CK_GT		0xc00cU
@@ -229,41 +231,29 @@ struct ct1105_vdec_frame_req {
 #define CT1105_VDEC_IOC_WRITE_AUX	_IOW(CT1105_VDEC_IOC_MAGIC, 0x03, struct ct1105_vdec_aux_io)
 #define CT1105_VDEC_IOC_READ_AUX	_IOWR(CT1105_VDEC_IOC_MAGIC, 0x04, struct ct1105_vdec_aux_io)
 #define CT1105_VDEC_IOC_DETILE_NV21	_IOW(CT1105_VDEC_IOC_MAGIC, 0x05, struct ct1105_vdec_detile_req)
+/* Separate ioctl keeps the existing 24-byte GET_CAPS ABI intact. */
+#define CT1105_VDEC_FEATURE_HEVC_CONTINUOUS 1U
+#define CT1105_VDEC_IOC_GET_FEATURES _IOR(CT1105_VDEC_IOC_MAGIC, 0x07, __u32)
 #define CT1105_VDEC_IOC_SUBMIT_FRAME	_IOWR(CT1105_VDEC_IOC_MAGIC, 0x06, struct ct1105_vdec_frame_req)
 
 /*
- * Exact Hi3798CV200 64x16 tile row-swizzle tables from stock
- * HiSTBLinuxV100R005C00SPC041B020 omxvdec_v2.0/row_map_table.h.
+ * A tile stores groups of four even or odd scanlines. The two low bits
+ * select a row in that group. Strip and tile parity select the group.
  */
-static const u8 ct1105_row_map_y[2][4][16] = {
-	{
-		{  0,  8,  1,  9,  2, 10,  3, 11,  4, 12,  5, 13,  6, 14,  7, 15 },
-		{ 12,  0, 13,  1, 14,  2, 15,  3,  8,  4,  9,  5, 10,  6, 11,  7 },
-		{  4, 12,  5, 13,  6, 14,  7, 15,  0,  8,  1,  9,  2, 10,  3, 11 },
-		{  8,  4,  9,  5, 10,  6, 11,  7, 12,  0, 13,  1, 14,  2, 15,  3 },
-	},
-	{
-		{  8,  0,  9,  1, 10,  2, 11,  3, 12,  4, 13,  5, 14,  6, 15,  7 },
-		{  0, 12,  1, 13,  2, 14,  3, 15,  4,  8,  5,  9,  6, 10,  7, 11 },
-		{ 12,  4, 13,  5, 14,  6, 15,  7,  8,  0,  9,  1, 10,  2, 11,  3 },
-		{  4,  8,  5,  9,  6, 10,  7, 11,  0, 12,  1, 13,  2, 14,  3, 15 },
-	},
-};
+static inline u32 ct1105_row_map_y(u32 strip, u32 tile, u32 row)
+{
+	u32 bank = (row ^ strip ^ tile) & 1U;
+	u32 half = ((row >> 3) ^ (tile >> 1) ^ (bank & tile)) & 1U;
 
-static const u8 ct1105_row_map_uv[2][4][8] = {
-	{
-		{ 0, 4, 1, 5, 2, 6, 3, 7 },
-		{ 4, 0, 5, 1, 6, 2, 7, 3 },
-		{ 4, 0, 5, 1, 6, 2, 7, 3 },
-		{ 0, 4, 1, 5, 2, 6, 3, 7 },
-	},
-	{
-		{ 4, 0, 5, 1, 6, 2, 7, 3 },
-		{ 0, 4, 1, 5, 2, 6, 3, 7 },
-		{ 0, 4, 1, 5, 2, 6, 3, 7 },
-		{ 4, 0, 5, 1, 6, 2, 7, 3 },
-	},
-};
+	return (bank << 3) | (half << 2) | ((row >> 1) & 3U);
+}
+
+static inline u32 ct1105_row_map_uv(u32 strip, u32 tile, u32 row)
+{
+	u32 bank = (row ^ strip ^ tile ^ (tile >> 1)) & 1U;
+
+	return (bank << 2) | ((row >> 1) & 3U);
+}
 
 struct ct1105_vdec_dev {
 	struct device *dev;
@@ -320,7 +310,7 @@ static int ct1105_vdec_detile_nv21_to_nv12(const u8 *src_y, const u8 *src_uv,
 
 		for (x = 0; x < width; x += 64U) {
 			u32 tile_x = (x / 64U) & 3U;
-			u32 mapped = ct1105_row_map_y[tile_y][tile_x][src_idx];
+			u32 mapped = ct1105_row_map_y(tile_y, tile_x, src_idx);
 			const u8 *tile_row = strip + (size_t)(x / 64U) * 1024U +
 					     (size_t)mapped * 64U;
 			u32 copy_len = min(64U, width - x);
@@ -338,7 +328,7 @@ static int ct1105_vdec_detile_nv21_to_nv12(const u8 *src_y, const u8 *src_uv,
 
 		for (x = 0; x < width; x += 64U) {
 			u32 tile_x = (x / 64U) & 3U;
-			u32 mapped = ct1105_row_map_uv[tile_y][tile_x][src_idx];
+			u32 mapped = ct1105_row_map_uv(tile_y, tile_x, src_idx);
 			const u8 *tile_row = strip + (size_t)(x / 64U) * 512U +
 					     (size_t)mapped * 64U;
 			u32 copy_len = min(64U, width - x);
@@ -469,6 +459,19 @@ static irqreturn_t ct1105_vdec_isr(int irq, void *data)
 	writel_relaxed(int_sta, vdec->base + VDH_INT_STATE);
 	complete(&vdec->irq_done);
 	return IRQ_HANDLED;
+}
+
+/* V400R003 PrepareDec selects per-picture hardware reset for HEVC.
+ * With SELRST clear even repeated identical IDRs alternate between two
+ * reconstructions despite reporting DEC_OVER. Keep the context powered,
+ * preserve reference DMA-BUFs and program this before VDH_START.
+ */
+static inline void ct1105_vdec_select_picture(struct ct1105_vdec_dev *vdec, u32 std)
+{
+	if (std == CT1105_VDEC_STD_HEVC)
+		writel(0U, vdec->base + SCD_REG_AVS_FLAG);
+	writel(std == CT1105_VDEC_STD_HEVC ? 1U : 0U,
+	       vdec->base + SCD_REG_VDH_SELRST);
 }
 
 static int ct1105_vdec_pin_dmabuf(struct ct1105_vdec_dev *vdec, int fd,
@@ -916,6 +919,7 @@ static int ct1105_vdec_submit_frame(struct ct1105_vdec_ctx *ctx,
 	vdec->last_vdh_state = 0;
 
 	writel(SMMU_SCR_GLB_BYPASS, vdec->base + VDH_SMMU_SCR);
+	ct1105_vdec_select_picture(vdec, req->video_standard);
 	writel((req->width <= 4096U) ? 1U : 0U, vdec->base + SCD_REG_EMAR_ID);
 	writel((req->video_standard == CT1105_VDEC_STD_HEVC) ? 0U : 3U,
 	       vdec->base + SCD_REG_VDH_CK_GT);
@@ -1028,6 +1032,8 @@ static long ct1105_vdec_ioctl(struct file *filp, unsigned int cmd, unsigned long
 	int ret;
 
 	switch (cmd) {
+	case CT1105_VDEC_IOC_GET_FEATURES:
+		return put_user(CT1105_VDEC_FEATURE_HEVC_CONTINUOUS, (__u32 __user *)uarg);
 	case CT1105_VDEC_IOC_GET_CAPS: {
 		struct ct1105_vdec_caps caps = {
 			.hw_version = VDEC_HW_VERSION,

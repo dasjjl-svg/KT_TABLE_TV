@@ -1,16 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.ct1105.input.tv" android:versionCode="5" android:versionName="0.5">
+    package="org.ct1105.input.tv" android:versionCode="13" android:versionName="0.13">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
-    <application android:label="리모컨 천지인 입력" android:icon="@drawable/ic_launcher" android:allowBackup="false"
+    <application android:label="테이블 TV 키보드" android:icon="@drawable/ic_launcher" android:allowBackup="false"
         android:supportsRtl="true" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
-        <service android:name=".RemoteHangulService" android:label="리모컨 천지인 입력"
+        <service android:name=".RemoteHangulService" android:label="테이블 TV 키보드"
             android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
             <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/input_method" />
         </service>
-        <activity android:name=".SetupActivity" android:exported="true" />
     </application>
 </manifest>

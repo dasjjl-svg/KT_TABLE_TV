@@ -1,0 +1,5 @@
+<resources>
+    <!-- Status 30 during SAE reconnect maps to AP_UNABLE_TO_HANDLE_NEW_STA.
+         Allow two retries before the initial BSSID block. Keep all durations. -->
+    <integer name="config_wifiBssidBlocklistMonitorApUnableToHandleNewStaThreshold">3</integer>
+</resources>

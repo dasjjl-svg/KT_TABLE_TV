@@ -1,23 +1,37 @@
 package org.ct1105.input.tv;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
+import android.graphics.Path;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityManager;
 
 final class RemoteKeyboardView extends View {
     interface Activate { void accept(KeyboardModel.Key key); }
     interface KeyHandler { boolean handle(int code, KeyEvent event); }
 
+    private static final int ROWS = KeyboardModel.ROWS;
+    private static final int COLS = KeyboardModel.UNITS;
+
     private final KeyboardModel model;
     private final Activate activate;
     private final KeyHandler handler;
+    private final AccessibilityManager accessibilityManager;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint.FontMetrics metrics = new Paint.FontMetrics();
+    private final Path glyph = new Path();
+    private final RectF highlight = new RectF();
+    private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    private int lastIndex = -1;
+    private long lastMove, focusStart;
+    private final RectF[] cellBounds = new RectF[ROWS * COLS];
     private final float density;
     private final float scaledDensity;
     private int touchRow = -1;
@@ -28,138 +42,223 @@ final class RemoteKeyboardView extends View {
         this.model = model;
         this.activate = activate;
         this.handler = handler;
+        this.accessibilityManager =
+                (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        for (int i = 0; i < cellBounds.length; i++) {
+            cellBounds[i] = new RectF();
+        }
         density = getResources().getDisplayMetrics().density;
         scaledDensity = getResources().getDisplayMetrics().scaledDensity;
         setFocusable(true);
         setFocusableInTouchMode(true);
         setClickable(true);
-        setBackgroundColor(0xF20D1118);
+        setBackgroundColor(KeyboardStyle.BACKGROUND);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 
     void refresh() {
-        KeyboardModel.Key sel = model.selected();
-        setContentDescription("천지인 키패드, " + sel.label + ", 확인 또는 숫자키로 입력");
+        int index = model.isKeypadFocused() ? model.row() * COLS + model.column() : -1;
+        if (index != lastIndex) {
+            long now = SystemClock.uptimeMillis();
+            // Always move the highlight on the input frame. Skip its short settling
+            // animation during repeats, on software rendering and with motion disabled.
+            focusStart = index >= 0 && lastIndex >= 0 && now - lastMove >= 160
+                    && isHardwareAccelerated() && ValueAnimator.areAnimatorsEnabled() ? now : 0;
+            lastMove = now;
+            lastIndex = index;
+        }
+        if (accessibilityManager != null && accessibilityManager.isEnabled()) {
+            KeyboardModel.Key sel = model.selected();
+            setContentDescription(sel.label);
+        }
         invalidate();
     }
 
     @Override
     protected void onMeasure(int width, int height) {
-        setMeasuredDimension(MeasureSpec.getSize(width), resolveSize((int) (172 * density), height));
+        setMeasuredDimension(MeasureSpec.getSize(width), resolveSize((int) (195 * density), height));
     }
 
-    private float headerHeight() {
-        return 22 * density;
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        recomputeCellBounds(w, h);
     }
 
-    private float panelWidth() {
-        return Math.min(getWidth() - 16 * density, 580 * density);
-    }
-
-    private float panelLeft() {
-        return Math.max(8 * density, (getWidth() - panelWidth()) / 2f);
+    private void recomputeCellBounds(int w, int h) {
+        float panelWidth = Math.max(0f, Math.min(w - 16 * density, 820 * density));
+        float left = (w - panelWidth) * .5f;
+        float unit = panelWidth / COLS;
+        float top = Math.min(h * .04f, 7 * density);
+        float cellH = (h - 2 * top) / ROWS;
+        float gap = Math.min(2.5f * density, Math.min(cellH, unit) * .08f);
+        for (int r = 0; r < model.rowCount(); r++) {
+            float x = left;
+            for (int c = 0; c < model.columnCount(r); c++) {
+                float end = x + unit * model.key(r, c).units;
+                cell(r, c).set(x + gap, top + r * cellH + gap,
+                        end - gap, top + (r + 1) * cellH - gap);
+                x = end;
+            }
+        }
     }
 
     private RectF cell(int row, int column) {
-        float leftBase = panelLeft();
-        float widthTotal = panelWidth();
-        // Columns 0..2 (3x4 numeric pad) get slightly wider proportion than action columns 3..4
-        float[] weights = new float[]{1.18f, 1.18f, 1.18f, 0.98f, 0.98f};
-        float weightSum = 5.50f;
-        float xStart = leftBase;
-        for (int c = 0; c < column; c++) {
-            xStart += widthTotal * (weights[c] / weightSum);
-        }
-        float cellW = widthTotal * (weights[column] / weightSum);
-        float bottomPad = 6 * density;
-        float cellH = (getHeight() - headerHeight() - bottomPad) / model.rowCount();
-        float gap = 2.5f * density;
-        float extraLeftGap = (column == 3) ? 4 * density : 0f;
-        return new RectF(
-                xStart + gap + extraLeftGap,
-                headerHeight() + row * cellH + gap,
-                xStart + cellW - gap,
-                headerHeight() + (row + 1) * cellH - gap
-        );
+        return cellBounds[row * COLS + column];
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-
-        // Subtle top separator line
+        float outset = 0;
+        if (focusStart != 0) {
+            float t = (SystemClock.uptimeMillis() - focusStart) / 76f;
+            if (t < 1f) {
+                outset = 1.6f * density * (1 - t) * (1 - t);
+                postInvalidateOnAnimation();
+            } else {
+                focusStart = 0;
+            }
+        }
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF253044);
-        canvas.drawRect(0, 0, getWidth(), 1.5f * density, paint);
-
-        String modeLabel = model.mode() == KeyboardModel.Mode.KOREAN
-                ? "천지인 한글"
-                : (model.mode() == KeyboardModel.Mode.ENGLISH ? "영문 (ABC)" : "숫자·기호 (123)");
-        paint.setColor(0xFF9FB0C7);
-        paint.setTypeface(Typeface.DEFAULT_BOLD);
-        paint.setTextAlign(Paint.Align.LEFT);
-        paint.setTextSize(11.5f * scaledDensity);
-        String navHint = model.isKeypadFocused()
-                ? "방향키+확인 입력  ·  맨 위 ▲ / 맨 아래 ▼: 입력칸·버튼 이동"
-                : "리모컨 숫자키(0~9, *, #) 바로 입력  ·  확인(OK): 화면 키패드 선택";
-        canvas.drawText(
-                modeLabel + "  ·  " + navHint,
-                panelLeft() + 4 * density,
-                15.5f * density,
-                paint
-        );
-
+        paint.setColor(KeyboardStyle.KEY);
+        canvas.drawRect(0, 0, getWidth(), density, paint);
         for (int row = 0; row < model.rowCount(); row++) {
             for (int column = 0; column < model.columnCount(row); column++) {
                 RectF rect = cell(row, column);
+                if (rect.isEmpty()) continue;
+                boolean active = model.isKeypadFocused() && row == model.row() && column == model.column();
                 KeyboardModel.Key key = model.key(row, column);
-                boolean selected = model.isKeypadFocused() && (row == model.row() && column == model.column());
-                boolean isEnter = (key.action == KeyboardModel.Action.ENTER);
-                boolean isNumericPad = (column < 3);
-
+                boolean primary = key.action == KeyboardModel.Action.ENTER
+                        || (key.action == KeyboardModel.Action.SHIFT && model.shifted());
+                boolean text = key.action == KeyboardModel.Action.TEXT;
+                int background = active ? KeyboardStyle.FOCUS : primary ? KeyboardStyle.ACCENT
+                        : text ? KeyboardStyle.KEY : KeyboardStyle.FUNCTION;
+                int foreground = active || primary ? KeyboardStyle.INK
+                        : row == 0 && text ? KeyboardStyle.SECONDARY : KeyboardStyle.TEXT;
                 paint.setStyle(Paint.Style.FILL);
-                if (selected) {
-                    paint.setColor(0xFF2D3B55);
-                } else if (isEnter) {
-                    paint.setColor(0xFF1A3352);
-                } else if (isNumericPad) {
-                    paint.setColor(0xFF161C27);
-                } else {
-                    paint.setColor(0xFF121620);
-                }
-                canvas.drawRoundRect(rect, 6 * density, 6 * density, paint);
-
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth((selected ? 2.2f : 1f) * density);
-                paint.setColor(selected ? Color.WHITE : (isEnter ? 0xFF3A6EA5 : 0xFF283246));
-                canvas.drawRoundRect(rect, 6 * density, 6 * density, paint);
-
-                paint.setStyle(Paint.Style.FILL);
-                if (key.badge != null && !key.badge.isEmpty()) {
-                    paint.setColor(0xFF7CC4FF);
-                    paint.setTypeface(Typeface.DEFAULT_BOLD);
-                    paint.setTextAlign(Paint.Align.LEFT);
-                    paint.setTextSize(11f * scaledDensity);
-                    canvas.drawText(key.badge, rect.left + 7 * density, rect.top + 13.5f * density, paint);
-                }
-
-                paint.setColor(Color.WHITE);
-                paint.setTypeface(Typeface.DEFAULT_BOLD);
-                paint.setTextAlign(Paint.Align.CENTER);
-                boolean compactText = key.label.length() >= 4 || column >= 3;
-                paint.setTextSize((compactText ? 13f : 16.5f) * scaledDensity);
-                Paint.FontMetrics metrics = paint.getFontMetrics();
-                float centerX = (key.badge != null && !key.badge.isEmpty())
-                        ? rect.centerX() + 5 * density
-                        : rect.centerX();
-                canvas.drawText(
-                        key.label,
-                        centerX,
-                        rect.centerY() - (metrics.ascent + metrics.descent) / 2f,
-                        paint
-                );
+                paint.setColor(background);
+                highlight.set(rect);
+                if (active) highlight.inset(-outset, -outset);
+                float radius = Math.min(10 * density, rect.height() * .35f);
+                canvas.drawRoundRect(highlight, radius, radius, paint);
+                paint.setColor(foreground);
+                paint.setTypeface(active || primary ? Typeface.DEFAULT_BOLD : medium);
+                drawKey(canvas, key, rect, row);
             }
         }
+    }
+
+    private void drawKey(Canvas c, KeyboardModel.Key key, RectF rect, int row) {
+        float cx = rect.centerX(), cy = rect.centerY();
+        switch (key.action) {
+            case TEXT:
+                drawLabel(c, key.label, rect, cx, row == 0 ? 16.5f : 19f);
+                return;
+            case SYMBOLS:
+            case SPACE:
+                drawLabel(c, key.label, rect, cx, 14f);
+                return;
+            case ENTER:
+            case LANGUAGE:
+                String text = key.action == KeyboardModel.Action.ENTER ? "확인" : key.label;
+                // A narrow floating keyboard keeps the label at a readable size.
+                if (rect.width() < 82 * density) {
+                    drawLabel(c, text, rect, cx, 14f);
+                    return;
+                }
+                float width = drawLabel(c, text, rect, cx + 12 * density, 15f);
+                cx -= (width + 5 * density) / 2f;
+                break;
+            default:
+                break;
+        }
+
+        // Construct line symbols in a common 24-unit square, with no dependency
+        // on the device's optional symbol fonts. Keep key.label for accessibility.
+        float unit = Math.min(density, Math.min(rect.height(), rect.width()) / 28f);
+        c.save();
+        c.translate(cx, cy);
+        c.scale(unit, unit);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1.9f);
+        glyph.rewind();
+        switch (key.action) {
+            case DELETE:
+                glyph.moveTo(-11, 0);
+                glyph.lineTo(-5, -7);
+                glyph.lineTo(8, -7);
+                glyph.quadTo(10, -7, 10, -5);
+                glyph.lineTo(10, 5);
+                glyph.quadTo(10, 7, 8, 7);
+                glyph.lineTo(-5, 7);
+                glyph.close();
+                c.drawLine(-1, -3, 5, 3, paint);
+                c.drawLine(-1, 3, 5, -3, paint);
+                break;
+            case SHIFT:
+                glyph.moveTo(0, -9);
+                glyph.lineTo(-9, 0);
+                glyph.lineTo(-4, 0);
+                glyph.lineTo(-4, 7);
+                glyph.lineTo(4, 7);
+                glyph.lineTo(4, 0);
+                glyph.lineTo(9, 0);
+                glyph.close();
+                if (model.shifted()) paint.setStyle(Paint.Style.FILL_AND_STROKE);
+                break;
+            case CURSOR_LEFT:
+            case CURSOR_RIGHT:
+                if (key.action == KeyboardModel.Action.CURSOR_RIGHT) c.scale(-1, 1);
+                c.drawLine(-8, 0, 8, 0, paint);
+                glyph.moveTo(-2, -6);
+                glyph.lineTo(-8, 0);
+                glyph.lineTo(-2, 6);
+                break;
+            case LANGUAGE:
+                paint.setStrokeWidth(1.5f);
+                c.drawCircle(0, 0, 8, paint);
+                c.drawOval(-3.5f, -8, 3.5f, 8, paint);
+                c.drawLine(-8, 0, 8, 0, paint);
+                break;
+            case ENTER:
+                glyph.moveTo(8, -6);
+                glyph.lineTo(8, 0);
+                glyph.quadTo(8, 3, 5, 3);
+                glyph.lineTo(-8, 3);
+                glyph.moveTo(-3, -2);
+                glyph.lineTo(-8, 3);
+                glyph.lineTo(-3, 8);
+                break;
+            case HIDE:
+                c.drawRoundRect(-10, -8, 10, 3, 2, 2, paint);
+                for (int x = -6; x <= 6; x += 4) c.drawPoint(x, -4, paint);
+                c.drawLine(-4, -1, 4, -1, paint);
+                glyph.moveTo(-4, 7);
+                glyph.lineTo(0, 10);
+                glyph.lineTo(4, 7);
+                break;
+            default:
+                break;
+        }
+        if (!glyph.isEmpty()) c.drawPath(glyph, paint);
+        c.restore();
+    }
+
+    private float drawLabel(Canvas c, String label, RectF rect, float x, float sp) {
+        paint.setTextSize(Math.min(sp * scaledDensity, rect.height() * .68f));
+        float width = paint.measureText(label);
+        float available = Math.max(1, rect.width() - 8 * density - 2 * Math.abs(x - rect.centerX()));
+        if (width > available) {
+            paint.setTextSize(paint.getTextSize() * available / width);
+            width = available;
+        }
+        paint.getFontMetrics(metrics);
+        c.drawText(label, x, rect.centerY() - (metrics.ascent + metrics.descent) / 2f, paint);
+        return width;
     }
 
     @Override

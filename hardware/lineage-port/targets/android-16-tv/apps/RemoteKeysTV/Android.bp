@@ -1,0 +1,9 @@
+android_app {
+    name: "RemoteKeysTV",
+    srcs: ["src/**/*.java"],
+    certificate: "platform",
+    platform_apis: true,
+    system_ext_specific: true,
+    min_sdk_version: "36",
+    target_sdk_version: "36",
+}

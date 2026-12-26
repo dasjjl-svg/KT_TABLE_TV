@@ -57,7 +57,7 @@ def main():
     run([JDK / "javac", "--release", "8", "-encoding", "UTF-8", "-d", test_classes,
          "-classpath", test_classpath, *sorted((APP / "tests").glob("*.java"))])
     test_output = "\n".join(run([JDK / "java", "-cp", test_classpath, test]).strip() for test in
-                            ("ChunjiinComposerTest", "org.ct1105.input.tv.KeyRoutingTest"))
+                            ("org.ct1105.input.tv.QwertyInputTest", "org.ct1105.input.tv.KeyRoutingTest"))
     dex = build / "dex"
     dex.mkdir()
     run([

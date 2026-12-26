@@ -1,5 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Populate measured-frame-rate limits from device CTS video performance runs. -->
 <MediaCodecs>
-    <Decoders />
+    <Decoders>
+        <MediaCodec name="c2.ct1105.avc.decoder" type="video/avc" update="true">
+            <Limit name="measured-frame-rate-320x240" range="240-280" />
+            <Limit name="measured-frame-rate-720x480" range="140-170" />
+            <Limit name="measured-frame-rate-1280x720" range="90-110" />
+            <Limit name="measured-frame-rate-1920x1080" range="60-68" />
+        </MediaCodec>
+        <MediaCodec name="c2.ct1105.hevc.decoder" type="video/hevc" update="true">
+            <Limit name="measured-frame-rate-352x288" range="220-260" />
+            <Limit name="measured-frame-rate-640x360" range="140-170" />
+            <Limit name="measured-frame-rate-1280x720" range="72-86" />
+            <Limit name="measured-frame-rate-1920x1080" range="60-66" />
+        </MediaCodec>
+        <MediaCodec name="c2.ct1105.vp9.decoder" type="video/x-vnd.on2.vp9" update="true">
+            <Limit name="measured-frame-rate-320x180" range="240-280" />
+            <Limit name="measured-frame-rate-640x360" range="140-170" />
+            <Limit name="measured-frame-rate-1280x720" range="80-96" />
+            <Limit name="measured-frame-rate-1920x1080" range="60-66" />
+        </MediaCodec>
+        <MediaCodec name="c2.android.av1-dav1d.decoder" type="video/av01" update="true">
+            <Limit name="measured-frame-rate-352x288" range="180-220" />
+            <Limit name="measured-frame-rate-640x360" range="100-120" />
+            <Limit name="measured-frame-rate-1280x720" range="54-62" />
+            <Limit name="measured-frame-rate-1920x1080" range="10-12" />
+        </MediaCodec>
+    </Decoders>
 </MediaCodecs>

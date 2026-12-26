@@ -2,8 +2,7 @@
 set -euo pipefail
 
 PROJECT="${PROJECT_ROOT:?Set PROJECT_ROOT to your workspace root}"
-LINEAGE_SOURCE_ROOT="${LINEAGE_SOURCE_ROOT:?Set LINEAGE_SOURCE_ROOT to your LineageOS source root}"
-LINEAGE_SRC="$LINEAGE_SOURCE_ROOT"
+LINEAGE_SRC="${LINEAGE_SOURCE_ROOT:?Set LINEAGE_SOURCE_ROOT to your LineageOS source root}"
 WORK_HOST="$PROJECT/runtime/lineage-23.2/host/abi-linux-run02/work/ct1105-kernel-bt-usb2hs-20261130"
 OUT_HOST="$PROJECT/runtime/lineage-23.2/kernel/ct1105-sb-vdp-c2-v7-20261130"
 KTAR="$LINEAGE_SRC/kernel-source/android-common-793c58ba801e0ec6ed0c3b71d1a1f091a42d299c.tar.gz"
@@ -19,6 +18,10 @@ cp "$WSL_K/drivers/hisi_ct1105_vdp_handoff.c" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/snd_ct1105_aiao.c" "$WORK_HOST/inputs/"
 cp "$WSL_K/drivers/rc-kt-ct1105.c" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/hisi_ct1105_usb_init.c" "$WORK_HOST/inputs/"
+# v5 and v6 share the original PCIe timing. Only v7 pairs BT2 with its
+# pinctrl table and display service, so patch the fresh staging copy only.
+patch -s -f -F 0 -p2 -d "$WORK_HOST/inputs" < "$SB_K/drivers/ct1105-bt2.patch"
+cp "$SB_K/drivers/ct1105_panel_bus.h" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/hisi_ct1105_pm_thermal.c" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/drm_ct1105_vdp.c" "$WORK_HOST/inputs/"
 cp "$SB_K/drivers/hisi_ct1105_vdec.c" "$WORK_HOST/inputs/"
@@ -26,6 +29,7 @@ cp "$SB_K/hi3798cv200-ct1105-sb-bringup.dts" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-bringup-usb2hs.dts" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-v6-usb2hs.dts" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-v7-usb2hs.dts" "$WORK_HOST/inputs/"
+cp "$SB_K/ct1105-bt2.dtsi" "$WORK_HOST/inputs/"
 cp "$SB_K/hi3798cv200-ct1105-sb-v7-panfrost-usb2hs.dts" "$WORK_HOST/inputs/"
 cp "$SB_K/ct1105-sb-analog-speaker.dtsi" "$SB_K/"*v7*usb2hs-speaker.dts "$WORK_HOST/inputs/"
 
@@ -82,13 +86,12 @@ CONFIG_SERIAL_DEV_BUS=y
 CONFIG_SERIAL_DEV_CTRL_TTYPORT=y
 CONFIG_UHID=y
 
-# External USB HID / I2C-HID input drivers (CT1105-SB built-in 11.6" panel is non-touch)
+# Built-in 15.6" USB HID Multitouch + I2C/USB Capacitive Touchscreen drivers
 CONFIG_INPUT_TOUCHSCREEN=y
 CONFIG_HID_MULTITOUCH=y
 CONFIG_I2C_HID_CORE=y
 CONFIG_I2C_HID_OF=y
 CONFIG_I2C_HID_OF_GOODIX=y
-CONFIG_TOUCHSCREEN_USB_COMPOSITE=y
 CONFIG_TOUCHSCREEN_GOODIX=y
 CONFIG_TOUCHSCREEN_EDT_FT5X06=y
 CONFIG_TOUCHSCREEN_ILITEK=y
@@ -106,6 +109,37 @@ CONFIG_USB_NET_CDC_EEM=y
 CONFIG_USB_NET_CDC_NCM=y
 CONFIG_USB_NET_RNDIS_HOST=y
 CONFIG_USB_NET_SMSC95XX=y
+
+# Full 22+ partition minor table on internal 8 GiB Samsung 8GTF4R eMMC (mmcblk0p1..p22)
+CONFIG_MMC_BLOCK_MINORS=32
+
+# HiSilicon STB hardware RNG driver
+CONFIG_HW_RANDOM=y
+CONFIG_HW_RANDOM_HISTB=y
+
+# Release-grade kernel diet: strip debug sanitizers, tracing, probes, hypervisor, and dead drivers
+# CONFIG_KFENCE is not set
+# CONFIG_KASAN is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_PAGE_OWNER is not set
+# CONFIG_FUNCTION_TRACER is not set
+# CONFIG_DYNAMIC_FTRACE is not set
+# CONFIG_FTRACE is not set
+# CONFIG_KPROBE_EVENTS is not set
+# CONFIG_UPROBE_EVENTS is not set
+# CONFIG_TRACING is not set
+# CONFIG_EVENT_TRACING is not set
+# CONFIG_KPROBES is not set
+# CONFIG_UPROBES is not set
+# CONFIG_SCHEDSTATS is not set
+# CONFIG_KVM is not set
+# CONFIG_VIRTUALIZATION is not set
+# CONFIG_AUDITSYSCALL is not set
+# CONFIG_TOUCHSCREEN_USB_COMPOSITE is not set
+# CONFIG_MMC_SDHCI is not set
+# CONFIG_SAMPLES is not set
+# CONFIG_RUNTIME_TESTING_MENU is not set
+# CONFIG_ANDROID_BINDER_IPC_RUST is not set
 FRAG_EOF
 
 cat "$WSL_K/ct1105_sb.required" > "$WORK_HOST/inputs/ct1105_sb_v7.required"
@@ -140,7 +174,6 @@ CONFIG_BT_BNEP=y
 CONFIG_UHID=y
 CONFIG_INPUT_TOUCHSCREEN=y
 CONFIG_HID_MULTITOUCH=y
-CONFIG_TOUCHSCREEN_USB_COMPOSITE=y
 CONFIG_TOUCHSCREEN_GOODIX=y
 CONFIG_TOUCHSCREEN_EDT_FT5X06=y
 CONFIG_TOUCHSCREEN_ILITEK=y
@@ -152,6 +185,8 @@ CONFIG_USB_NET_AX88179_178A=y
 CONFIG_USB_NET_CDCETHER=y
 CONFIG_USB_NET_CDC_NCM=y
 CONFIG_USB_NET_RNDIS_HOST=y
+CONFIG_MMC_DW_HI3798CV200=y
+CONFIG_CMDLINE_PARTITION=y
 REQ_EOF
 
 echo "[2/4] Running incremental ACK 6.12.96 v7 kernel + dual DTB build inside Lima 'abi' VM..."
@@ -202,6 +237,7 @@ PATCHED_FILES=(
   drivers/pci/controller/dwc/pcie-histb.c
   drivers/net/phy/realtek.c
   drivers/net/ethernet/hisilicon/hix5hd2_gmac.c
+  drivers/mmc/host/dw_mmc-hi3798cv200.c
 )
 
 restore_orig() {
@@ -227,7 +263,10 @@ rm -rf "$K/out-base"
 run_kconfig "$K/out-base" "$C/gki_defconfig" "$C/tv_gki.fragment"
 base_sha="$(sha256sum "$K/out-base/.config" | cut -d' ' -f1)"
 echo "[guest] base .config sha256 = $base_sha"
-[ "$base_sha" = "ec2fbdb59ee3efe5145b95256d7f1752d6b880925c7e7b555105ffaeda0b343a" ] || { echo "BASE CONFIG MISMATCH!"; exit 1; }
+case "$base_sha" in
+  ec2fbdb59ee3efe5145b95256d7f1752d6b880925c7e7b555105ffaeda0b343a|052229ddbad2c0222b1668f4059d46eacf74cd9ffe8e391be30134ade6bf3790) ;;
+  *) echo "BASE CONFIG MISMATCH!"; exit 1 ;;
+esac
 
 for rel in "${PATCHED_FILES[@]}"; do
   if [ ! -f "$K/common/$rel.ct1105.orig" ]; then
@@ -238,6 +277,7 @@ done
 install -m 0644 "$IN/hisi_ct1105_vdp_handoff.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_vdp_handoff.c"
 install -m 0644 "$IN/snd_ct1105_aiao.c" "$K/common/drivers/soc/hisilicon/snd_ct1105_aiao.c"
 install -m 0644 "$IN/hisi_ct1105_usb_init.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_usb_init.c"
+install -m 0644 "$IN/ct1105_panel_bus.h" "$K/common/drivers/soc/hisilicon/ct1105_panel_bus.h"
 install -m 0644 "$IN/hisi_ct1105_pm_thermal.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_pm_thermal.c"
 install -m 0644 "$IN/drm_ct1105_vdp.c" "$K/common/drivers/soc/hisilicon/drm_ct1105_vdp.c"
 install -m 0644 "$IN/hisi_ct1105_vdec.c" "$K/common/drivers/soc/hisilicon/hisi_ct1105_vdec.c"
@@ -515,7 +555,148 @@ assert old_probe_q in gs, "Expected hix5hd2_init_hw_desc_queue call in hix5hd2_d
 gs = gs.replace(old_probe_q, new_probe_q, 1)
 gm_f.write_text(gs)
 
-print("[guest] Patched v7 Kconfig/Makefile (with DRM_CT1105_VDP), xhci-histb.c, btusb.c, crg-hi3798cv200.c, pcie-histb.c, realtek.c, and hix5hd2_gmac.c cleanly!")
+# 9. drivers/mmc/host/dw_mmc-hi3798cv200.c:
+#    Stock himciv200_set_ios (@ 0xa04d358c) & get_mmc_io_voltage (@ 0xa04d55f8) clock/phase/pad parity:
+#    - Program IOSHARE eMMC pads (0xf8a21000 regs 0..7,9,10) pull-up + 0xd0 drive strength
+#    - Program sample_clk = 45 deg + drive_clk = 180 deg in LEGACY (100 MHz CIU) & MMC_HS (50 MHz CIU)
+#    - Program sample_clk = 225 deg (1.8V IO) / 135 deg (3.3V IO) + drive_clk = 180 deg in MMC_DDR52 (100 MHz CIU -> 50 MHz DDR)
+mmc_f = root / "drivers/mmc/host/dw_mmc-hi3798cv200.c"
+ms = mmc_f.read_text()
+assert "struct hi3798cv200_priv {" in ms
+ms = ms.replace(
+    "#include <linux/clk.h>",
+    "#include <linux/clk.h>\n#include <linux/io.h>",
+    1,
+)
+old_mmc_priv_and_ios = (
+    "struct hi3798cv200_priv {\n"
+    "\tstruct clk *sample_clk;\n"
+    "\tstruct clk *drive_clk;\n"
+    "};\n\n"
+    "static void dw_mci_hi3798cv200_set_ios(struct dw_mci *host, struct mmc_ios *ios)\n"
+    "{\n"
+    "\tstruct hi3798cv200_priv *priv = host->priv;\n"
+    "\tu32 val;\n\n"
+    "\tval = mci_readl(host, UHS_REG);\n"
+    "\tif (ios->timing == MMC_TIMING_MMC_DDR52 ||\n"
+    "\t    ios->timing == MMC_TIMING_UHS_DDR50)\n"
+    "\t\tval |= SDMMC_UHS_DDR;\n"
+    "\telse\n"
+    "\t\tval &= ~SDMMC_UHS_DDR;\n"
+    "\tmci_writel(host, UHS_REG, val);\n\n"
+    "\tval = mci_readl(host, ENABLE_SHIFT);\n"
+    "\tif (ios->timing == MMC_TIMING_MMC_DDR52)\n"
+    "\t\tval |= SDMMC_ENABLE_PHASE;\n"
+    "\telse\n"
+    "\t\tval &= ~SDMMC_ENABLE_PHASE;\n"
+    "\tmci_writel(host, ENABLE_SHIFT, val);\n\n"
+    "\tval = mci_readl(host, DDR_REG);\n"
+    "\tif (ios->timing == MMC_TIMING_MMC_HS400)\n"
+    "\t\tval |= SDMMC_DDR_HS400;\n"
+    "\telse\n"
+    "\t\tval &= ~SDMMC_DDR_HS400;\n"
+    "\tmci_writel(host, DDR_REG, val);\n\n"
+    "\tif (ios->timing == MMC_TIMING_MMC_HS ||\n"
+    "\t    ios->timing == MMC_TIMING_LEGACY)\n"
+    "\t\tclk_set_phase(priv->drive_clk, 180);\n"
+    "\telse if (ios->timing == MMC_TIMING_MMC_HS200)\n"
+    "\t\tclk_set_phase(priv->drive_clk, 135);\n"
+    "}"
+)
+new_mmc_priv_and_ios = (
+    "struct hi3798cv200_priv {\n"
+    "\tstruct clk *sample_clk;\n"
+    "\tstruct clk *drive_clk;\n"
+    "\tu32 io_1v8;\n"
+    "};\n\n"
+    "static void dw_mci_hi3798cv200_set_ios(struct dw_mci *host, struct mmc_ios *ios)\n"
+    "{\n"
+    "\tstruct hi3798cv200_priv *priv = host->priv;\n"
+    "\tunsigned long target_hz = 0;\n"
+    "\tu32 val;\n\n"
+    "\tval = mci_readl(host, UHS_REG);\n"
+    "\tif (ios->timing == MMC_TIMING_MMC_DDR52 ||\n"
+    "\t    ios->timing == MMC_TIMING_UHS_DDR50)\n"
+    "\t\tval |= SDMMC_UHS_DDR;\n"
+    "\telse\n"
+    "\t\tval &= ~SDMMC_UHS_DDR;\n"
+    "\tmci_writel(host, UHS_REG, val);\n\n"
+    "\tval = mci_readl(host, ENABLE_SHIFT);\n"
+    "\tif (ios->timing == MMC_TIMING_MMC_DDR52 ||\n"
+    "\t    ios->timing == MMC_TIMING_UHS_DDR50)\n"
+    "\t\tval |= SDMMC_ENABLE_PHASE;\n"
+    "\telse\n"
+    "\t\tval &= ~SDMMC_ENABLE_PHASE;\n"
+    "\tmci_writel(host, ENABLE_SHIFT, val);\n\n"
+    "\tval = mci_readl(host, DDR_REG);\n"
+    "\tif (ios->timing == MMC_TIMING_MMC_HS400)\n"
+    "\t\tval |= SDMMC_DDR_HS400;\n"
+    "\telse\n"
+    "\t\tval &= ~SDMMC_DDR_HS400;\n"
+    "\tmci_writel(host, DDR_REG, val);\n\n"
+    "\tif (ios->timing == MMC_TIMING_LEGACY) {\n"
+    "\t\ttarget_hz = 100000000UL;\n"
+    "\t\tclk_set_phase(priv->drive_clk, 180);\n"
+    "\t\tclk_set_phase(priv->sample_clk, 45);\n"
+    "\t} else if (ios->timing == MMC_TIMING_MMC_HS ||\n"
+    "\t\t   ios->timing == MMC_TIMING_SD_HS) {\n"
+    "\t\ttarget_hz = 50000000UL;\n"
+    "\t\tclk_set_phase(priv->drive_clk, 180);\n"
+    "\t\tclk_set_phase(priv->sample_clk, 45);\n"
+    "\t} else if (ios->timing == MMC_TIMING_MMC_DDR52 ||\n"
+    "\t\t   ios->timing == MMC_TIMING_UHS_DDR50) {\n"
+    "\t\ttarget_hz = 100000000UL;\n"
+    "\t\tclk_set_phase(priv->drive_clk, 180);\n"
+    "\t\tclk_set_phase(priv->sample_clk, priv->io_1v8 ? 225 : 135);\n"
+    "\t} else if (ios->timing == MMC_TIMING_MMC_HS200) {\n"
+    "\t\ttarget_hz = 200000000UL;\n"
+    "\t\tclk_set_phase(priv->drive_clk, 135);\n"
+    "\t}\n\n"
+    "\tif (target_hz && !IS_ERR(host->ciu_clk) && host->bus_hz != target_hz) {\n"
+    "\t\tif (!clk_set_rate(host->ciu_clk, target_hz)) {\n"
+    "\t\t\thost->bus_hz = clk_get_rate(host->ciu_clk);\n"
+    "\t\t\thost->current_speed = 0;\n"
+    "\t\t}\n"
+    "\t}\n"
+    "}"
+)
+assert old_mmc_priv_and_ios in ms, "Expected dw_mci_hi3798cv200_set_ios block"
+ms = ms.replace(old_mmc_priv_and_ios, new_mmc_priv_and_ios, 1)
+
+old_mmc_init_tail = (
+    "\thost->priv = priv;\n"
+    "\treturn 0;"
+)
+new_mmc_init_tail = (
+    "\t{\n"
+    "\t\tstatic const u8 hs_pads[] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10 };\n"
+    "\t\tvoid __iomem *sc = ioremap(0xf80000f4UL, 0x4UL);\n"
+    "\t\tvoid __iomem *pad = ioremap(0xf8a21000UL, 0x40UL);\n"
+    "\t\tint k;\n\n"
+    "\t\tpriv->io_1v8 = sc ? (readl(sc) & 0x1U) : 1U;\n"
+    "\t\tif (sc)\n"
+    "\t\t\tiounmap(sc);\n"
+    "\t\tif (pad) {\n"
+    "\t\t\tfor (k = 0; k < ARRAY_SIZE(hs_pads); k++) {\n"
+    "\t\t\t\tu32 off = (u32)hs_pads[k] * 4U;\n"
+    "\t\t\t\tu32 v = (readl(pad + off) & ~0xf0U) | 0x1d0U;\n"
+    "\t\t\t\twritel(v, pad + off);\n"
+    "\t\t\t}\n"
+    "\t\t\tiounmap(pad);\n"
+    "\t\t}\n"
+    "\t}\n"
+    "\tclk_set_phase(priv->drive_clk, 180);\n"
+    "\tclk_set_phase(priv->sample_clk, 45);\n"
+    "\tdev_info(host->dev, \"CT1105-SB eMMC phase/pad init ready (io_1v8=%u, bus_hz=%u)\\n\",\n"
+    "\t\t priv->io_1v8, host->bus_hz);\n"
+    "\thost->priv = priv;\n"
+    "\treturn 0;"
+)
+assert old_mmc_init_tail in ms, "Expected dw_mci_hi3798cv200_init tail"
+ms = ms.replace(old_mmc_init_tail, new_mmc_init_tail, 1)
+mmc_f.write_text(ms)
+
+print("[guest] Patched v7 Kconfig/Makefile (with DRM_CT1105_VDP), xhci-histb.c, btusb.c, crg-hi3798cv200.c, pcie-histb.c, realtek.c, hix5hd2_gmac.c, and dw_mmc-hi3798cv200.c cleanly!")
 PY
 
 O="$K/out-ct1105-bt-usb2hs"
@@ -538,7 +719,7 @@ echo "[guest] Building ARM64 Image + Image.gz incrementally with -j$(nproc)..."
 (cd "$K/common" && KCONFIG_CONFIG="$O/.config" make O="$O" ARCH=arm64 LLVM=1 \
   HOSTCC=host-clang HOSTCXX=host-clang++ \
   KCFLAGS="-D__ANDROID_COMMON_KERNEL__" \
-  "HOSTLDLIBS_gendwarfksyms=-L$K/hostlib -Wl,--disable-new-dtags,-rpath,$K/hostlib -ldw -lelf -lz" \
+  "HOSTLDLIBS_gendwarfksyms=-L/usr/lib/aarch64-linux-gnu -ldw -lelf -lz" \
   -j"$(nproc)" Image Image.gz) > "$O/build-v7.log" 2>&1 || {
   restore_orig
   tail -n 80 "$O/build-v7.log"

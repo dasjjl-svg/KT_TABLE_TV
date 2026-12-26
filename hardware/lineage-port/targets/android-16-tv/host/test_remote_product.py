@@ -33,6 +33,19 @@ class RemoteProductTest(unittest.TestCase):
             with self.subTest(key=key_code, attr=attribute), self.assertRaises(ValueError):
                 product.verify_remote_keys(self.stock, edited, edited)
 
+    def test_only_remote_power_and_assist_aliases_are_remapped(self):
+        base = product.TARGET / 'kernel/ct1105-sb/keylayout/Vendor_0001_Product_0001_Version_0100.kl'
+        layout = product.TARGET / 'device/kaon/ct1105_sb_android16/hw/hix5hd2-ir.kl'
+        product.verify_remote_layout(base, layout)
+        with tempfile.TemporaryDirectory() as scratch:
+            edited = Path(scratch) / 'kt_ir.kl'
+            for scan, wrong in ((116, 'POWER'), (142, 'POWER'), (265, 'MACRO_4'), (102, 'ASSIST')):
+                with self.subTest(scan=scan):
+                    edited.write_text(''.join(f'key {scan} {wrong} WAKE\n' if line.startswith(f'key {scan} ')
+                                              else line for line in layout.read_text().splitlines(keepends=True)))
+                    with self.assertRaises(ValueError):
+                        product.verify_remote_layout(base, edited)
+
     def test_boot_seed_replaces_every_stale_eventhub_alias(self):
         board = product.TARGET / 'kernel/ct1105-sb'
         layout = product.TARGET / 'device/kaon/ct1105_sb_android16/hw/hix5hd2-ir.kl'
@@ -44,17 +57,23 @@ class RemoteProductTest(unittest.TestCase):
             root = Path(scratch)
             target = root / 'system/devices/keylayout'
             target.mkdir(parents=True)
-            shutil.copyfile(layout, root / 'kt_ir.kl')
-            for name in aliases:
-                shutil.copyfile(board / 'keylayout' / aliases[0], target / name)
-                self.assertNotEqual((target / name).read_bytes(), layout.read_bytes())
             # Redirect Android's /data subtree and device-only ownership/label operations.
             command = 'chown() { :; }\nrestorecon() { :; }\n' + install.replace('/data/system', '"$test_data"/system')
-            subprocess.run(['/bin/sh', '-eu', '-c', command], check=True,
-                           env={**os.environ, 'test_data': scratch, 'patches': scratch, 'kmsg': os.devnull})
-            for name in aliases:
-                with self.subTest(alias=name):
-                    self.assertEqual((target / name).read_bytes(), layout.read_bytes())
+            baseline = board / 'keylayout' / aliases[0]
+            for seed in (baseline, layout):
+                with self.subTest(seed=seed.name):
+                    shutil.copyfile(seed, root / 'kt_ir.kl')
+                    for name in aliases:
+                        shutil.copyfile(baseline, target / name)
+                    subprocess.run(['/bin/sh', '-eu', '-c', command], check=True,
+                                   env={**os.environ, 'test_data': scratch, 'patches': scratch, 'kmsg': os.devnull})
+                    for name in aliases:
+                        if seed == layout:
+                            self.assertEqual((target / name).read_bytes(), layout.read_bytes(), name)
+                        actual = (target / name).read_text().splitlines()
+                        self.assertEqual([row.split() for row in actual if row.startswith('key ')],
+                                         [row.split() for row in layout.read_text().splitlines()
+                                          if row.startswith('key ')], name)
 
     def test_pairing_key_target_stays_resolvable_while_bluetooth_follows_the_controller(self):
         # KEYCODE_PAIRING reaches TV Settings' GlobalKeyReceiver, which starts its only
