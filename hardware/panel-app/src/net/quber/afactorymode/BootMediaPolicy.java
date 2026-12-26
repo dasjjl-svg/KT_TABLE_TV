@@ -11,6 +11,16 @@ final class BootMediaPolicy {
     static final int GET_SCS = 0x8004613d;
     static final int GET_CONTROL = 0x8004614d;
     static final int GET_MODE = 0x80046137;
+    /**
+     * DRV_CA_OTP_V200_GetSelfBoot, _IOR('a', 0x77, 4): read-only verdict (word[0x00] bit 3) || (byte[0x1C] != 0x11).
+     * Allowed only inside the explicit one-time SelfBoot session; see
+     * runtime/bootloader-analysis/otp-selfboot/run01/analysis.json.
+     */
+    static final int GET_SELFBOOT = 0x80046177;
+    /** Values every routine capture returned (9 of 9 by 2026-11-24); the SelfBoot request is sent only if they match. */
+    static final int EXPECTED_SCS = 1;
+    static final int EXPECTED_CONTROL = 1;
+    static final int EXPECTED_MODE = 0;
     static final String LIBRARY_SHA256 = "738eabc869c3e756a533fe60a06b1e3c2c8e95116acde36aa3c9090148ba4d2c";
     static final String KERNEL = "3.18.24_hi3798cv2x";
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -21,7 +31,7 @@ final class BootMediaPolicy {
         PLATFORM("platform"), KERNEL("kernel"), LIBRARY("library"), IOCTL_API("ioctl_api"),
         NODE_LSTAT("node_lstat"), NODE_OPEN("node_open"), NODE_FSTAT("node_fstat"),
         NODE_PATH("node_path_check"), QUERY_SCS("query_scs"), QUERY_CONTROL("query_control"),
-        QUERY_MODE("query_mode"), CLOSE("close"), COMPLETE("complete");
+        QUERY_MODE("query_mode"), QUERY_SELFBOOT("query_selfboot"), CLOSE("close"), COMPLETE("complete");
 
         final String value;
         Stage(String value) { this.value = value; }
@@ -44,6 +54,7 @@ final class BootMediaPolicy {
         private final int callerUid;
         private Stage stage = Stage.START;
         private Node lstat, fstat, path;
+        private final StringBuilder observed = new StringBuilder();
 
         Evidence(int callerUid) { this.callerUid = callerUid; }
         synchronized void stage(Stage value) { stage = value; }
@@ -51,12 +62,20 @@ final class BootMediaPolicy {
         synchronized void fstat(Node value) { fstat = value; }
         synchronized void path(Node value) { path = value; }
 
+        /** Raw getter value as returned by the driver, recorded only in the SelfBoot session (bounded). */
+        synchronized void observed(int request, int value) {
+            if (observed.length() < 256) {
+                observed.append("observed_0x").append(Integer.toHexString(request)).append('=').append(value).append('\n');
+            }
+        }
+
         synchronized String snapshot() {
             StringBuilder text = new StringBuilder("caller_uid=").append(callerUid)
                     .append("\nstage=").append(stage.value).append('\n');
             append(text, "lstat", lstat);
             append(text, "fstat", fstat);
             append(text, "path", path);
+            if (observed.length() > 0) text.append("observed_values=raw_unvalidated\n").append(observed);
             return text.toString();
         }
 
@@ -161,19 +180,27 @@ final class BootMediaPolicy {
 
     static final class SynchronousOnce {
         private final long timeoutMillis;
+        private final boolean selfBootSession;
         private boolean started;
         private Result result;
 
-        SynchronousOnce(long timeoutMillis) {
+        SynchronousOnce(long timeoutMillis) { this(timeoutMillis, false); }
+
+        private SynchronousOnce(long timeoutMillis, boolean selfBootSession) {
             if (timeoutMillis < 1L || timeoutMillis > 5000L) throw new IllegalArgumentException("timeout_range");
             this.timeoutMillis = timeoutMillis;
+            this.selfBootSession = selfBootSession;
         }
+
+        /** The explicit one-time SelfBoot session: baseline getters, then at most one GET_SELFBOOT. */
+        static SynchronousOnce selfBootSession(long timeoutMillis) { return new SynchronousOnce(timeoutMillis, true); }
 
         synchronized Result read(Access access) {
             if (result != null) return result;
             if (started) return failed("error", "already_started");
             started = true;
-            result = evaluate(access, new Deadline(timeoutMillis));
+            Deadline deadline = new Deadline(timeoutMillis);
+            result = selfBootSession ? evaluateSelfBoot(access, deadline) : evaluate(access, deadline);
             return result;
         }
     }
@@ -206,12 +233,98 @@ final class BootMediaPolicy {
         }
     }
 
+    /**
+     * Allowlist for the one-time SelfBoot session only. Exact constants; the direction/size/type check is an
+     * extra guard, not a substitute (read-direction requests are not all plain getters in this driver).
+     */
+    static void requireSelfBootSessionGetter(int request) throws Failure {
+        boolean listed = request == GET_SCS || request == GET_CONTROL || request == GET_MODE || request == GET_SELFBOOT;
+        if (!listed || (request >>> 30) != 2 || ((request >>> 16) & 0x3fff) != 4 || ((request >>> 8) & 0xff) != 'a') {
+            throw new Failure("error", "ioctl_not_allowed");
+        }
+    }
+
+    /** The one switch between the routine allowlist and the SelfBoot-session allowlist (used by BootMediaProbe). */
+    static void requireAllowed(boolean selfBootSession, int request) throws Failure {
+        if (selfBootSession) requireSelfBootSessionGetter(request);
+        else requireGetter(request);
+    }
+
+    /**
+     * One deliberate SelfBoot read per app installation. Checked before any collection starts (once a run has saved
+     * the marker, the whole mode is refused, whether or not its helper then ran) ...
+     */
+    static boolean selfBootRunAllowed(boolean markerPresent) { return !markerPresent; }
+
+    /** ... and the helper is launched only if the marker was absent and has just been durably written. */
+    static boolean mayLaunchSelfBootHelper(boolean markerPresentBefore, boolean markerCommitted) {
+        return !markerPresentBefore && markerCommitted;
+    }
+
+    /**
+     * Whether the root helper was launched, judged from BootMediaClient's reason: "0" for client checks that fail
+     * before launch, "unknown" when the transfer itself failed or timed out, "1" when the helper replied.
+     */
+    static String selfBootHelperStarted(String reason) {
+        if (reason == null) return "unknown";
+        if (reason.matches("apk_path_changed|apk_identity_invalid|helper_launcher_invalid|helper_unknown|helper_already_started")) {
+            return "0";
+        }
+        if (reason.matches("helper_transfer_failed|helper_timeout_no_retry|helper_failed_no_retry")) return "unknown";
+        return "1";
+    }
+
     private static int get(Access access, Deadline deadline, int request) throws Failure {
         deadline.check();
         requireGetter(request);
         int value = access.get(request);
         deadline.check();
         return value;
+    }
+
+    private static int sessionGet(Access access, Deadline deadline, int request) throws Failure {
+        deadline.check();
+        requireSelfBootSessionGetter(request);
+        int value = access.get(request);
+        deadline.check();
+        return value;
+    }
+
+    private static Result evaluateSelfBoot(Access access, Deadline deadline) {
+        Result result = failed("error", "probe_failed");
+        try {
+            deadline.check();
+            access.prepare(deadline);
+            int scs = sessionGet(access, deadline, GET_SCS);
+            if (scs != EXPECTED_SCS) throw new Failure("error", "scs_mismatch");
+            int control = sessionGet(access, deadline, GET_CONTROL);
+            if (control != EXPECTED_CONTROL) throw new Failure("error", "control_mismatch");
+            int mode = sessionGet(access, deadline, GET_MODE);
+            if (mode != EXPECTED_MODE) throw new Failure("error", "mode_mismatch");
+            int selfBoot = sessionGet(access, deadline, GET_SELFBOOT);
+            if (selfBoot != 0 && selfBoot != 1) throw new Failure("error", "selfboot_invalid");
+            String data = "version=1\nsource=hi_ca_selfboot_getter\nrequest=0x80046177\n"
+                    + "scs_active_raw=" + scs + "\nboot_select_control_raw=" + control + "\nboot_mode_raw=" + mode
+                    + "\nselfboot_disabled_raw=" + selfBoot + "\n";
+            result = new Result("ok", data.getBytes(UTF8), "selfboot_read");
+        } catch (Failure error) {
+            result = failed(error.status, error.reason);
+        } catch (RuntimeException error) {
+            result = failed("error", "probe_failed");
+        } finally {
+            try {
+                access.close();
+            } catch (Failure error) {
+                result = failed("error", "close_failed");
+            } catch (RuntimeException error) {
+                result = failed("error", "close_failed");
+            }
+        }
+        if ("ok".equals(result.status)) {
+            try { deadline.check(); }
+            catch (Failure error) { result = failed(error.status, error.reason); }
+        }
+        return result;
     }
 
     private static Result evaluate(Access access, Deadline deadline) {

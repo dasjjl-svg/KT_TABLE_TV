@@ -7,9 +7,15 @@ public final class SystemBackupProtocol {
     public static final String KEY = "debug.homepanel.backup";
     public static final int MAX_METADATA = 65536;
     public static final int MAX_BLOCK = 1048576;
+    public static final String SYSTEM_PANEL_APK = "/system/app/HomePanel/HomePanel.apk";
+    /** The stock 32-bit toolbox dd fails to seek at or beyond 2 GiB (observed on mmcblk0p22, 2026-11-24). */
+    public static final long DD_SEEK_LIMIT = 2147483648L;
+    /** A large-offset helper that has not exited after this many seconds is killed (one hung on 2026-11-24). */
+    public static final int LARGE_READ_KILL_SECONDS = 25;
     public enum Helper { BOOT_MEDIA, SPI_CONTROLLER, SPI_IDENTITY, SPI_BACKUP, SPI_READ, LIVEUSB_EXPORT, USB_INSTALL_ARM,
         MAINTENANCE_STATUS, MAINTENANCE_START_UPDATE, MAINTENANCE_CONFIGURE_HOME, MAINTENANCE_RESTORE_HOME,
-        MAINTENANCE_REPAIR_HOME, MAINTENANCE_CONFIGURE_RETURN }
+        MAINTENANCE_REPAIR_HOME, MAINTENANCE_UART_PROBE, MAINTENANCE_FACTORY_OVERLAY, MAINTENANCE_CONFIGURE_RETURN,
+        OTP_SELFBOOT }
 
     public enum Query {
         PIPE_TEST, ROOT_STATUS, PARTITIONS, MOUNTS, MOUNTINFO, CMDLINE, CPUINFO,
@@ -82,6 +88,11 @@ public final class SystemBackupProtocol {
         return rootProbe(apk, nonce, pid, fd, Helper.LIVEUSB_EXPORT);
     }
 
+    /** Explicit one-time OTP SelfBoot read (OtpSelfBootMain); never part of a routine backup. */
+    public static byte[] otpSelfBoot(String apk, String nonce, int pid, int fd) {
+        return rootProbe(apk, nonce, pid, fd, Helper.OTP_SELFBOOT);
+    }
+
     public static byte[] usbInstallArm(String apk, String nonce, int pid, int fd) {
         return rootProbe(apk, nonce, pid, fd, Helper.USB_INSTALL_ARM);
     }
@@ -97,7 +108,10 @@ public final class SystemBackupProtocol {
                 : helper == Helper.SPI_IDENTITY ? "SpiIdentityMain"
                 : helper == Helper.SPI_BACKUP ? "SpiBackupMain"
                 : helper == Helper.LIVEUSB_EXPORT ? "LiveUsbStockExportMain"
-                : helper == Helper.USB_INSTALL_ARM ? "UsbInstallArmMain" : "SpiReadMain";
+                : helper == Helper.USB_INSTALL_ARM ? "UsbInstallArmMain"
+                : helper == Helper.SPI_READ ? "SpiReadMain"
+                : helper == Helper.OTP_SELFBOOT ? "OtpSelfBootMain" : null;
+        if (entry == null) throw new IllegalArgumentException("unknown_helper");
         String script = "if " + (maintenance == null ? "" : "PANEL_REQUEST_NONCE=" + nonce + " ") + "CLASSPATH=" + apk
                 + " /system/bin/app_process32 /system/bin net.quber.afactorymode."
                 + entry + (maintenance == null ? "" : " " + maintenance) + " >"
@@ -106,9 +120,15 @@ public final class SystemBackupProtocol {
     }
 
     public static void requirePanelApk(String apk) {
+        panelPackage(apk);
+    }
+
+    public static String panelPackage(String apk) {
+        if (SYSTEM_PANEL_APK.equals(apk)) return "dev.homepanel.community";
         if (apk == null || !apk.matches("/data/app/(net\\.quber\\.afactorymode|dev\\.homepanel\\.community)-[1-9][0-9]{0,2}/base\\.apk")) {
             throw new IllegalArgumentException("invalid_panel_apk_path");
         }
+        return apk.startsWith("/data/app/dev.homepanel.community-") ? "dev.homepanel.community" : "net.quber.afactorymode";
     }
 
     public static String maintenanceMode(Helper helper) {
@@ -117,6 +137,8 @@ public final class SystemBackupProtocol {
         if (helper == Helper.MAINTENANCE_CONFIGURE_HOME) return "configureHome";
         if (helper == Helper.MAINTENANCE_RESTORE_HOME) return "restoreHome";
         if (helper == Helper.MAINTENANCE_REPAIR_HOME) return "repairHome";
+        if (helper == Helper.MAINTENANCE_UART_PROBE) return "uartProbe";
+        if (helper == Helper.MAINTENANCE_FACTORY_OVERLAY) return "factoryOverlay";
         if (helper == Helper.MAINTENANCE_CONFIGURE_RETURN) return "configureReturn";
         return null;
     }
@@ -157,6 +179,20 @@ public final class SystemBackupProtocol {
                 + "elif [ ! -r \"$p\" ];then echo unreadable;"
                 + "elif dd if=\"$p\" bs=512 skip=" + (offset / 512) + " count=" + (length / 512)
                 + " >" + destination(pid, fd) + " 2>/dev/null;then echo ok;else echo error;fi";
+        return command(nonce, script);
+    }
+
+    /** Same range read beyond DD_SEEK_LIMIT: a root app_process helper copies it with 64-bit offsets. */
+    public static byte[] readBlockLarge(String apk, String name, long offset, int length, String nonce, int pid, int fd) {
+        requireNonce(nonce);
+        requirePanelApk(apk);
+        requireBlock(name, offset, length);
+        String script = "p=/dev/block/" + name + ";if [ ! -b \"$p\" ];then echo absent;"
+                + "elif [ ! -r \"$p\" ];then echo unreadable;"
+                + "else CLASSPATH=" + apk + " /system/bin/app_process32 /system/bin net.quber.afactorymode.BlockReadMain "
+                + name + " " + offset + " " + length + " >" + destination(pid, fd) + " 2>/dev/null </dev/null & c=$!;"
+                + "(sleep " + LARGE_READ_KILL_SECONDS + ";kill -9 $c) >/dev/null 2>&1 </dev/null & k=$!;"
+                + "if wait $c;then echo ok;else echo error;fi;kill $k 2>/dev/null;fi";
         return command(nonce, script);
     }
 

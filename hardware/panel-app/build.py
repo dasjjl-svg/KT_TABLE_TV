@@ -169,6 +169,39 @@ def offline_asset():
     return page
 
 
+def build_uart_native():
+    directory = BUILD / 'native'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    native_test = directory / 'uart_probe_test'
+    run([PATHS['host_clang'], '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+         '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-pthread',
+         APP / 'native/tests/uart_probe_test.c', '-o', native_test])
+    run([native_test])
+    output = directory / 'libhome_panel_uart.so'
+    run([NATIVE_TOOLS / 'clang', '--target=armv7a-linux-androideabi22', '-std=c11', '-O2',
+         '-marm', '-shared', '-fPIC', '-fvisibility=hidden', '-fstack-protector-strong',
+         '-Wall', '-Wextra', '-Werror', '-Wl,--no-undefined', '-Wl,-z,relro,-z,now',
+         '-Wl,--hash-style=both', '-Wl,--pack-dyn-relocs=none', '-Wl,-soname,libhome_panel_uart.so',
+         APP / 'native/uart_probe.c', '-o', output])
+    output.chmod(0o600)
+    header = subprocess.check_output([str(NATIVE_TOOLS / 'llvm-readelf'), '-h', str(output)], text=True)
+    dynamic = subprocess.check_output([str(NATIVE_TOOLS / 'llvm-readelf'), '-d', str(output)], text=True)
+    symbols = subprocess.check_output([str(NATIVE_TOOLS / 'llvm-readelf'), '--dyn-syms', str(output)], text=True)
+    if not re.search(r'Class:\s+ELF32', header) or not re.search(r'Machine:\s+ARM\b', header) or 'little endian' not in header:
+        raise ValueError('UART helper must be ARM32 little endian')
+    if any(value in dynamic for value in ('TEXTREL', 'RELR', 'ANDROID_REL')):
+        raise ValueError('UART native relocation format is not compatible with API22')
+    if 'Java_net_quber_afactorymode_UartProbe_runNative' not in symbols:
+        raise ValueError('UART native entry point missing')
+    if any(value not in {'libc.so', 'libm.so', 'libdl.so'}
+           for value in re.findall(r'\(NEEDED\).*?\[([^]]+)\]', dynamic)):
+        raise ValueError('Unexpected UART native dependency')
+    generated = BUILD / 'generated/UartProbeBuildConfig.java'
+    generated.write_text('package net.quber.afactorymode;\nfinal class UartProbeBuildConfig {\n'
+                         + 'static final String SHA256 = "' + hashlib.sha256(output.read_bytes()).hexdigest() + '";\n}\n')
+    return output, generated
+
+
 def build_native():
     directory = BUILD / 'native'
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -400,7 +433,16 @@ def main():
          APP / 'src/net/quber/afactorymode/MaintenancePathPolicy.java', APP / 'tests/MaintenancePathPolicyTest.java',
          APP / 'src/net/quber/afactorymode/ReturnTriggerPolicy.java', APP / 'tests/ReturnTriggerPolicyTest.java',
          APP / 'src/net/quber/afactorymode/LiveUsbStockExportPolicy.java', APP / 'tests/LiveUsbStockExportPolicyTest.java',
-         APP / 'src/net/quber/afactorymode/UsbInstallArmPolicy.java', APP / 'tests/UsbInstallArmPolicyTest.java'])
+         APP / 'src/net/quber/afactorymode/UsbInstallArmPolicy.java', APP / 'tests/UsbInstallArmPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/UartAttemptPolicy.java', APP / 'tests/UartAttemptPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/FactoryOverlayAttemptPolicy.java', APP / 'tests/FactoryOverlayAttemptPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/FactoryOverlayPolicy.java', APP / 'tests/FactoryOverlayPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/ConsoleEvidencePolicy.java', APP / 'tests/ConsoleEvidencePolicyTest.java',
+         APP / 'src/net/quber/afactorymode/BootReadinessSnapshotPolicy.java', APP / 'tests/BootReadinessSnapshotPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/BootReadinessAttemptPolicy.java', APP / 'tests/BootReadinessAttemptPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/BootReadinessProvenancePolicy.java', APP / 'tests/BootReadinessProvenancePolicyTest.java',
+         APP / 'src/net/quber/afactorymode/MediaCapabilityAttemptPolicy.java', APP / 'tests/MediaCapabilityAttemptPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/MediaCapabilitySnapshotPolicy.java', APP / 'tests/MediaCapabilitySnapshotPolicyTest.java'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.PanelPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.DeviceInitParserTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.AdbNetworkProtocolTest'])
@@ -428,9 +470,19 @@ def main():
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.ReturnTriggerPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.LiveUsbStockExportPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UsbInstallArmPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UartAttemptPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.FactoryOverlayAttemptPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.FactoryOverlayPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.ConsoleEvidencePolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.BootReadinessSnapshotPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.BootReadinessAttemptPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.BootReadinessProvenancePolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.MediaCapabilityAttemptPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.MediaCapabilitySnapshotPolicyTest'])
     native_library, native_config = build_native()
+    uart_library, uart_config = build_uart_native()
     run([JDK / 'javac', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', JAR,
-         '-d', BUILD / 'classes', *sorted((APP / 'src').rglob('*.java')), config_source, signing_config, native_config])
+         '-d', BUILD / 'classes', *sorted((APP / 'src').rglob('*.java')), config_source, signing_config, native_config, uart_config])
     run([JDK / 'java', '-cp', D8, 'com.android.tools.r8.D8', '--release', '--min-api', '21',
          '--lib', JAR, '--output', BUILD / 'dex', *sorted((BUILD / 'classes').rglob('*.class'))])
     variants = ([('SmartFactory.apk', 'net.quber.afactorymode', False)] if standalone
@@ -475,6 +527,7 @@ def main():
         with zipfile.ZipFile(BUILD / 'unsigned.apk', 'a', compression=zipfile.ZIP_DEFLATED) as apk:
             apk.write(BUILD / 'dex/classes.dex', 'classes.dex')
             apk.write(native_library, 'lib/armeabi-v7a/libhome_panel_spi.so')
+            apk.write(uart_library, 'lib/armeabi-v7a/libhome_panel_uart.so')
             apk.writestr('assets/offline-panel.html', offline)
         run([TOOLS / 'zipalign', '-f', '4', BUILD / 'unsigned.apk', BUILD / 'aligned.apk'])
         output = arguments.standalone_extractor_out.resolve() if standalone else (APP / filename)

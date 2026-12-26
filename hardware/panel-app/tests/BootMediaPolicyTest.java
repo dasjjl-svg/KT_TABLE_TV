@@ -29,7 +29,7 @@ public final class BootMediaPolicyTest {
         }
 
         public int get(int request) throws BootMediaPolicy.Failure {
-            BootMediaPolicy.requireGetter(request);
+            BootMediaPolicy.requireAllowed(false, request);
             int index = calls.size();
             calls.add(Integer.valueOf(request));
             if (index == failAt) throw new BootMediaPolicy.Failure("error", "ioctl_failed");
@@ -41,6 +41,20 @@ public final class BootMediaPolicyTest {
             closed++;
             closer = Thread.currentThread();
             if (closeFailure) throw new BootMediaPolicy.Failure("error", "close_failed");
+        }
+    }
+
+    /** Mirrors BootMediaProbe in the SelfBoot session: the session allowlist instead of the routine one. */
+    private static class SessionMock extends Mock {
+        SessionMock(int... values) { super(values); }
+
+        public int get(int request) throws BootMediaPolicy.Failure {
+            BootMediaPolicy.requireAllowed(true, request);
+            int index = calls.size();
+            calls.add(Integer.valueOf(request));
+            if (index == failAt) throw new BootMediaPolicy.Failure("error", "ioctl_failed");
+            if (index >= values.length) throw new AssertionError("unexpected_query");
+            return values[index];
         }
     }
 
@@ -136,7 +150,156 @@ public final class BootMediaPolicyTest {
         nodeTest();
         synchronousTest();
         evidenceTest();
+        selfBootSessionTest();
         System.out.println("BootMediaPolicyTest passed: " + checks + " checks");
+    }
+
+    private static void selfBootSessionTest() throws Exception {
+        expect(BootMediaPolicy.GET_SELFBOOT == 0x80046177, "selfboot_constant");
+        List<Integer> full = Arrays.asList(BootMediaPolicy.GET_SCS, BootMediaPolicy.GET_CONTROL,
+                BootMediaPolicy.GET_MODE, BootMediaPolicy.GET_SELFBOOT);
+        for (int value = 0; value <= 1; value++) {
+            SessionMock session = new SessionMock(1, 1, 0, value);
+            BootMediaPolicy.Result result = BootMediaPolicy.SynchronousOnce.selfBootSession(5000L).read(session);
+            expect("ok".equals(result.status) && "selfboot_read".equals(result.reason), "selfboot_ok");
+            expect(new String(result.data, UTF8).equals("version=1\nsource=hi_ca_selfboot_getter\nrequest=0x80046177\n"
+                    + "scs_active_raw=1\nboot_select_control_raw=1\nboot_mode_raw=0\nselfboot_disabled_raw=" + value + "\n"),
+                    "selfboot_text");
+            expect(session.calls.equals(full) && session.prepared == 1 && session.closed == 1, "selfboot_single_request_last");
+        }
+
+        int[][] baselines = {{0, 1, 0}, {2, 1, 0}, {1, 0, 0}, {1, 2, 0}, {1, 1, 3}, {1, 1, 1}};
+        String[] reasons = {"scs_mismatch", "scs_mismatch", "control_mismatch", "control_mismatch", "mode_mismatch", "mode_mismatch"};
+        int[] sent = {1, 1, 2, 2, 3, 3};
+        for (int i = 0; i < baselines.length; i++) {
+            SessionMock mismatch = new SessionMock(baselines[i][0], baselines[i][1], baselines[i][2], 1);
+            failed(BootMediaPolicy.SynchronousOnce.selfBootSession(5000L).read(mismatch), reasons[i]);
+            expect(mismatch.calls.size() == sent[i] && !mismatch.calls.contains(BootMediaPolicy.GET_SELFBOOT)
+                    && mismatch.closed == 1, "baseline_mismatch_never_sends_selfboot");
+        }
+        for (int invalid : new int[] {-1, 2, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+            SessionMock bad = new SessionMock(1, 1, 0, invalid);
+            failed(BootMediaPolicy.SynchronousOnce.selfBootSession(5000L).read(bad), "selfboot_invalid");
+            expect(bad.calls.equals(full) && bad.closed == 1, "selfboot_invalid_closed");
+        }
+        for (int failAt = 0; failAt < 4; failAt++) {
+            SessionMock failing = new SessionMock(1, 1, 0, 1);
+            failing.failAt = failAt;
+            BootMediaPolicy.SynchronousOnce once = BootMediaPolicy.SynchronousOnce.selfBootSession(5000L);
+            BootMediaPolicy.Result result = once.read(failing);
+            failed(result, "ioctl_failed");
+            expect(failing.calls.size() == failAt + 1 && failing.closed == 1, "selfboot_failure_stops");
+            SessionMock retry = new SessionMock(1, 1, 0, 1);
+            expect(once.read(retry) == result && retry.prepared == 0 && retry.calls.isEmpty(), "selfboot_failure_no_retry");
+        }
+        SessionMock denied = new SessionMock(1, 1, 0, 1);
+        denied.prepareFailure = true;
+        BootMediaPolicy.Result deniedResult = BootMediaPolicy.SynchronousOnce.selfBootSession(5000L).read(denied);
+        expect("unreadable".equals(deniedResult.status) && denied.calls.isEmpty() && denied.closed == 1,
+                "selfboot_prepare_failure_no_ioctl");
+        SessionMock closing = new SessionMock(1, 1, 0, 1);
+        closing.closeFailure = true;
+        failed(BootMediaPolicy.SynchronousOnce.selfBootSession(5000L).read(closing), "close_failed");
+        SessionMock slow = new SessionMock(1, 1, 0, 1) {
+            public int get(int request) throws BootMediaPolicy.Failure {
+                int value = super.get(request);
+                try { Thread.sleep(40L); }
+                catch (InterruptedException error) { throw new AssertionError("unexpected_interrupt"); }
+                return value;
+            }
+        };
+        failed(BootMediaPolicy.SynchronousOnce.selfBootSession(20L).read(slow), "timeout");
+        expect(slow.calls.size() == 1 && slow.closed == 1, "selfboot_deadline_blocks_remaining_requests");
+        BootMediaPolicy.SynchronousOnce sessionOnce = BootMediaPolicy.SynchronousOnce.selfBootSession(5000L);
+        BootMediaPolicy.Result first = sessionOnce.read(new SessionMock(1, 1, 0, 0));
+        SessionMock second = new SessionMock(1, 1, 0, 0);
+        expect(sessionOnce.read(second) == first && second.prepared == 0 && second.calls.isEmpty(), "selfboot_session_once");
+
+        try {
+            BootMediaPolicy.requireGetter(BootMediaPolicy.GET_SELFBOOT);
+            throw new AssertionError("routine_allowlist_accepts_selfboot");
+        } catch (BootMediaPolicy.Failure expected) {
+            expect("ioctl_not_allowed".equals(expected.reason), "routine_rejects_selfboot");
+        }
+        for (int request : new int[] {BootMediaPolicy.GET_SCS, BootMediaPolicy.GET_CONTROL, BootMediaPolicy.GET_MODE,
+                BootMediaPolicy.GET_SELFBOOT}) {
+            BootMediaPolicy.requireSelfBootSessionGetter(request);
+            checks++;
+        }
+        // Synthetic variants of the one constant (direction, size and type flips) plus edge values.
+        for (int request : new int[] {0, -1, 0x00046177, 0x40046177, 0xc0046177, 0x80086177, 0x80046277}) {
+            try {
+                BootMediaPolicy.requireSelfBootSessionGetter(request);
+                throw new AssertionError("session_allowlist_too_wide");
+            } catch (BootMediaPolicy.Failure expected) {
+                expect("ioctl_not_allowed".equals(expected.reason), "session_allowlist");
+            }
+        }
+        Mock routine = new Mock(1, 1, 0);
+        expect("ok".equals(new BootMediaPolicy.SynchronousOnce(5000L).read(routine).status)
+                && !routine.calls.contains(BootMediaPolicy.GET_SELFBOOT), "routine_never_sends_selfboot");
+
+        BootMediaPolicy.Evidence evidence = new BootMediaPolicy.Evidence(0);
+        for (int i = 0; i < 64; i++) evidence.observed(BootMediaPolicy.GET_SELFBOOT, Integer.MIN_VALUE);
+        String text = evidence.snapshot();
+        expect(text.contains("observed_values=raw_unvalidated\nobserved_0x80046177=-2147483648\n")
+                && text.getBytes(UTF8).length <= 2048, "observed_bounded_and_marked_raw");
+        expect(!new BootMediaPolicy.Evidence(0).snapshot().contains("observed_"), "observed_absent_by_default");
+
+        // The real switch BootMediaProbe uses: routine access never accepts the SelfBoot request.
+        for (int request : new int[] {BootMediaPolicy.GET_SCS, BootMediaPolicy.GET_CONTROL, BootMediaPolicy.GET_MODE}) {
+            BootMediaPolicy.requireAllowed(false, request);
+            BootMediaPolicy.requireAllowed(true, request);
+            checks += 2;
+        }
+        BootMediaPolicy.requireAllowed(true, BootMediaPolicy.GET_SELFBOOT);
+        checks++;
+        try {
+            BootMediaPolicy.requireAllowed(false, BootMediaPolicy.GET_SELFBOOT);
+            throw new AssertionError("routine_switch_accepts_selfboot");
+        } catch (BootMediaPolicy.Failure expected) {
+            expect("ioctl_not_allowed".equals(expected.reason), "routine_switch_rejects_selfboot");
+        }
+
+        // One read per installation: refuse before collection, launch only after the marker was saved now.
+        expect(BootMediaPolicy.selfBootRunAllowed(false) && !BootMediaPolicy.selfBootRunAllowed(true), "run_once_gate");
+        expect(BootMediaPolicy.mayLaunchSelfBootHelper(false, true), "launch_after_marker_saved");
+        expect(!BootMediaPolicy.mayLaunchSelfBootHelper(false, false), "no_launch_without_saved_marker");
+        expect(!BootMediaPolicy.mayLaunchSelfBootHelper(true, true) && !BootMediaPolicy.mayLaunchSelfBootHelper(true, false),
+                "no_launch_when_already_attempted");
+
+        // helper_started in the status file: client checks before launch, transfer failures, helper replies.
+        for (String reason : new String[] {"apk_path_changed", "apk_identity_invalid", "helper_launcher_invalid",
+                "helper_unknown", "helper_already_started"}) {
+            expect("0".equals(BootMediaPolicy.selfBootHelperStarted(reason)), "helper_not_started");
+        }
+        for (String reason : new String[] {"helper_transfer_failed", "helper_timeout_no_retry", "helper_failed_no_retry", null}) {
+            expect("unknown".equals(BootMediaPolicy.selfBootHelperStarted(reason)), "helper_start_unknown");
+        }
+        for (String reason : new String[] {"selfboot_read", "scs_mismatch", "selfboot_invalid", "timeout", "helper_output_shape"}) {
+            expect("1".equals(BootMediaPolicy.selfBootHelperStarted(reason)), "helper_started");
+        }
+
+        // Deadline expires right after the SelfBoot value comes back: timeout, no data, closed once.
+        SessionMock lateValue = new SessionMock(1, 1, 0, 1) {
+            public int get(int request) throws BootMediaPolicy.Failure {
+                int value = super.get(request);
+                if (request == BootMediaPolicy.GET_SELFBOOT) {
+                    try { Thread.sleep(400L); }
+                    catch (InterruptedException error) { throw new AssertionError("unexpected_interrupt"); }
+                }
+                return value;
+            }
+        };
+        failed(BootMediaPolicy.SynchronousOnce.selfBootSession(200L).read(lateValue), "timeout");
+        expect(lateValue.calls.equals(full) && lateValue.closed == 1, "selfboot_late_value_discarded");
+
+        // Routine boot_media text is unchanged byte for byte (same lines as the 2026-11-24 capture 3c963053).
+        BootMediaPolicy.Result routineResult = new BootMediaPolicy.Once(5000L).read(new Mock(1, 1, 0));
+        expect(new String(routineResult.data, UTF8).equals("version=1\nsource=hi_ca_boot_getters\nscs_active_raw=1\n"
+                + "boot_select_control_raw=1\nboot_selection=otp\nboot_mode_raw=0\nconfigured_medium=spi\n"
+                + "actual_boot_medium=unverified\n") && "otp_configuration_read".equals(routineResult.reason),
+                "routine_boot_media_golden");
     }
 
     private static void nodeTest() throws Exception {

@@ -32,7 +32,7 @@ public final class MaintenanceRoot {
         try {
             initialize(35000L);
             if (args == null || args.length != 1
-                    || !args[0].matches("status|startUpdate|configureHome|restoreHome|repairHome|configureReturn")) {
+                    || !args[0].matches("status|startUpdate|configureHome|restoreHome|repairHome|uartProbe|factoryOverlay|configureReturn")) {
                 throw new IllegalArgumentException("maintenance_mode");
             }
             Context context = systemContext();
@@ -44,7 +44,13 @@ public final class MaintenanceRoot {
                     if ("startUpdate".equals(args[0])) result = startUpdate(context, caller);
                     else {
                         if (existsRoot("update.lock")) throw new IllegalStateException("update_in_progress");
-                        result = MaintenanceHome.run(context, args[0]);
+                        if ("uartProbe".equals(args[0])) {
+                            if (!MaintenancePolicy.PACKAGE.equals(caller)) throw new IllegalStateException("uart_managed_package_only");
+                            result = UartProbe.run();
+                        } else if ("factoryOverlay".equals(args[0])) {
+                            if (!MaintenancePolicy.PACKAGE.equals(caller)) throw new IllegalStateException("overlay_managed_package_only");
+                            result = FactoryOverlayProbe.inspectAndDismiss(context);
+                        } else result = MaintenanceHome.run(context, args[0]);
                     }
                 }
             }

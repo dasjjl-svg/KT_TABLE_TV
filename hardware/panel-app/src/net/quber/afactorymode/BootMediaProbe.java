@@ -18,8 +18,11 @@ import java.security.MessageDigest;
 public final class BootMediaProbe {
     private static final BootMediaPolicy.Once ONCE = new BootMediaPolicy.Once(5000L);
     private static final BootMediaPolicy.SynchronousOnce SYNCHRONOUS_ONCE = new BootMediaPolicy.SynchronousOnce(5000L);
+    private static final BootMediaPolicy.SynchronousOnce SELFBOOT_ONCE = BootMediaPolicy.SynchronousOnce.selfBootSession(5000L);
     private static boolean started;
     private static Result completed;
+    private static boolean selfBootStarted;
+    private static Result selfBootCompleted;
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String DEVICE = "/dev/hi_ca";
     private static final String LIBRARY = "/system/lib/libhi_msp.so";
@@ -44,6 +47,28 @@ public final class BootMediaProbe {
     public static Result read() { return read(false); }
 
     public static Result readSynchronousForHelper() { return read(true); }
+
+    /** Root helper only: the explicit one-time SelfBoot session (baseline getters, then one GET_SELFBOOT). */
+    public static Result readSelfBootSynchronousForHelper() {
+        AndroidAccess access = new AndroidAccess(true);
+        synchronized (BootMediaProbe.class) {
+            if (selfBootCompleted != null) return selfBootCompleted;
+            if (selfBootStarted) return new Result(new BootMediaPolicy.Result("error", new byte[0], "already_started"),
+                    access.evidence.snapshot());
+            selfBootStarted = true;
+        }
+        BootMediaPolicy.Result result;
+        if (Process.myUid() != 0) {
+            access.evidence.stage(BootMediaPolicy.Stage.ROOT_GUARD);
+            result = new BootMediaPolicy.Result("error", new byte[0], "helper_uid_invalid");
+        } else {
+            result = SELFBOOT_ONCE.read(access);
+        }
+        if ("ok".equals(result.status)) access.evidence.stage(BootMediaPolicy.Stage.COMPLETE);
+        Result output = new Result(result, access.evidence.snapshot());
+        synchronized (BootMediaProbe.class) { selfBootCompleted = output; }
+        return output;
+    }
 
     private static Result read(boolean helper) {
         AndroidAccess access = new AndroidAccess();
@@ -74,6 +99,11 @@ public final class BootMediaProbe {
         private Constructor<?> mutableConstructor;
         private Field mutableValue;
         private final BootMediaPolicy.Evidence evidence = new BootMediaPolicy.Evidence(Process.myUid());
+        private final boolean selfBootSession;
+
+        AndroidAccess() { this(false); }
+
+        AndroidAccess(boolean selfBootSession) { this.selfBootSession = selfBootSession; }
 
         public void prepare(BootMediaPolicy.Deadline deadline) throws BootMediaPolicy.Failure {
             evidence.stage(BootMediaPolicy.Stage.PLATFORM);
@@ -137,10 +167,11 @@ public final class BootMediaProbe {
         }
 
         public int get(int request) throws BootMediaPolicy.Failure {
-            BootMediaPolicy.requireGetter(request);
+            BootMediaPolicy.requireAllowed(selfBootSession, request);
             if (device == null || ioctl == null) throw new BootMediaPolicy.Failure("error", "device_not_prepared");
             evidence.stage(request == BootMediaPolicy.GET_SCS ? BootMediaPolicy.Stage.QUERY_SCS
                     : request == BootMediaPolicy.GET_CONTROL ? BootMediaPolicy.Stage.QUERY_CONTROL
+                    : request == BootMediaPolicy.GET_SELFBOOT ? BootMediaPolicy.Stage.QUERY_SELFBOOT
                     : BootMediaPolicy.Stage.QUERY_MODE);
             try {
                 Object mutable = mutableConstructor.newInstance(Integer.valueOf(Integer.MIN_VALUE));
@@ -148,7 +179,9 @@ public final class BootMediaProbe {
                 if (!(returned instanceof Integer) || ((Integer) returned).intValue() != 0) {
                     throw new BootMediaPolicy.Failure("error", "ioctl_failed");
                 }
-                return mutableValue.getInt(mutable);
+                int value = mutableValue.getInt(mutable);
+                if (selfBootSession) evidence.observed(request, value);
+                return value;
             } catch (InvocationTargetException error) {
                 Throwable cause = error.getCause();
                 if (cause instanceof ErrnoException) {

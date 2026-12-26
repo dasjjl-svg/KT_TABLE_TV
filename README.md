@@ -1,20 +1,40 @@
-# KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) Live-USB 포팅
+# KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) 포팅
 
-> **[v0.9.0-beta · CT1105-SB eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)** · [Windows·macOS 한 줄 USB 준비 및 설치 안내](docs/EMMC_0_9_0_BETA_KO.md)
+> **[v1.0.1 · 분해·납땜 없는 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1)** · **[USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)**
 >
-> 기존 eMMC에서 호환 LineageOS 23.2를 구동 중이고 별도 ARM64 Linux 복구 콘솔에 진입 가능한 기기 전용입니다. 순정 최초 설치와 Live-USB 전환은 지원하지 않습니다. 실물 TV 기록과 재부팅은 아직 검증하지 않았습니다. 아래 v0.33은 별도의 Live-USB 배포본입니다.
+> 순정 CT1105-SB에 USB 메모리 하나로 LineageOS 23.2(Android 16 TV)를 내장 저장소에 설치합니다. 본체를 열지 않습니다. 설치하면 순정 시스템과 계정·앱·설정은 지워지고, 이 USB로는 순정으로 되돌릴 수 없습니다. CT1105-SB 한 대에서 USB 부팅·설치·첫 부팅을 확인했으며, 순정 상태의 TV에서 처음부터 끝까지 한 번에 돌려 본 것은 아닙니다. 시작하기 전에 매뉴얼의 "시작하기 전에 꼭 읽을 것"을 읽어 주세요.
+>
+> 이전 배포본: [v0.9.0-beta · eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 이미 호환 LineageOS 23.2를 쓰고 ARM64 Linux 복구 콘솔에 들어갈 수 있는 기기 전용, 실물 TV 기록·재부팅 미검증) · 아래 방식 A의 v0.33 Live-USB.
 
 KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 11.6" FHD 비터치 IPS 패널 · 하만카돈 전면 스피커)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
 
 > **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)와 파이썬·Rufus조차 필요 없는 독립 실행형 Rust 원클릭 실행파일(`.exe` / macOS `.app` / Linux 단일 바이너리)** 이 GitHub Releases에 제공되어, 더블클릭 **진짜 딸깍 한 번**으로 추출·합체·USB 직접 굽기·부팅까지 자동 진행됩니다.
 >
-> **예외 (USB 설치 묶음)**: 개발 중인 [USB 설치 프로그램](hardware/usb-installer/README.md)의 설치 묶음은 위와 다릅니다. 납땜 없이 한 번에 설치되도록 `BL31`, 무선 펌웨어, Widevine, 스트리밍 앱 APK를 넣어 배포합니다. 개인 정보·토큰·ADB 키는 이 묶음에도 넣지 않습니다. 들어 있는 항목과 권리자는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
+> **예외 (USB 설치 묶음, v1.0.0 이후)**: [USB 설치 프로그램](hardware/usb-installer/README.md)의 설치 묶음은 위와 다릅니다. 납땜 없이 한 번에 설치되도록 `BL31`, 무선 펌웨어, Widevine, 스트리밍 앱 APK를 넣어 배포합니다. 개인 정보·토큰·ADB 키는 이 묶음에도 넣지 않습니다. 들어 있는 항목과 권리자는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
 
 ---
 
-## 두 가지 구동 방식 안내
+## 세 가지 방식 안내
 
-원하는 활용 범위에 따라 아래 두 가지 방식 중 하나를 선택해 설치할 수 있습니다.
+| 방식 | 본체 분해 | 내장 저장소 | 결과 |
+| --- | --- | --- | --- |
+| **USB 설치 (v1.0.1)** | 필요 없음 | 순정을 지우고 설치 | LineageOS 23.2로 전원만 넣으면 켜짐 |
+| 방식 A · Live-USB (v0.33) | UART 납땜 필요 | 쓰지 않음 | UART로 부팅시킨 Live-USB에서 LineageOS (USB를 빼면 순정) |
+| 방식 B · 순정 홈 패널 | 필요 없음 | 순정 그대로 | 순정 Android 5.1.1 위에 홈 패널 앱 |
+
+### USB 설치 · 분해·납땜 없이 내장 저장소에 LineageOS 23.2 설치 (`v1.0.1`)
+
+USB 메모리(FAT32)에 설치 묶음을 풀어 TV에 꽂으면, 순정 시스템이 USB의 `SmartFactory.apk`를 실행하고, 거기서 부팅 설정을 바꾼 뒤 전원을 다시 넣으면 설치 프로그램이 뜹니다. 리모컨으로 **설치**를 고르면 끝납니다.
+
+1. [릴리스 v1.0.1](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1)에서 `CT1105-SB-USB-Installer-v1.0.1.zip`을 받아 FAT32(MBR) USB 맨 위에 풉니다.
+2. 순정 TV를 끄고 USB를 꽂은 뒤 켭니다. 뜨는 화면에서 **① 개발자 옵션**(USB 디버깅 켜기) → **③ 이 USB로 LineageOS 설치 준비**.
+3. 전원 어댑터를 뽑았다 꽂으면 설치 프로그램이 뜹니다. **설치** → 끝나면 USB를 뽑고 **재부팅**.
+
+- **단계별 설명·주의·문제 해결**: **[`docs/USB_INSTALL_KO.md` — USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)**
+- **동작 방식·파일 형식·빌드**: [`hardware/usb-installer/README.md`](hardware/usb-installer/README.md)
+- **꼭 알아 둘 것**: ③을 한 뒤에는 순정으로 켜지지 않고, 설치를 끝내야 TV가 켜집니다. 순정으로 되돌리려면 UART가 필요합니다. CT1105-SB 전용입니다.
+- **알려진 버그**: 본체 키는 동작하지 않고 음성인식 키는 TV를 재부팅시킵니다. 부팅 뒤 리모컨 연결 안내 화면은 뒤로 가기로 넘깁니다. 무선랜 첫 연결 때 "연결 실패"가 뜰 수 있습니다.
+- 들어 있는 시스템은 방식 A의 Live-USB와 같은 계열(Linux 6.12 · Panfrost GPU · 하드웨어 영상 재생 · 무선랜·블루투스 · 리모컨 한글 입력기 · HomePanelTV)입니다.
 
 ### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.33` 파이썬·Rufus 불필요 진짜 딸깍 1파일 지원)
 내장 플래시(`SPI NOR`, `eMMC`, `OTP`)에 **단 1바이트도 쓰지 않고**, 메인보드 `3.3V UART0` 4핀 포트(`Pin 1 GND`, `Pin 2 RX`, `Pin 3 TX`, `Pin 4 3.3V 미연결`)와 외장 USB 메모리만으로 **64비트 Linux 6.12.96 + LineageOS 23.2 (Android 16 TV)** 를 구동합니다 (USB를 빼고 전원을 켜면 즉시 100% 순정 OS로 복귀).
@@ -67,6 +87,8 @@ flowchart LR
 
 | 문서 | 내용 |
 | --- | --- |
+| **[USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)** | **분해·납땜 없이 USB 하나로 순정 CT1105-SB에 LineageOS 23.2 설치: USB 만들기, 순정에서 시작, 설치, 첫 부팅, 문제 해결** |
+| [USB 설치 프로그램 내부](hardware/usb-installer/README.md) | 부팅 설정을 옮기는 방식, 설치 파일·묶음 형식, 빌드 방법 |
 | **[UART0 납땜 & LineageOS 23.2 Live-USB 완전 가이드](docs/UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)** | **`3.3V UART0` 4핀 납땜 핀맵·절연 안전 수칙, 순정 입력 추출, Android 16 TV Live-USB 빌드·플래싱·콜드부팅** |
 | [CT110X 파티션 구조 & 순정 입력 추출 가이드](docs/CT110X_PARTITION_AND_PORTING_GUIDE_KO.md) | `CT1100`~`CT1105_SB` 듀얼 슬롯(`bootid`) 구조 및 `extract_stock_inputs.py` 사용법 |
 | [v7 네이티브 VDP KMS & Codec2 아키텍처](docs/V7_NATIVE_VDP_KMS_AND_CODEC2_KO.md) | `Hi3798CV200 VDP` KMS, `minigbm`/`HWC3`, 4코어 Direct-`NV12` `Codec2` 설계 |

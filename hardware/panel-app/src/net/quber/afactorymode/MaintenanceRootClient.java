@@ -10,7 +10,7 @@ import java.io.File;
 import org.json.JSONObject;
 
 final class MaintenanceRootClient {
-    enum Mode { STATUS, START_UPDATE, CONFIGURE_HOME, RESTORE_HOME, REPAIR_HOME, CONFIGURE_RETURN }
+    enum Mode { STATUS, START_UPDATE, CONFIGURE_HOME, RESTORE_HOME, REPAIR_HOME, UART_PROBE, FACTORY_OVERLAY, CONFIGURE_RETURN }
 
     static JSONObject call(Context context, Mode mode) throws Exception {
         if (context == null || mode == null) throw new IllegalArgumentException("maintenance_arguments");
@@ -36,6 +36,8 @@ final class MaintenanceRootClient {
                 : mode == Mode.START_UPDATE ? SystemBackupProtocol.Helper.MAINTENANCE_START_UPDATE
                 : mode == Mode.CONFIGURE_HOME ? SystemBackupProtocol.Helper.MAINTENANCE_CONFIGURE_HOME
                 : mode == Mode.REPAIR_HOME ? SystemBackupProtocol.Helper.MAINTENANCE_REPAIR_HOME
+                : mode == Mode.UART_PROBE ? SystemBackupProtocol.Helper.MAINTENANCE_UART_PROBE
+                : mode == Mode.FACTORY_OVERLAY ? SystemBackupProtocol.Helper.MAINTENANCE_FACTORY_OVERLAY
                 : mode == Mode.CONFIGURE_RETURN ? SystemBackupProtocol.Helper.MAINTENANCE_CONFIGURE_RETURN
                 : SystemBackupProtocol.Helper.MAINTENANCE_RESTORE_HOME;
         try (AdbNetworkSetup.BackupAccess access = AdbNetworkSetup.beginBackup(context)) {
