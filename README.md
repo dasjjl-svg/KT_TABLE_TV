@@ -1,18 +1,18 @@
 # KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) 포팅
 
-> **[홈패널 0.61과 Android 16 소스 변경 사항](docs/TV_UPDATE_20261227_KO.md)** · 온도 버튼, 빠른 설정, 영상 코덱, Wi-Fi와 블루투스의 변경 내용 및 실기 검증 범위를 정리했습니다. 기존 USB 설치 묶음 v1.0.1은 그대로입니다.
-
-> **[v1.0.1 · 분해·납땜 없는 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1)** · **[USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)**
+> **[USB 설치 v1.1.0](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0)** · **[설치 매뉴얼](docs/USB_INSTALL_KO.md)** · [홈패널 0.61과 Android 16 변경 사항](docs/TV_UPDATE_20261227_KO.md)
 >
-> 순정 CT1105-SB에 USB 메모리 하나로 LineageOS 23.2(Android 16 TV)를 내장 저장소에 설치합니다. 본체를 열지 않습니다. 설치하면 순정 시스템과 계정·앱·설정은 지워지고, 이 USB로는 순정으로 되돌릴 수 없습니다. CT1105-SB 한 대에서 USB 부팅·설치·첫 부팅을 확인했으며, 순정 상태의 TV에서 처음부터 끝까지 한 번에 돌려 본 것은 아닙니다. 시작하기 전에 매뉴얼의 "시작하기 전에 꼭 읽을 것"을 읽어 주세요.
+> **CT1105-SB 전용입니다.** 순정에서 설치하면 계정·앱·설정이 모두 지워집니다. 순정 복구에는 본체를 열고 UART를 연결해야 합니다. 기존 LineageOS에서도 업데이트 전 중요한 데이터를 따로 백업하세요.
 >
-> 이전 배포본: [v0.9.0-beta · eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 이미 호환 LineageOS 23.2를 쓰고 ARM64 Linux 복구 콘솔에 들어갈 수 있는 기기 전용, 실물 TV 기록·재부팅 미검증) · 아래 방식 A의 v0.33 Live-USB.
-
-KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 11.6" FHD 비터치 IPS 패널 · 하만카돈 전면 스피커)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 비파괴 오픈소스 프로젝트입니다.
-
-> **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 GitHub Releases 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)와 파이썬·Rufus조차 필요 없는 독립 실행형 Rust 원클릭 실행파일(`.exe` / macOS `.app` / Linux 단일 바이너리)** 이 GitHub Releases에 제공되어, 더블클릭 **진짜 딸깍 한 번**으로 추출·합체·USB 직접 굽기·부팅까지 자동 진행됩니다.
+> **v1.1.0 전체 묶음의 실기 설치는 아직 검증하지 않았습니다.** 기존 USB 설치 방식은 CT1105-SB 한 대에서 단계별로 확인했습니다. [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)을 먼저 읽어 주세요.
 >
-> **예외 (USB 설치 묶음, v1.0.0 이후)**: [USB 설치 프로그램](hardware/usb-installer/README.md)의 설치 묶음은 위와 다릅니다. 납땜 없이 한 번에 설치되도록 `BL31`, 무선 펌웨어, Widevine, 스트리밍 앱 APK를 넣어 배포합니다. 개인 정보·토큰·ADB 키는 이 묶음에도 넣지 않습니다. 들어 있는 항목과 권리자는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
+> 이전 배포본 · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증) · 아래 방식 A의 v0.33 Live-USB.
+
+KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 GB eMMC / 11.6" FHD 비터치 IPS 패널 · 하만카돈 전면 스피커)** 를 **Home Assistant 스마트홈 대시보드** 및 **64비트 LineageOS 23.2 (Android 16 TV, SDK 36) 스트리밍 스마트 디스플레이**로 활용하는 오픈소스 프로젝트입니다.
+
+> **주의 (개인정보·제조사 바이너리 미포함)**: 이 저장소와 아래 방식 A·B의 배포본에는 개인 IP·계정·토큰·ADB 공개키·서명 개인키·순정 펌웨어 덤프·제조사 서명 바이너리(`fastboot.bin`, `BL31`, 무선 펌웨어)·서드파티 상용 APK가 일절 포함되어 있지 않습니다. 대신 **오픈소스 구성요소(Linux 6.12.96 · Mesa3D Panfrost · LineageOS 23.2 · 내장 TV 앱)와 파이썬·Rufus조차 필요 없는 독립 실행형 Rust 원클릭 실행파일(`.exe` / macOS `.app` / Linux 단일 바이너리)** 이 GitHub Releases에 제공되어, 더블클릭 **진짜 딸깍 한 번**으로 추출·합체·USB 직접 굽기·부팅까지 자동 진행됩니다.
+>
+> **예외 (USB 설치 묶음, v1.0.0 이후)**: [USB 설치 프로그램](hardware/usb-installer/README.md)의 설치 묶음은 위와 다릅니다. 납땜 없이 한 번에 설치되도록 `BL31`, 무선 펌웨어, Widevine, 스트리밍 앱 APK를 넣어 배포합니다. v1.1.0에서는 기존 부팅 이미지에 있던 개발용 ADB 공개키와 자동 등록 코드를 제거했습니다. 들어 있는 항목과 권리자는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
 
 ---
 
@@ -20,23 +20,21 @@ KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 
 
 | 방식 | 본체 분해 | 내장 저장소 | 결과 |
 | --- | --- | --- | --- |
-| **USB 설치 (v1.0.1)** | 필요 없음 | 순정을 지우고 설치 | LineageOS 23.2로 전원만 넣으면 켜짐 |
+| **USB 설치 (v1.1.0)** | 필요 없음 | 순정을 지우고 설치 | LineageOS 23.2로 전원만 넣으면 켜짐 |
 | 방식 A · Live-USB (v0.33) | UART 납땜 필요 | 쓰지 않음 | UART로 부팅시킨 Live-USB에서 LineageOS (USB를 빼면 순정) |
 | 방식 B · 순정 홈 패널 | 필요 없음 | 순정 그대로 | 순정 Android 5.1.1 위에 홈 패널 앱 |
 
-### USB 설치 · 분해·납땜 없이 내장 저장소에 LineageOS 23.2 설치 (`v1.0.1`)
+### USB 설치 · 내장 저장소에 LineageOS 23.2 설치 또는 업데이트
 
-USB 메모리(FAT32)에 설치 묶음을 풀어 TV에 꽂으면, 순정 시스템이 USB의 `SmartFactory.apk`를 실행하고, 거기서 부팅 설정을 바꾼 뒤 전원을 다시 넣으면 설치 프로그램이 뜹니다. 리모컨으로 **설치**를 고르면 끝납니다.
+[릴리스 v1.1.0](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0)에서 `CT1105-SB-USB-Installer-v1.1.0.zip`(약 810 MB)을 받아 FAT32(MBR) USB 맨 위에 압축을 풉니다. 분해나 납땜 없이 설치합니다.
 
-1. [릴리스 v1.0.1](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1)에서 `CT1105-SB-USB-Installer-v1.0.1.zip`을 받아 FAT32(MBR) USB 맨 위에 풉니다.
-2. 순정 TV를 끄고 USB를 꽂은 뒤 켭니다. 뜨는 화면에서 **① 개발자 옵션**(USB 디버깅 켜기) → **③ 이 USB로 LineageOS 설치 준비**.
-3. 전원 어댑터를 뽑았다 꽂으면 설치 프로그램이 뜹니다. **설치** → 끝나면 USB를 뽑고 **재부팅**.
+- **KT 순정 TV**는 [매뉴얼 3단계](docs/USB_INSTALL_KO.md)에서 시작합니다. v1.0.1과 같은 `SmartFactory.apk`를 사용합니다. **③ 설치 준비 후에는 순정으로 켜지지 않습니다.** 설치가 끝날 때까지 USB가 필요합니다.
+- **이미 이 LineageOS를 쓰는 TV**는 [4단계](docs/USB_INSTALL_KO.md)로 건너뜁니다. **설정 유지하고 설치**도 모든 데이터의 보존을 보장하지 않습니다. **초기화하고 설치**는 계정·앱·설정을 지웁니다.
+- 설치 완료 안내가 나오면 USB를 뽑고 재부팅합니다. **첫 부팅 후 앱 설치가 끝날 때까지 기다렸다가 TV를 직접 한 번 더 다시 시작하세요.** 오른쪽 앱 창과 Wi-Fi 재시도 설정이 적용되려면 이 과정이 필요합니다.
 
-- **단계별 설명·주의·문제 해결**: **[`docs/USB_INSTALL_KO.md` — USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)**
-- **동작 방식·파일 형식·빌드**: [`hardware/usb-installer/README.md`](hardware/usb-installer/README.md)
-- **꼭 알아 둘 것**: ③을 한 뒤에는 순정으로 켜지지 않고, 설치를 끝내야 TV가 켜집니다. 순정으로 되돌리려면 UART가 필요합니다. CT1105-SB 전용입니다.
-- **알려진 버그**: 본체 키는 동작하지 않고 음성인식 키는 TV를 재부팅시킵니다. 부팅 뒤 리모컨 연결 안내 화면은 뒤로 가기로 넘깁니다. 무선랜 첫 연결 때 "연결 실패"가 뜰 수 있습니다.
-- 들어 있는 시스템은 방식 A의 Live-USB와 같은 계열(Linux 6.12 · Panfrost GPU · 하드웨어 영상 재생 · 무선랜·블루투스 · 리모컨 한글 입력기 · HomePanelTV)입니다.
+기본 설정에서 첫 리모컨 페어링 안내를 건너뜁니다. 내장 블루투스 컨트롤러는 시험 기기에서 감지되지 않았습니다. 본체 키 대신 리모컨을 사용하세요. **본체 음성인식 키를 누르면 TV가 재부팅될 수 있습니다.**
+
+[설치 문제 해결](docs/USB_INSTALL_KO.md#문제가-생겼을-때) · [파일 형식과 빌드](hardware/usb-installer/README.md)
 
 ### 방식 A · 무플래싱(`0 B` 내장 쓰기) `UART0` 납땜 & LineageOS 23.2 (Android 16 TV) Live-USB (`v0.33` 파이썬·Rufus 불필요 진짜 딸깍 1파일 지원)
 내장 플래시(`SPI NOR`, `eMMC`, `OTP`)에 **단 1바이트도 쓰지 않고**, 메인보드 `3.3V UART0` 4핀 포트(`Pin 1 GND`, `Pin 2 RX`, `Pin 3 TX`, `Pin 4 3.3V 미연결`)와 외장 USB 메모리만으로 **64비트 Linux 6.12.96 + LineageOS 23.2 (Android 16 TV)** 를 구동합니다 (USB를 빼고 전원을 켜면 즉시 100% 순정 OS로 복귀).
