@@ -17,13 +17,13 @@ import android.widget.TextView;
 
 /** Owns the order of the live views. Only an explicit confirmation commits a preview. */
 final class HomeLayoutEditor {
-    private static final String APPS = "shortcut_order";
+    static final String APPS = "shortcut_order";
     private static final String BED_FIRST = "bedroom_first";
     private final HomeActivity home;
     private final LinearLayout apps, rooms;
     private final View settings, living, bedroom;
     private final Button[] livingAC, bedroomAC, fan;
-    private final View[] byId = new View[GenieCommandPolicy.TILE_LABELS.length];
+    private final View[] byId = new View[QuickSlots.MAX];
     private final int[] order;
     private View lastShortcut;
     private View pressed, pending;
@@ -52,14 +52,12 @@ final class HomeLayoutEditor {
         bedroom = rooms.getChildAt(1);
         SharedPreferences prefs = home.panelPrefs();
         String savedOrderCsv = prefs.getString(APPS, null);
-        order = GenieCommandPolicy.restoreTileOrder(HomePlatform.MEDIA_TILES, savedOrderCsv);
-        if (savedOrderCsv != null) {
-            String migrated = GenieCommandPolicy.saveTileOrder(order);
-            if (!migrated.equals(savedOrderCsv)) prefs.edit().putString(APPS, migrated).apply();
-        }
+        // Filter absent apps for display only. A temporarily unavailable
+        // mobile client must not lose its saved position on boot or update.
+        order = GenieCommandPolicy.restoreTileOrder(home.mediaTiles, savedOrderCsv);
         for (int i = 0; i < order.length; i++) {
             View tile = apps.getChildAt(i);
-            byId[HomePlatform.MEDIA_TILES[i]] = tile;
+            byId[home.mediaTiles[i]] = tile;
             tile.setNextFocusUpId(settings.getId());
             tile.setOnFocusChangeListener((v, focused) -> {
                 if (focused) {
@@ -84,7 +82,7 @@ final class HomeLayoutEditor {
             });
             tile.setOnLongClickListener(v -> { beginEdit(v); return true; });
         }
-        lastShortcut = byId[order[0]];
+        lastShortcut = order.length == 0 ? null : byId[order[0]];
         restoreViews(prefs.getBoolean(BED_FIRST, false));
         for (View room : new View[] {living, bedroom}) {
             room.setOnLongClickListener(v -> { beginEdit(v); return true; });
@@ -119,8 +117,9 @@ final class HomeLayoutEditor {
     }
 
     private void linkTop() {
-        settings.setNextFocusDownId(lastShortcut.getId());
-        for (Button b : bedroomFirst() ? bedroomAC : livingAC) b.setNextFocusUpId(lastShortcut.getId());
+        Button[] firstRoom = bedroomFirst() ? bedroomAC : livingAC;
+        settings.setNextFocusDownId(lastShortcut == null ? firstRoom[0].getId() : lastShortcut.getId());
+        for (Button b : firstRoom) b.setNextFocusUpId(lastShortcut == null ? settings.getId() : lastShortcut.getId());
     }
 
     private void linkFocus() {
@@ -278,15 +277,16 @@ final class HomeLayoutEditor {
         selected = item;
         originalBackground = selected.getBackground();
         boolean app = isApp(item);
-        selected.setBackground(surface(0xFF203E69, 0xFF83B4FF, app ? 17 : 21, 2));
+        selected.setBackground(surface(HomeActivity.BLUE, HomeActivity.WHITE, app ? 18 : 25, 2));
         previous.setText(app ? "←" : "↑");
         next.setText(app ? "→" : "↓");
+        switchGroup.setVisibility(lastShortcut == null ? View.GONE : View.VISIBLE);
         switchGroup.setText(app ? "↓  방 순서" : "→  앱 순서");
         updateGuide();
     }
 
     private void switchSection() {
-        select(isApp(selected) ? rooms.getChildAt(0) : lastShortcut);
+        if (lastShortcut != null) select(isApp(selected) ? rooms.getChildAt(0) : lastShortcut);
     }
 
     private int position() {
@@ -310,7 +310,7 @@ final class HomeLayoutEditor {
         int pos = position();
         boolean app = isApp(selected);
         int size = app ? order.length : 2;
-        String name = app ? HomePlatform.mediaLabel(appAt(pos)) : selected == living ? "거실" : "안방";
+        String name = app ? home.quickLabel(appAt(pos)) : selected == living ? "거실" : "안방";
         heading.setText(name + " 위치 이동");
         count.setText((pos + 1) + " / " + size);
         previous.setTextColor(pos > 0 ? HomeActivity.WHITE : 0xFF697080);
@@ -329,7 +329,7 @@ final class HomeLayoutEditor {
         selected = null;
         if (save) {
             home.panelPrefs().edit()
-                    .putString(APPS, GenieCommandPolicy.saveTileOrder(order))
+                    .putString(APPS, home.shortcutOrder(order))
                     .putBoolean(BED_FIRST, bedroomFirst()).apply();
             linkFocus();
         } else {
@@ -338,7 +338,7 @@ final class HomeLayoutEditor {
         }
         settings.setEnabled(true);
         enableControls(true);
-        home.rememberShortcut(apps.indexOfChild(lastShortcut));
+        if (lastShortcut != null) home.rememberShortcut(apps.indexOfChild(lastShortcut));
         View focus = origin == living ? livingAC[0] : origin == bedroom ? bedroomAC[0] : origin;
         focus.requestFocus();
         guide.animate().cancel();
@@ -384,12 +384,12 @@ final class HomeLayoutEditor {
         guide.setOrientation(LinearLayout.VERTICAL);
         guide.setFocusableInTouchMode(true);
         guide.setPadding(home.dp(18), home.dp(14), home.dp(18), home.dp(16));
-        guide.setBackground(home.rounded(HomeActivity.CARD, 21));
+        guide.setBackground(home.rounded(HomeActivity.CARD, 25));
         LinearLayout title = new LinearLayout(home);
         title.setGravity(Gravity.CENTER_VERTICAL);
         heading = label("", 19, 0xFFF1F6FF);
         heading.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        count = label("", 15, 0xFF9AC4FF);
+        count = label("", 15, HomeActivity.ACCENT);
         title.addView(heading, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         title.addView(count);
         guide.addView(title, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -398,7 +398,7 @@ final class HomeLayoutEditor {
         previous = action(row, "←", 44, () -> step(-1));
         next = action(row, "→", 44, () -> step(1));
         switchGroup = action(row, "", 104, this::switchSection);
-        action(row, "확인  저장", 100, () -> finish(true)).setTextColor(0xFF9AC4FF);
+        action(row, "확인  저장", 100, () -> finish(true)).setTextColor(HomeActivity.ACCENT);
         action(row, "뒤로  취소", 100, () -> finish(false));
         guide.addView(row);
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);

@@ -30,6 +30,7 @@ public final class HomePanelApp extends Application implements VolumePersistence
 
     private Context storageCtx;
     private Handler volumeWriter;
+    private SoundTuner soundTuner;
     private Runnable pendingVolumeWrite;
     private int lastPersistedVolume = -1;
 
@@ -51,6 +52,8 @@ public final class HomePanelApp extends Application implements VolumePersistence
         writer.start();
         volumeWriter = new Handler(writer.getLooper());
         volumeWriter.post(this::ensureStartupVolumeRestored);
+        soundTuner = new SoundTuner(storageCtx, volumeWriter);
+        soundTuner.restore();
         IntentFilter filter = new IntentFilter(ACTION_VOLUME_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED);
@@ -58,6 +61,8 @@ public final class HomePanelApp extends Application implements VolumePersistence
             registerReceiver(volumeReceiver, filter);
         }
     }
+
+    SoundTuner soundTuner() { return soundTuner; }
 
     private void ensureStartupVolumeRestored() {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);

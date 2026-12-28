@@ -11,12 +11,28 @@ import android.widget.TextView;
 
 /** Shared by the remote's manual standby screen and Android's automatic screensaver. */
 final class StandbyClockView extends FrameLayout {
-    private final LinearLayout box;
+    private LinearLayout box;
+    private final String hint;
+    private final LcdClock lcd;
     private final Runnable shift = this::shiftClock;
 
     StandbyClockView(Context context, String hint) {
         super(context);
         setBackgroundColor(Color.BLACK);
+        this.hint = hint;
+        lcd = new LcdClock(this);
+    }
+
+    // Do not even construct the two TextClocks while waiting for the scaler.
+    void showFallback(boolean show) {
+        if (show == (box != null)) return;
+        if (!show) {
+            removeCallbacks(shift);
+            removeView(box);
+            box = null;
+            return;
+        }
+        Context context = getContext();
         box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -35,6 +51,7 @@ final class StandbyClockView extends FrameLayout {
         wakeHint.setGravity(Gravity.CENTER);
         box.addView(wakeHint);
         addView(box, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        shiftClock();
     }
 
     private TextClock line(String format, float size, int color) {
@@ -62,11 +79,16 @@ final class StandbyClockView extends FrameLayout {
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        removeCallbacks(shift);
-        if (visibility == VISIBLE) shiftClock();
+        lcd.setVisible(visibility == VISIBLE && hasWindowFocus());
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        lcd.setVisible(focused && getWindowVisibility() == VISIBLE);
     }
 
     @Override protected void onDetachedFromWindow() {
+        lcd.setVisible(false);
         removeCallbacks(shift);
         super.onDetachedFromWindow();
     }

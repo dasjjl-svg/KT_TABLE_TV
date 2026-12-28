@@ -48,6 +48,7 @@ jobs:
         shell: bash
         run: |
           for file in ./*.sh; do bash -n "$file"; done
+          for file in hardware/usb-installer/upgrade/*.sh; do sh -n "$file"; done
       - name: Web dependencies, tests and production build
         run: |
           npm --prefix panel ci --no-fund --no-audit
@@ -57,6 +58,7 @@ jobs:
         run: |
           python3 -B -m unittest discover -s tests
           python3 -B -m unittest discover -s hardware/tests
+          python3 -B -m unittest discover -s hardware/usb-installer/upgrade -p "test_*.py"
           python3 -B -m unittest discover -s hardware/lineage-port/tools -p "test_*.py"
           python3 -B -m unittest discover -s hardware/lineage-port/targets/android-16-tv/host -p "test_*.py"
       - name: LineageOS 23.2 TV policies, remote controls and QWERTY IME tests
@@ -115,8 +117,9 @@ jobs:
             "$classes/stubs/android/view/KeyEvent.java" \
             "$classes/stubs/org/json/JSONObject.java" \
             "$classes/stubs/org/json/JSONArray.java" \
-            "$apps/HomePanelTV/src/org/ct1105/homepanel/tv/"{PanelUrlPolicy,PanelApiClient,GenieCommandPolicy,GenieKeyPolicy,HomeRemotePolicy,VolumePolicy}.java \
-            "$apps/HomePanelTV/tests/"{PanelApiClientTimeTest,PanelUrlPolicyTest}.java \
+            "$apps/HomePanelTV/src/org/ct1105/homepanel/tv/"{PanelUrlPolicy,PanelApiClient,GenieCommandPolicy,GenieKeyPolicy,HomeRemotePolicy,QuickSlots,VolumePolicy}.java \
+            "$apps/HomePanelTV/modern-src/org/ct1105/homepanel/tv/UsbPlaylist.java" \
+            "$apps/HomePanelTV/tests/"{PanelApiClientTimeTest,PanelUrlPolicyTest,QuickSlotsTest,UsbPlaylistTest}.java \
             "$apps/HomeBrowserTV/src/org/ct1105/homebrowser/tv/"{BrowserUrlPolicy,BrowserKeyPolicy}.java \
             "$apps/HomeBrowserTV/tests/"{BrowserUrlPolicyTest,BrowserKeyPolicyTest}.java \
             "$apps/VoiceServiceTV/src/org/ct1105/voice/tv/VoicePolicy.java" \

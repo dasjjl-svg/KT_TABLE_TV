@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TV draws its privacy indicator at full size first. Keep the visible
+         bounds identical throughout the transition, even for camera + mic.
+         The chip remains a coloured 8dp dot and SystemUI still announces use. -->
+    <dimen name="privacy_chips_bar_padding">3dp</dimen>
+    <dimen name="privacy_chip_margin">2dp</dimen>
+    <dimen name="privacy_chip_height">8dp</dimen>
+    <dimen name="privacy_chip_radius">4dp</dimen>
+    <dimen name="privacy_chip_dot_bg_width">8dp</dimen>
+    <dimen name="privacy_chip_dot_bg_height">8dp</dimen>
+    <dimen name="privacy_chip_dot_bg_radius">4dp</dimen>
+    <dimen name="privacy_chip_icon_size">0dp</dimen>
+    <dimen name="privacy_chip_icon_margin_in_between">0dp</dimen>
+    <dimen name="privacy_chip_padding_horizontal">0dp</dimen>
+    <!-- The projection indicator keeps its separate colour and collapsed glyph. -->
+    <dimen name="privacy_chip_collapsed_icon_size">6dp</dimen>
+</resources>

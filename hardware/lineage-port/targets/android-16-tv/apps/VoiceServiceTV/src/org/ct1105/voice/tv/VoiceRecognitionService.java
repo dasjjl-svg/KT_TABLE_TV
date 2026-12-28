@@ -31,25 +31,25 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.io.IOException;
 import org.json.JSONObject;
 
 public final class VoiceRecognitionService extends RecognitionService {
     private static final long INITIAL_SILENCE_TIMEOUT_MS = 6500L;
     private static final long TRAILING_SILENCE_STOP_MS = 850L;
     private static final long MAX_UTTERANCE_MS = 8500L;
-    private static final int PREROLL_CHUNKS = 12; // 12 * 50ms = 600ms pre-roll before VAD onset
+    private static final int PREROLL_CHUNKS = 12; // up to 600ms, depending on the HAL read size
     private static final int CHUNK_BYTES = 1600;  // 50ms @ 16 kHz S16_LE mono
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final ExecutorService prewarmWorker = Executors.newSingleThreadExecutor();
-    private final AtomicBoolean prewarmPending = new AtomicBoolean();
+    static final String TV_COMMAND = "org.ct1105.voice.TV_COMMAND";
+    static final String INPUT = "org.ct1105.voice.INPUT";
+    static final String ENGINE = "org.ct1105.voice.ENGINE";
     private KtBleRemoteVoiceClient bleRemoteClient;
     private volatile Session active;
     private volatile boolean destroyed;
@@ -70,25 +70,27 @@ public final class VoiceRecognitionService extends RecognitionService {
         final String language;
         final URI endpoint;
         final String token;
-        final boolean wakeStandby;
+        PcmInput supplied;
+        LocalVoiceEngine localEngine;
+        AndroidVoiceEngine androidEngine;
         final CountDownLatch workerDone = new CountDownLatch(1);
         long startedAt = SystemClock.elapsedRealtime();
         AudioRecord recorder;
         AudioManager audioManager;
+        boolean micReserved;
         boolean scoStarted;
-        boolean bleSessionActive;
+        volatile boolean bleSessionActive;
         volatile HttpURLConnection conn;
         volatile boolean stopRequested;
         volatile boolean cancelled;
         volatile boolean finished;
         Runnable watchdog;
 
-        Session(Callback callback, String language, URI endpoint, String token, boolean wakeStandby) {
+        Session(Callback callback, String language, URI endpoint, String token) {
             this.callback = callback;
             this.language = language;
             this.endpoint = endpoint;
             this.token = token;
-            this.wakeStandby = wakeStandby;
         }
 
         synchronized boolean claimTerminal() {
@@ -107,11 +109,15 @@ public final class VoiceRecognitionService extends RecognitionService {
     @Override
     public void onCheckRecognitionSupport(Intent recognizerIntent, SupportCallback supportCallback) {
         if (Build.VERSION.SDK_INT >= 33) {
-            List<String> langs = Arrays.asList("ko-KR", "en-US");
+            SharedPreferences prefs = preferences(this);
+            if (!prefs.getString(AndroidVoiceEngine.KEY, "").isEmpty()
+                    || !VoicePolicy.DEFAULT_LOCAL_ENDPOINT.equals(prefs.getString("endpoint", VoicePolicy.DEFAULT_LOCAL_ENDPOINT))
+                    || !LocalVoiceEngine.installed()) {
+                supportCallback.onError(SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT);
+                return;
+            }
             RecognitionSupport support = new RecognitionSupport.Builder()
-                    .setInstalledOnDeviceLanguages(langs)
-                    .setOnlineLanguages(langs)
-                    .build();
+                    .setInstalledOnDeviceLanguages(Arrays.asList("ko-KR", "en-US")).build();
             supportCallback.onSupportResult(support);
         } else {
             supportCallback.onError(SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT);
@@ -172,7 +178,12 @@ public final class VoiceRecognitionService extends RecognitionService {
         if (lang == null) {
             sendError(listener, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED); return;
         }
-        boolean wakeStandby = intent != null && intent.getBooleanExtra(VoicePolicy.EXTRA_WAKE_STANDBY, false);
+        // Never let an external intent leave the mic in continuous wake-word mode.
+        boolean supplied = Build.VERSION.SDK_INT >= 33 && intent != null
+                && intent.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE);
+        if (intent != null && intent.hasExtra(RecognizerIntent.EXTRA_AUDIO_INJECT_SOURCE) && !supplied) {
+            sendError(listener, SpeechRecognizer.ERROR_CLIENT); return;
+        }
 
         SharedPreferences prefs = preferences(this);
         URI endpoint;
@@ -189,78 +200,106 @@ public final class VoiceRecognitionService extends RecognitionService {
             sendError(listener, SpeechRecognizer.ERROR_CLIENT); return;
         }
 
-        final Session session = new Session(listener, lang, endpoint, token, wakeStandby);
+        final Session session = new Session(listener, lang, endpoint, token);
         active = session;
-
+        String component = prefs.getString(AndroidVoiceEngine.KEY, "");
+        Bundle info = new Bundle();
         try {
-            KtBleRemoteVoiceClient bleClient = getBleRemoteClient();
-            session.bleSessionActive = bleClient.startSession();
-
-            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            session.audioManager = am;
-            AudioDeviceInfo preferredMic = resolveInternalOrRemoteMic(am);
-
-            int minBuf = AudioRecord.getMinBufferSize(
-                    VoicePolicy.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            if (minBuf <= 0 || minBuf > 65536) throw new IllegalStateException("Audio format unsupported");
-
-            AudioRecord rec = null;
-            if (preferredMic != null) {
-                int source = (preferredMic.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-                        ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                        : MediaRecorder.AudioSource.VOICE_RECOGNITION;
-                rec = buildAudioRecord(listener, source, Math.max(minBuf * 2, 16384));
-                if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                    rec.release();
-                    rec = buildAudioRecord(listener, MediaRecorder.AudioSource.MIC, Math.max(minBuf * 2, 16384));
+            if (intent != null && intent.getBooleanExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                    && (!component.isEmpty() || !VoicePolicy.DEFAULT_LOCAL_ENDPOINT.equals(endpoint.toString()))) {
+                abortSession(session, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE); return;
+            }
+            if (!component.isEmpty()) {
+                session.androidEngine = new AndroidVoiceEngine(this, component);
+                info.putString(ENGINE, "Android 음성인식");
+            } else if (VoicePolicy.DEFAULT_LOCAL_ENDPOINT.equals(endpoint.toString())) {
+                if (!LocalVoiceEngine.installed()) {
+                    abortSession(session, SpeechRecognizer.ERROR_SERVER); return;
                 }
-                if (rec.getState() == AudioRecord.STATE_INITIALIZED) {
-                    rec.setPreferredDevice(preferredMic);
-                    if (preferredMic.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && am != null) {
-                        try {
-                            am.startBluetoothSco();
-                            am.setBluetoothScoOn(true);
-                            session.scoStarted = true;
-                        } catch (RuntimeException ignored) {}
-                    }
-                    rec.startRecording();
-                    if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                        rec.release();
-                        rec = null;
-                    }
-                } else {
-                    rec.release();
-                    rec = null;
+                session.localEngine = new LocalVoiceEngine(intent != null && intent.getBooleanExtra(TV_COMMAND, false));
+                info.putString(ENGINE, "Whisper · 기기 내 처리");
+            } else {
+                info.putString(ENGINE, "사용자 지정 서버");
+            }
+            if (supplied) {
+                session.supplied = new PcmInput(intent);
+                info.putString(INPUT, "PCM");
+            } else {
+                HandsFreeService.reserveMic(true);
+                session.micReserved = true;
+                openMicrophone(session, info);
+            }
+            listener.readyForSpeech(info);
+            session.watchdog = () -> {
+                if (active == session && !destroyed && session.claimTerminal()) {
+                    closeInputs(session);
+                    disconnect(session);
+                    sendError(listener, SpeechRecognizer.ERROR_NETWORK_TIMEOUT);
+                    active = null;
                 }
-            }
-
-            if (rec == null && !session.bleSessionActive) {
-                throw new IllegalStateException("Neither remote mic nor built-in mic available");
-            }
-            session.recorder = rec;
-
-            listener.readyForSpeech(new Bundle());
-            if (!wakeStandby) {
-                session.watchdog = () -> {
-                    if (active == session && !destroyed && session.claimTerminal()) {
-                        closeInputs(session);
-                        disconnect(session);
-                        sendError(listener, SpeechRecognizer.ERROR_NETWORK_TIMEOUT);
-                        active = null;
-                    }
-                };
-                main.postDelayed(session.watchdog, 60000L);
-            }
-            // Every session, manual ones included (the voice key from another app and RECOGNIZE_SPEECH
-            // never open a standby session first): a model freed by whisperd's idle reaper then reloads
-            // while the user is still speaking instead of after the utterance.
-            requestPrewarm(endpoint);
+            };
+            main.postDelayed(session.watchdog, 60000L);
             worker.execute(() -> runSessionLoop(session));
         } catch (SecurityException denied) {
             abortSession(session, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS);
-        } catch (RuntimeException | RemoteException audioError) {
+        } catch (IOException | RuntimeException | RemoteException audioError) {
             abortSession(session, SpeechRecognizer.ERROR_AUDIO);
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void openMicrophone(Session session, Bundle info) {
+        AudioManager am = getSystemService(AudioManager.class);
+        if (am == null || am.isMicrophoneMute()) throw new IllegalStateException("Mic muted");
+        session.audioManager = am;
+        if (getBleRemoteClient().startSession()) {
+            session.bleSessionActive = true;
+            info.putString(INPUT, "기가지니 리모컨");
+            return;
+        }
+        AudioDeviceInfo preferredMic = resolveInternalOrRemoteMic(am);
+        Callback listener = session.callback;
+        int minBuf = AudioRecord.getMinBufferSize(
+                VoicePolicy.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        if (minBuf <= 0 || minBuf > 65536) throw new IllegalStateException("Audio format unsupported");
+
+        AudioRecord rec = null;
+        if (preferredMic != null) {
+            int source = (preferredMic.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+                    ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                    : MediaRecorder.AudioSource.VOICE_RECOGNITION;
+            rec = buildAudioRecord(listener, source, Math.max(minBuf * 2, 16384));
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                rec.release();
+                rec = buildAudioRecord(listener, MediaRecorder.AudioSource.MIC, Math.max(minBuf * 2, 16384));
+            }
+            if (rec.getState() == AudioRecord.STATE_INITIALIZED) {
+                rec.setPreferredDevice(preferredMic);
+                if (preferredMic.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                    try {
+                        am.startBluetoothSco();
+                        am.setBluetoothScoOn(true);
+                        session.scoStarted = true;
+                    } catch (RuntimeException ignored) {}
+                }
+                session.recorder = rec;
+                rec.startRecording();
+                if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                    rec.release();
+                    session.recorder = null;
+                    rec = null;
+                }
+            } else {
+                rec.release();
+                rec = null;
+            }
+        }
+
+        if (rec == null) throw new IllegalStateException("No microphone available");
+        session.recorder = rec;
+        AudioDeviceInfo routed = rec.getRoutedDevice();
+        info.putString(INPUT, routed == null ? "마이크"
+                : (routed.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC ? "본체 마이크" : "외부 마이크"));
     }
 
     private AudioRecord buildAudioRecord(Callback listener, int source, int bufBytes) {
@@ -296,9 +335,8 @@ public final class VoiceRecognitionService extends RecognitionService {
         Session s = active;
         if (s != null) {
             s.stopRequested = true;
-            if (!s.wakeStandby) {
-                closeInputs(s);
-            }
+            if (s.supplied != null) s.supplied.stop();
+            else closeInputs(s);
         }
     }
 
@@ -333,13 +371,13 @@ public final class VoiceRecognitionService extends RecognitionService {
         }
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
-        prewarmWorker.shutdownNow();
         super.onDestroy();
     }
 
     @SuppressWarnings("deprecation")
     private void closeInputs(Session session) {
         synchronized (session) {
+            if (session.supplied != null) session.supplied.close();
             if (session.bleSessionActive) {
                 session.bleSessionActive = false;
                 KtBleRemoteVoiceClient c = bleRemoteClient;
@@ -349,6 +387,10 @@ public final class VoiceRecognitionService extends RecognitionService {
                 try { session.recorder.stop(); } catch (IllegalStateException ignored) {}
                 session.recorder.release();
                 session.recorder = null;
+            }
+            if (session.micReserved) {
+                session.micReserved = false;
+                HandsFreeService.reserveMic(false);
             }
             if (session.scoStarted && session.audioManager != null) {
                 session.scoStarted = false;
@@ -361,6 +403,8 @@ public final class VoiceRecognitionService extends RecognitionService {
     }
 
     private static void disconnect(Session session) {
+        if (session.localEngine != null) session.localEngine.cancel();
+        if (session.androidEngine != null) session.androidEngine.cancel();
         HttpURLConnection c = session.conn;
         if (c != null) c.disconnect();
     }
@@ -373,17 +417,26 @@ public final class VoiceRecognitionService extends RecognitionService {
         byte[] wav = null;
 
         try {
-            KtBleRemoteVoiceClient bleClient = getBleRemoteClient();
+            KtBleRemoteVoiceClient bleClient = session.bleSessionActive ? bleRemoteClient : null;
             double noiseFloorRms = 12.0;
             int noiseFrames = 0;
 
-            while (!session.cancelled && !session.finished) {
-                int count = 0;
+            if (session.cancelled || session.finished) return;
+            int count = 0;
+            if (session.supplied != null) {
+                try {
+                    count = session.supplied.read(pcm);
+                } catch (Exception badInput) {
+                    throw new Failure(SpeechRecognizer.ERROR_AUDIO);
+                }
+                if (count < VoicePolicy.MIN_PCM_BYTES) throw new Failure(SpeechRecognizer.ERROR_AUDIO);
+                if (!session.cancelled && !session.finished) session.callback.beginningOfSpeech();
+            } else {
                 int prerollHead = 0;
                 int prerollCount = 0;
                 int activeStreak = 0;
                 boolean speechBegun = false;
-                boolean lockedToBleGatt = false;
+                boolean lockedToBleGatt = bleClient != null;
                 session.startedAt = SystemClock.elapsedRealtime();
                 long speechStartedAt = session.startedAt;
                 long lastSpeechMs = session.startedAt;
@@ -391,7 +444,7 @@ public final class VoiceRecognitionService extends RecognitionService {
 
                 while (!session.stopRequested && !session.cancelled && count < pcm.length) {
                     long now = SystemClock.elapsedRealtime();
-                    if (!session.wakeStandby && !speechBegun && now - session.startedAt >= INITIAL_SILENCE_TIMEOUT_MS) {
+                    if (!speechBegun && now - session.startedAt >= INITIAL_SILENCE_TIMEOUT_MS) {
                         break;
                     }
                     if (speechBegun && now - speechStartedAt >= MAX_UTTERANCE_MS) {
@@ -402,17 +455,13 @@ public final class VoiceRecognitionService extends RecognitionService {
                     }
 
                     int read = 0;
-                    if (bleClient != null && bleClient.hasReceivedAudio()) {
-                        if (!lockedToBleGatt) {
-                            lockedToBleGatt = true;
-                            count = 0;
-                            prerollCount = 0;
-                        }
+                    if (bleClient != null) {
                         read = bleClient.readPcm(tmpChunk, 0, CHUNK_BYTES);
                         if (read == 0 && bleClient.isRemoteUtteranceEnded()) {
+                            if (!bleClient.hasReceivedAudio()) throw new Failure(SpeechRecognizer.ERROR_AUDIO);
                             break;
                         }
-                    } else if (!lockedToBleGatt) {
+                    } else {
                         synchronized (session) {
                             if (session.stopRequested || session.cancelled) break;
                             if (session.recorder != null) {
@@ -434,7 +483,7 @@ public final class VoiceRecognitionService extends RecognitionService {
 
                     double speechThreshold = VoicePolicy.adaptiveRawFarFieldThreshold(noiseFloorRms);
 
-                    if (!session.wakeStandby && now - lastRmsPostMs >= 90L) {
+                    if (now - lastRmsPostMs >= 90L) {
                         lastRmsPostMs = now;
                         final float db = VoicePolicy.rmsToDb(rms * 8.0);
                         main.post(() -> {
@@ -477,17 +526,11 @@ public final class VoiceRecognitionService extends RecognitionService {
                                         count += plen;
                                     }
                                 }
-                                if (!session.wakeStandby) {
-                                    main.post(() -> {
-                                        if (active == session && !session.cancelled && !session.finished) {
-                                            try { session.callback.beginningOfSpeech(); } catch (RemoteException ignored) {}
-                                        }
-                                    });
-                                } else {
-                                    // A standby session can stay quiet past whisperd's 5-minute idle unload;
-                                    // reload the model while the user is still speaking.
-                                    requestPrewarm(session.endpoint);
-                                }
+                                main.post(() -> {
+                                    if (active == session && !session.cancelled && !session.finished) {
+                                        try { session.callback.beginningOfSpeech(); } catch (RemoteException ignored) {}
+                                    }
+                                });
                             }
                         } else {
                             activeStreak = 0;
@@ -508,52 +551,34 @@ public final class VoiceRecognitionService extends RecognitionService {
 
                 count -= (count % 2);
                 if (!speechBegun || count < VoicePolicy.MIN_PCM_BYTES) {
-                    if (session.wakeStandby && !session.stopRequested) {
-                        continue;
-                    }
                     throw new Failure(SpeechRecognizer.ERROR_SPEECH_TIMEOUT);
                 }
-
-                if (!session.wakeStandby) {
-                    closeInputs(session);
-                    main.post(() -> {
-                        if (active == session && !session.cancelled && !session.finished) {
-                            try { session.callback.endOfSpeech(); } catch (RemoteException ignored) {}
-                        }
-                    });
-                }
-
-                VoicePolicy.normalizePcmPeakInPlace(pcm, count);
-                wav = VoicePolicy.encodeWav16kMono(pcm, count);
-                Arrays.fill(pcm, 0, count, (byte) 0);
-
-                String transcript = "";
-                try {
-                    transcript = postTranscribe(session, wav);
-                } catch (Failure f) {
-                    if (session.wakeStandby && f.code == SpeechRecognizer.ERROR_NO_MATCH && !session.stopRequested) {
-                        continue;
-                    }
-                    throw f;
-                } finally {
-                    if (wav != null) {
-                        Arrays.fill(wav, (byte) 0);
-                        wav = null;
-                    }
-                }
-
-                if (session.wakeStandby) {
-                    // In continuous standby mode, only return to HomePanelTV when "지니야" wake word is spoken!
-                    if (VoicePolicy.extractWakeCommand(transcript) == null && !session.stopRequested) {
-                        continue;
-                    }
-                }
-
-                closeInputs(session);
-                final String resultText = transcript;
-                main.post(() -> complete(session, resultText, 0));
-                return;
             }
+            closeInputs(session);
+            if (session.cancelled || session.finished) return;
+            session.callback.endOfSpeech();
+            VoicePolicy.normalizePcmPeakInPlace(pcm, count);
+            wav = VoicePolicy.encodeWav16kMono(pcm, count);
+            Arrays.fill(pcm, 0, count, (byte) 0);
+            String transcript;
+            if (session.localEngine != null || session.androidEngine != null) {
+                try {
+                    transcript = session.localEngine != null
+                            ? session.localEngine.transcribe(wav, session.language)
+                            : session.androidEngine.transcribe(wav, session.language);
+                } catch (SocketTimeoutException timeout) {
+                    throw timeout;
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception err) {
+                    throw new Failure(SpeechRecognizer.ERROR_SERVER);
+                }
+            } else {
+                transcript = postTranscribe(session, wav);
+            }
+            final String resultText = VoicePolicy.sanitizeTranscript(transcript);
+            if (resultText.isEmpty() || resultText.length() > 4096) throw new Failure(SpeechRecognizer.ERROR_NO_MATCH);
+            main.post(() -> complete(session, resultText, 0));
         } catch (Failure f) {
             main.post(() -> complete(session, null, f.code));
         } catch (SocketTimeoutException timeout) {
@@ -568,6 +593,8 @@ public final class VoiceRecognitionService extends RecognitionService {
             disconnect(session);
             session.conn = null;
             Arrays.fill(pcm, (byte) 0);
+            for (byte[] chunk : preroll) Arrays.fill(chunk, (byte) 0);
+            Arrays.fill(tmpChunk, (byte) 0);
             if (wav != null) Arrays.fill(wav, (byte) 0);
             session.workerDone.countDown();
             main.post(() -> {
@@ -589,10 +616,6 @@ public final class VoiceRecognitionService extends RecognitionService {
         conn.setRequestProperty("Content-Type", "audio/wav");
         conn.setRequestProperty("Accept", "application/json");
         conn.setRequestProperty("X-Language", session.language);
-        if (session.wakeStandby) {
-            // Speculative "지니야" checks are mostly discarded: let whisperd run them at low CPU priority.
-            conn.setRequestProperty(VoicePolicy.PRIORITY_HEADER, VoicePolicy.PRIORITY_LOW);
-        }
         if (session.token != null && !session.token.isEmpty()) {
             conn.setRequestProperty("Authorization", "Bearer " + session.token);
         }
@@ -624,40 +647,6 @@ public final class VoiceRecognitionService extends RecognitionService {
         return text;
     }
 
-    /**
-     * Asks the on-device whisperd to reload its model in the background if its idle reaper freed
-     * it. Best effort: loopback daemon only, at most one request in flight, short timeouts, and
-     * every error is ignored (the next transcription loads the model on demand anyway).
-     */
-    private void requestPrewarm(URI endpoint) {
-        final URI target = VoicePolicy.prewarmEndpoint(endpoint);
-        if (target == null || destroyed || !prewarmPending.compareAndSet(false, true)) return;
-        try {
-            prewarmWorker.execute(() -> {
-                HttpURLConnection conn = null;
-                try {
-                    conn = (HttpURLConnection) target.toURL().openConnection();
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setUseCaches(false);
-                    conn.setConnectTimeout(1000);
-                    conn.setReadTimeout(2000);
-                    conn.setRequestMethod("POST");
-                    conn.setDoOutput(true);
-                    conn.setFixedLengthStreamingMode(0);
-                    conn.getOutputStream().close();
-                    conn.getResponseCode();
-                } catch (Exception ignored) {
-                    // Prewarm is only a hint.
-                } finally {
-                    if (conn != null) conn.disconnect();
-                    prewarmPending.set(false);
-                }
-            });
-        } catch (RuntimeException rejected) {
-            prewarmPending.set(false);
-        }
-    }
-
     private void complete(Session session, String text, int errorCode) {
         if (destroyed || active != session || !session.claimTerminal()) return;
         if (errorCode != 0) {
@@ -667,7 +656,7 @@ public final class VoiceRecognitionService extends RecognitionService {
         Bundle bundle = new Bundle();
         bundle.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
                 new ArrayList<>(Collections.singletonList(text)));
-        bundle.putFloatArray(SpeechRecognizer.CONFIDENCE_SCORES, new float[]{1.0f});
+        bundle.putFloatArray(SpeechRecognizer.CONFIDENCE_SCORES, new float[]{-1.0f});
         try { session.callback.results(bundle); } catch (RemoteException ignored) {}
     }
 

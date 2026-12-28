@@ -1,4 +1,6 @@
 import org.ct1105.voice.tv.VoicePolicy;
+import java.util.Arrays;
+import java.util.zip.CRC32;
 
 public final class VoicePolicyTest {
     private static int checks;
@@ -16,6 +18,88 @@ public final class VoicePolicyTest {
         } catch (IllegalArgumentException expected) {
             // pass
         }
+    }
+
+    private static void testKtNotifications() {
+        check(VoicePolicy.isKtBleRemoteName("GBOX BT RCU"), "GBOX BT RCU name");
+        check(VoicePolicy.isKtBleRemoteName(" kt-gbox-oh "), "KT-GBOX-OH name");
+        for (String name : new String[]{null, "", "USB Audio Device", "RCU", "GBOX",
+                "KT-speaker", "GIGAGENIE", "KT-GBOX-OH headphones", "another GBOX BT RCU"}) {
+            check(!VoicePolicy.isKtBleRemoteName(name), "unrelated BLE device rejected");
+        }
+        VoicePolicy.ImaAdpcmState state = new VoicePolicy.ImaAdpcmState();
+        byte[] start = {1};
+        byte[] stop = {0};
+        byte[] fragment = new byte[20];
+        fragment[0] = 9;
+        byte[] out = new byte[388];
+        Arrays.fill(out, (byte) 0x5a);
+        check(VoicePolicy.decodeKtBleVoicePacket(fragment, state, out, 2)
+                == VoicePolicy.KT_PACKET_IGNORED, "no audio before FFF4 start");
+        for (byte internal : new byte[]{4, 2}) {
+            check(VoicePolicy.decodeKtBleVoicePacket(new byte[]{internal}, state, out, 2)
+                    == VoicePolicy.KT_PACKET_INVALID, "internal control is not a notification");
+        }
+        check(VoicePolicy.decodeKtBleVoicePacket(start, state, out, 2)
+                == VoicePolicy.KT_PACKET_START, "FFF4 start");
+        CRC32 crc = new CRC32();
+        // Reference generated with the stock CT1105-SB /system/bin/inno_rcu
+        // (SHA-256 a3222ef68fd379c0...) decoder at 0x3740, mode 1. Feed
+        // bytes 1..99 of each deterministic test frame and compare all 192
+        // samples, including high-index signed delta overflow and clipping.
+        for (int i = 0; i <= 88; i++) {
+            byte[] frame = new byte[100];
+            frame[0] = (byte) (((i + 1) << 3) | 1);
+            frame[1] = (byte) (i * 3001);
+            frame[2] = (byte) ((i * 3001) >> 8);
+            frame[3] = (byte) i;
+            for (int j = 0; j < 96; j++) frame[4 + j] = (byte) (j * 29 + 71 + i * 41);
+            byte[] before = out.clone();
+            for (int pos = 0; pos < 100; pos += 20) {
+                int result = VoicePolicy.decodeKtBleVoicePacket(
+                        Arrays.copyOfRange(frame, pos, pos + 20), state, out, 2);
+                if (pos < 80) {
+                    check(result == VoicePolicy.KT_PACKET_IGNORED && Arrays.equals(before, out),
+                            "partial frame never produces PCM");
+                } else {
+                    check(result == 384, "five fragments produce one frame, including sequence rollover");
+                }
+            }
+            check(out[0] == 0x5a && out[1] == 0x5a && out[386] == 0x5a && out[387] == 0x5a,
+                    "honor PCM output bounds");
+            crc.update(out, 2, 384);
+        }
+        check(crc.getValue() == 0xffca91d7L, "stock PCM across all 89 initial indices");
+        check(VoicePolicy.decodeKtBleVoicePacket(stop, state, out, 2)
+                == VoicePolicy.KT_PACKET_END, "FFF4 end");
+        byte[] saved = out.clone();
+        byte[] invalidIndex = fragment.clone();
+        invalidIndex[3] = 89;
+        byte[] invalidSync = fragment.clone();
+        invalidSync[1] = 1;
+        for (byte[] bad : new byte[][]{null, new byte[0], new byte[6], new byte[19], new byte[21],
+                new byte[20], invalidIndex, invalidSync}) {
+            VoicePolicy.decodeKtBleVoicePacket(start, state, out, 2);
+            check(VoicePolicy.decodeKtBleVoicePacket(bad, state, out, 2)
+                    == VoicePolicy.KT_PACKET_INVALID, "invalid length, header, sync or index");
+            check(VoicePolicy.decodeKtBleVoicePacket(fragment, state, out, 2)
+                    == VoicePolicy.KT_PACKET_IGNORED, "a fresh start is required after corruption");
+        }
+        VoicePolicy.decodeKtBleVoicePacket(start, state, out, 2);
+        VoicePolicy.decodeKtBleVoicePacket(fragment, state, out, 2);
+        check(VoicePolicy.decodeKtBleVoicePacket(stop, state, out, 2)
+                == VoicePolicy.KT_PACKET_END, "truncated final frame discarded without padding");
+        for (int offset : new int[]{-1, 5, Integer.MAX_VALUE}) {
+            VoicePolicy.decodeKtBleVoicePacket(start, state, out, 2);
+            for (int n = 0; n < 4; n++) VoicePolicy.decodeKtBleVoicePacket(fragment, state, out, offset);
+            check(VoicePolicy.decodeKtBleVoicePacket(fragment, state, out, offset)
+                    == VoicePolicy.KT_PACKET_INVALID, "invalid offset never truncates PCM");
+        }
+        check(Arrays.equals(saved, out), "malformed notifications never write PCM");
+        VoicePolicy.decodeKtBleVoicePacket(start, state, out, 2);
+        for (int n = 0; n < 5; n++) VoicePolicy.decodeKtBleVoicePacket(fragment, state, out, 2);
+        check(VoicePolicy.decodeKtBleVoicePacket(fragment, state, out, 2)
+                == VoicePolicy.KT_PACKET_INVALID, "duplicate frame rejected");
     }
 
     public static void main(String[] args) {
@@ -87,27 +171,7 @@ public final class VoicePolicyTest {
                 VoicePolicy.AUDIO_TYPE_BLE_HEADSET
         }) == VoicePolicy.AUDIO_TYPE_BLE_HEADSET, "remote BLE headset prioritized first");
 
-        /* KT GiGA Genie BLE Remote name & IMA-ADPCM packet decoding */
-        check(VoicePolicy.isKtBleRemoteName("GBOX BT RCU"), "GBOX BT RCU name");
-        check(VoicePolicy.isKtBleRemoteName("KT-GBOX-OH"), "KT-GBOX-OH name");
-        check(!VoicePolicy.isKtBleRemoteName("USB Audio Device"), "non-KT USB name rejected");
-
-        VoicePolicy.ImaAdpcmState adpcm = new VoicePolicy.ImaAdpcmState();
-        byte[] decoded = new byte[64];
-        check(VoicePolicy.decodeKtBleVoicePacket(new byte[]{0x04}, adpcm, decoded, 0)
-                == VoicePolicy.KT_PACKET_START, "KT BLE start packet");
-        byte[] dataPkt = new byte[]{
-                0x01,
-                (byte) 0xe8, 0x03, // valpred = 1000
-                0x14,              // index = 20 (step = 50)
-                0x47,              // low nibble = 7 (+), high nibble = 4 (+)
-                (byte) 0xcf        // low nibble = 15 (-), high nibble = 12 (-)
-        };
-        int nBytes = VoicePolicy.decodeKtBleVoicePacket(dataPkt, adpcm, decoded, 0);
-        check(nBytes == 8, "2 ADPCM bytes -> 4 S16_LE samples (8 bytes)");
-        check(VoicePolicy.computeRms(decoded, 0, nBytes) > 900.0, "decoded KT BLE voice RMS > 900");
-        check(VoicePolicy.decodeKtBleVoicePacket(new byte[]{0x02}, adpcm, decoded, 0)
-                == VoicePolicy.KT_PACKET_END, "KT BLE stop packet");
+        testKtNotifications();
 
         check(VoicePolicy.adaptiveSpeechThreshold(10.0) >= 85.0
                 && VoicePolicy.adaptiveSpeechThreshold(10.0) < 120.0, "far-field quiet room threshold");

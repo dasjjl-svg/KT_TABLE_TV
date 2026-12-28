@@ -6,11 +6,11 @@ import android.view.KeyEvent;
 public final class GenieKeyPolicy {
     private GenieKeyPolicy() {}
 
-    public enum Target { CLOCK, ANDROID_SETTINGS, RESERVED }
+    public enum Target { CLOCK, ANDROID_SETTINGS, VOICE }
 
     public static Target target(int scan) {
         if (scan == 116 || scan == 142) return Target.CLOCK;
-        if (scan == 102) return Target.RESERVED; // Reserved for the physical Genie voice button.
+        if (scan == 102) return Target.VOICE; // Physical Genie button on the KT IR remote.
         return Target.ANDROID_SETTINGS;
     }
 

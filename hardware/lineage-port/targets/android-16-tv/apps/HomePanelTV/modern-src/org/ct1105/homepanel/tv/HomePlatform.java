@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -34,6 +35,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.UserManager;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.widget.ImageView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
@@ -43,9 +45,26 @@ import java.util.Collections;
 import java.util.List;
 
 abstract class HomePlatform extends Activity {
+    private final HdmiClient hdmi = new HdmiClient();
+    final void hdmiPower(boolean idle) { hdmi.power(idle); }
+    final void hdmiListen(Runnable standby, Runnable wake) { hdmi.listen(standby, wake); }
+    final void hdmiStop() { hdmi.stop(); }
+    final void hdmiShortcut(ImageView gear) {
+        gear.setOnLongClickListener(view -> {
+            startActivity(new Intent("org.ct1105.homepanel.tv.action.HDMI")
+                    .setClass(this, HomeSettingsActivity.class));
+            return true;
+        });
+    }
+
     static final boolean BRIGHTNESS_IN_HOME_MENU = false;
 
     final boolean openStockBrowserTile(int id) { return false; }
+    final void bindHomeBackground(android.view.View root) { HomeWallpaper.bind(root); }
+    final Intent appListIntent() { return new Intent(this, AppListActivity.class); }
+    final Intent customIntent(String key) { return AppCatalog.intent(this, key); }
+    final String customLabel(String key) { return AppCatalog.label(this, key); }
+    final Drawable customIcon(String key, int size) { return AppCatalog.icon(this, key, size); }
 
     // LineageOS 23.2 reads the mode in ActivityOptions. Bounds alone only set the
     // restore rectangle on its default fullscreen display. Explicitly request
@@ -63,12 +82,18 @@ abstract class HomePlatform extends Activity {
         }
     }
 
-    final Bundle mediaOptions(ActivityOptions options, int[] bounds) {
-        if (bounds != null) {
-            options.setLaunchBounds(new Rect(bounds[0], bounds[1], bounds[2], bounds[3]));
+    final Bundle mediaOptions(ActivityOptions options, int[] bounds, String pkg) {
+        Rect frame = bounds == null ? null : new Rect(bounds[0], bounds[1], bounds[2], bounds[3]);
+        if (frame == null && GenieCommandPolicy.NETFLIX_PACKAGE.equals(pkg)) {
+            // Keep this mobile client in a landscape multi-window task even
+            // when expanded. Use the current display (LCD or HDMI), not a
+            // fixed resolution. Its visible full-size mode has no panel chrome.
+            Rect display = getWindowManager().getMaximumWindowMetrics().getBounds();
+            if (display.width() > display.height()) frame = display;
         }
+        if (frame != null) options.setLaunchBounds(frame);
         Bundle result = options.toBundle();
-        result.putInt(WINDOW_MODE, bounds == null ? FULLSCREEN : FREEFORM);
+        result.putInt(WINDOW_MODE, frame == null ? FULLSCREEN : FREEFORM);
         return result;
     }
 
@@ -141,8 +166,28 @@ abstract class HomePlatform extends Activity {
     // when its splash screen starts the browsing task. Focus return or a
     // different foreground package ends the session in the remote service.
 
-    /** Default order for Android TV. Existing shortcut orders retain their original tile IDs. */
-    static final int[] MEDIA_TILES = GenieCommandPolicy.androidTvTileOrder();
+    final Intent mobileNetflixIntent() {
+        PackageManager pm = getPackageManager();
+        String pkg = GenieCommandPolicy.NETFLIX_PACKAGE;
+        try {
+            Intent intent = pm.getLaunchIntentForPackage(pkg);
+            if (intent == null || intent.getComponent() == null
+                    || !pkg.equals(intent.getComponent().getPackageName())) return null;
+            ActivityInfo info = intent.resolveActivityInfo(pm, 0);
+            if (info == null || !info.enabled || !info.exported || !info.applicationInfo.enabled
+                    || pm.isPackageSuspended(pkg)
+                    || (info.permission != null && checkSelfPermission(info.permission)
+                        != PackageManager.PERMISSION_GRANTED)) return null;
+            return intent;
+        } catch (PackageManager.NameNotFoundException | SecurityException unavailable) {
+            return null;
+        }
+    }
+
+    final int[] availableMediaTiles() {
+        return GenieCommandPolicy.androidTvTileOrder(mobileNetflixIntent() != null);
+    }
+
     private static volatile Boolean lastIdleState;
     private static final java.util.concurrent.ExecutorService IDLE_STATE_WRITER =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
@@ -235,8 +280,14 @@ abstract class HomePlatform extends Activity {
     }
 
     final void registerPackageEvents(BroadcastReceiver receiver, IntentFilter filter) {
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(receiver, filter);
+        // These broadcasts have no package: URI, unlike PACKAGE_ADDED and friends.
+        IntentFilter availability = new IntentFilter(Intent.ACTION_USER_UNLOCKED);
+        availability.addAction(Intent.ACTION_PACKAGES_SUSPENDED);
+        availability.addAction(Intent.ACTION_PACKAGES_UNSUSPENDED);
+        for (IntentFilter watched : new IntentFilter[]{filter, availability}) {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, watched, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(receiver, watched);
+        }
     }
 
     final SharedPreferences panelStoragePreferences() {
@@ -340,6 +391,20 @@ abstract class HomePlatform extends Activity {
         unregisterActiveSessionsListenerOnly();
         clearObservedControllerCallbacks();
         mediaSessionManager = null;
+    }
+
+    @Override public boolean onKeyDown(int code, KeyEvent event) {
+        // Older RemoteKeysTV versions only translate red/blue for streaming clients.
+        if ((code == KeyEvent.KEYCODE_PROG_RED || code == KeyEvent.KEYCODE_PROG_BLUE)
+                && trackedMediaController != null
+                && getPackageName().equals(trackedMediaController.getPackageName())) {
+            if (event.getRepeatCount() == 0) {
+                if (code == KeyEvent.KEYCODE_PROG_RED) skipTrackedMediaPrevious();
+                else skipTrackedMediaNext();
+            }
+            return true;
+        }
+        return super.onKeyDown(code, event);
     }
 
     final boolean toggleTrackedMediaPlayPause() {

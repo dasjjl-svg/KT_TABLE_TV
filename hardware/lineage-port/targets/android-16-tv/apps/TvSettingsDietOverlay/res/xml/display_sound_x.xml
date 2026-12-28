@@ -13,6 +13,14 @@
             android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
     </Preference>
     <Preference
+        android:key="ct1105_hdmi"
+        android:title="화면 출력 및 HDMI">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.HDMI"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
+    <Preference
         android:key="daydream"
         android:title="화면 보호기"
         android:fragment="com.android.tv.settings.device.display.daydream.DaydreamFragment" />
@@ -23,6 +31,14 @@
     <PreferenceCategory
         android:key="sound_category"
         android:title="소리" />
+    <Preference
+        android:key="ct1105_sound_mode"
+        android:title="음향 모드">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.SOUND_MODE"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
     <com.android.tv.settings.widget.SwitchWithSoundPreference
         android:key="sound_effects"
         android:persistent="true"

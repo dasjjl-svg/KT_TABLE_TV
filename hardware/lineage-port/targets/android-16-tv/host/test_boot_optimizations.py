@@ -431,6 +431,9 @@ class ApexExt4MetadataTests(TemporaryFiles):
             data_root = self.root / "data"
             payload = data_root / "local/tmp"
             payload.mkdir(parents=True)
+            # Set the fixture modes explicitly, independently of the host umask.
+            payload.parent.chmod(0o755)
+            payload.chmod(0o755)
             (payload / "helper").write_bytes(b"#!/system/bin/sh\nexit 0\n")
             (payload / "helper").chmod(0o750)
             (payload / "module.so").write_bytes(b"synthetic library bytes")

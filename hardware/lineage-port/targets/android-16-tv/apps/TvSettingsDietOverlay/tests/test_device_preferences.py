@@ -123,29 +123,45 @@ class DevicePreferencesTest(unittest.TestCase):
                           if item.get(ANDROID + "fragment") == HOME_FRAGMENT]
                 self.assertEqual(owners, ["ct1105_home_settings"])
 
-    def test_home_settings_intents_match_exported_activity(self):
+    def check_home_intent(self, item, title, suffix):
         manifest = ElementTree.parse(APP.parent / "HomePanelTV/AndroidManifest.xml").getroot()
         package = manifest.get("package")
         activity = manifest.find(f"application/activity[@{ANDROID}name='.HomeSettingsActivity']")
         self.assertIsNotNone(activity)
         self.assertEqual(activity.get(ANDROID + "exported"), "true")
         actions = {item.get(ANDROID + "name") for item in activity.findall("intent-filter/action")}
+        self.assertEqual(item.tag, "Preference")
+        self.assertEqual(item.get(ANDROID + "title"), title)
+        self.assertIsNone(item.get(ANDROID + "fragment"))
+        self.assertEqual(len(item.findall("intent")), 1)
+        intent = item.find("intent")
+        self.assertEqual(intent.get(ANDROID + "targetPackage"), package)
+        self.assertEqual(intent.get(ANDROID + "targetClass"), package + ".HomeSettingsActivity")
+        action = package + ".action." + suffix
+        self.assertEqual(intent.get(ANDROID + "action"), action)
+        self.assertIn(action, actions)
 
+    def test_home_settings_intents_match_exported_activity(self):
         screen = ElementTree.parse(RES / "channels_and_inputs_vendor.xml").getroot()
         self.assertEqual(screen.get(ANDROID + "title"), "홈설정")
         self.assertEqual(len(screen), len(HOME_ACTIONS))
         for item, (title, suffix) in zip(screen, HOME_ACTIONS):
             with self.subTest(title=title):
-                self.assertEqual(item.tag, "Preference")
-                self.assertEqual(item.get(ANDROID + "title"), title)
-                self.assertIsNone(item.get(ANDROID + "fragment"))
-                self.assertEqual(len(item.findall("intent")), 1)
-                intent = item.find("intent")
-                self.assertEqual(intent.get(ANDROID + "targetPackage"), package)
-                self.assertEqual(intent.get(ANDROID + "targetClass"), package + ".HomeSettingsActivity")
-                action = package + ".action." + suffix
-                self.assertEqual(intent.get(ANDROID + "action"), action)
-                self.assertIn(action, actions)
+                self.check_home_intent(item, title, suffix)
+
+    def check_sound_mode(self, display):
+        category = panel_layouts.row(display, "sound_category")
+        mode = panel_layouts.row(display, "ct1105_sound_mode")
+        system_sound = panel_layouts.row(display, "sound_effects")
+        start = list(display).index(category)
+        self.assertEqual(display[start:start + 3], [category, mode, system_sound])
+        self.assertEqual(system_sound.tag, panel_layouts.SWITCH)
+        self.check_home_intent(mode, "음향 모드", "SOUND_MODE")
+
+    def test_base_sound_mode(self):
+        for layout in ("display_sound.xml", "display_sound_x.xml"):
+            with self.subTest(layout=layout):
+                self.check_sound_mode(ElementTree.parse(RES / layout).getroot())
 
     def test_settings_panel_locations(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -182,8 +198,9 @@ class DevicePreferencesTest(unittest.TestCase):
                                  "com.android.tv.settings.accessibility.AccessibilityFragment")
                 display = ElementTree.parse(dest / "xml" / f"display_sound{suffix}.xml").getroot()
                 self.assertEqual([item.get(ANDROID + "title") for item in display], [
-                    "화면", "화면 밝기 조절", "화면 보호기", "텍스트 크기 조정", "텍스트 굵게 표시", "색상 보정",
-                    "고대비 텍스트", "소리", "시스템 사운드", "오디오 설명", "자막"])
+                    "화면", "화면 밝기 조절", "화면 출력 및 HDMI", "화면 보호기", "텍스트 크기 조정", "텍스트 굵게 표시", "색상 보정",
+                    "고대비 텍스트", "소리", "음향 모드", "시스템 사운드", "오디오 설명", "자막"])
+                self.check_sound_mode(display)
                 self.assertEqual(display[1].get(ANDROID + "fragment"),
                                  panel_layouts.WIDGETS + "BrightnessInfoFragment")
                 self.assertIsNone(display[1].find("intent"))
@@ -259,6 +276,10 @@ class DevicePreferencesTest(unittest.TestCase):
         for layout in ("display_sound.xml", "display_sound_x.xml"):
             self.assertEqual(self.preference(layout, "daydream").get(ANDROID + "fragment"),
                              "com.android.tv.settings.device.display.daydream.DaydreamFragment")
+            hdmi = self.preference(layout, "ct1105_hdmi").find("intent")
+            self.assertEqual(hdmi.get(ANDROID + "action"), "org.ct1105.homepanel.tv.action.HDMI")
+            self.assertEqual(hdmi.get(ANDROID + "targetClass"), "org.ct1105.homepanel.tv.HomeSettingsActivity")
+            self.assertIn(hdmi.get(ANDROID + "action"), (APP.parent / "HomePanelTV/AndroidManifest.xml").read_text())
             fallback = self.preference(layout, "brightness").find("intent")
             self.assertEqual(fallback.get(ANDROID + "action"), "org.ct1105.homepanel.tv.action.BRIGHTNESS")
 

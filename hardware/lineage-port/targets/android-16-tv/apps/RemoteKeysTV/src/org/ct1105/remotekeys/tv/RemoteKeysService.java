@@ -32,7 +32,7 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * System shortcuts use IR scan codes. Only Metrolist uses view navigation.
+ * System shortcuts use IR scan codes. View navigation is limited to two supported clients.
  */
 public final class RemoteKeysService extends AccessibilityService {
     private static final String HOME = "org.ct1105.homepanel.tv";
@@ -44,6 +44,12 @@ public final class RemoteKeysService extends AccessibilityService {
     private int heldTrackKeys;
     private MusicFocusNavigator musicFocus;
     private PanelWindow panelWindow;
+    private NetflixNavigator netflix;
+    private final MiniPlayerKeys playerKeys = new MiniPlayerKeys(this, main);
+    private final LivePanel live = new LivePanel(this, main);
+    private final MiniPlayback mini = new MiniPlayback(this, this::mediaOwner,
+            key -> netflix != null && netflix.miniMedia(key),
+            (pkg, command, event) -> live.handle(pkg, command) || playerKeys.handle(pkg, command, event));
     private VolumeHud volume;
     private QuickPanel quick;
     private static final String QUICK_PANEL = HOME + ".action.QUICK_PANEL";
@@ -69,14 +75,22 @@ public final class RemoteKeysService extends AccessibilityService {
         }
         if (musicFocus != null) musicFocus.clear();
         musicFocus = new MusicFocusNavigator(this);
+        if (netflix != null) netflix.clear();
+        netflix = new NetflixNavigator(this, main);
         musicFocus.refreshSoon();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        playerKeys.event(event);
         if (musicFocus != null) musicFocus.onEvent(event);
+        if (netflix != null) netflix.event(event);
     }
     @Override public void onInterrupt() {
         cancelExit();
         heldTrackKeys = 0;
+        mini.clear();
+        playerKeys.reset();
+        live.clear();
+        if (netflix != null) netflix.clear();
         if (quick != null) quick.hide();
         if (volume != null) volume.hide();
         if (panelWindow != null) panelWindow.hide();
@@ -246,6 +260,7 @@ public final class RemoteKeysService extends AccessibilityService {
         if (volume != null) volume.hide();
         if (musicFocus != null) musicFocus.clear();
         if (panelWindow != null) panelWindow.clearSelection();
+        if (netflix != null) netflix.clear();
         quick.show();
     }
 
@@ -269,6 +284,21 @@ public final class RemoteKeysService extends AccessibilityService {
         return true;
     }
 
+    boolean keyboardOpen() { return panelWindow != null && panelWindow.keyboardOpen(); }
+
+    String mediaOwner() {
+        if (panelWindow == null || navigationBlocked() || keyboardOpen() || !isUnlocked()) return null;
+        return panelWindow.mediaOwner();
+    }
+
+    boolean navigationBlocked() {
+        return (quick != null && quick.visible()) || (panelWindow != null && panelWindow.selecting());
+    }
+
+    boolean fitNetflix(ActivityManager.RunningTaskInfo task) {
+        return panelWindow != null && panelWindow.fitNetflix(task);
+    }
+
     boolean isUnlocked() {
         return getSystemService(PowerManager.class).isInteractive()
                 && !getSystemService(KeyguardManager.class).isKeyguardLocked();
@@ -276,8 +306,18 @@ public final class RemoteKeysService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
+        if (MiniPlayerKeys.translated(event)) return false;
         final boolean first = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
         final int scan = event.getScanCode();
+        if (first) playerKeys.userPress(event);
+        if (live.beforeKey(event, first)) return true;
+        if (mini.key(event)) {
+            if (first) {
+                cancelExit();
+                if (musicFocus != null) musicFocus.cancelShuffle();
+            }
+            return true;
+        }
         if (volume != null && volume.key(event)) return true;
         if (scan == RemotePolicy.SETTINGS) {
             InputDevice source = event.getDevice();
@@ -295,8 +335,10 @@ public final class RemoteKeysService extends AccessibilityService {
         if (musicFocus != null && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
                 && musicFocus.guardConfirmation(event)) return true;
         if (first && musicFocus != null) musicFocus.cancelShuffle();
+        if (first && netflix != null && RemotePolicy.isShortcut(scan)) netflix.clear();
         if (!RemotePolicy.isShortcut(scan)) {
             if (first) cancelExit();
+            if (netflix != null && netflix.key(event)) return true;
             if (musicFocus != null && MusicFocusNavigator.isNavigationKey(event.getKeyCode())) {
                 InputDevice input = event.getDevice();
                 if (input != null && "hix5hd2-ir".equals(input.getName())) {
@@ -369,7 +411,7 @@ public final class RemoteKeysService extends AccessibilityService {
 
     private boolean mayClose(String pkg) {
         if (HOME.equals(pkg) || getPackageName().equals(pkg)) return false;
-        if ("org.ct1105.homebrowser.tv".equals(pkg)
+        if ("org.ct1105.homebrowser.tv".equals(pkg) || "org.ct1105.netflix.tv".equals(pkg)
                 || "com.android.tv.settings".equals(pkg)) return true;
         try {
             PackageManager pm = getPackageManager();

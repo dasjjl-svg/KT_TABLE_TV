@@ -43,6 +43,7 @@ def main():
     unsigned = build / "unsigned.apk"
     run([TOOLS / "aapt2", "link", "-o", unsigned, "-I", ANDROID, "--manifest", APP / "AndroidManifest.xml", resources])
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as archive:
+        archive.write(APP/"assets/genie.gtw", "assets/genie.gtw")
         for path in sorted(dex.glob("*.dex")):
             archive.write(path, path.name)
     aligned = build / "aligned.apk"
@@ -68,15 +69,18 @@ def main():
     expected_permissions = [
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_CONNECT",
-        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
         "android.permission.INTERNET",
         "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS",
         "android.permission.RECORD_AUDIO",
     ]
     if permissions != expected_permissions:
         raise ValueError("Unexpected VoiceServiceTV permissions")
     inputs = [APP / "AndroidManifest.xml", APP / "Android.bp", APP / "build.py",
-              *sources, *tests, *sorted((APP / "res").rglob("*.xml"))]
+              *sources, *tests, APP/"assets/genie.gtw", *sorted((APP / "res").rglob("*.xml"))]
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "result": "passed",

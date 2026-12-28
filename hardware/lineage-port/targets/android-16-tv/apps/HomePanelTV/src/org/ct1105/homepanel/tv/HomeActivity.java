@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -22,8 +21,9 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.Shape;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -57,7 +57,6 @@ import org.json.JSONObject;
 
 public final class HomeActivity extends PanelActivity {
     private static final long OPTIMISTIC_HOLD_MS = 12000L;
-    private static final long STEPPER_DEBOUNCE_MS = 350L;
     private static final TimeZone SEOUL_TZ = TimeZone.getTimeZone("Asia/Seoul");
 
     // Tile icon loads and panel HTTP polls run at background priority so they do not compete with
@@ -100,11 +99,17 @@ public final class HomeActivity extends PanelActivity {
     private TextView weatherTempView;
     private ImageView weatherNowIconView;
     private ImageView[] homeTileIcons;
+    int[] mediaTiles;  // Snapshot shared with the editor for this home row only.
     private HomeLayoutEditor editor;
+    private QuickSlots quickSlots;
+    private String savedQuickApps, savedOrder;
+    private Set<String> savedHidden;
+    private View appListButton;
     private TextView washerTimer;
     private Button fanPowerBtn;
     private Button fanOscBtn;
     private Button fanSpeedStepperBtn;
+    private FanSpeedStepper fanSpeed;
 
     private int livingTargetTemp = 24;
     private int bedroomTargetTemp = 24;
@@ -113,7 +118,6 @@ public final class HomeActivity extends PanelActivity {
     private Integer optimisticFanPct;
     private Boolean optimisticFanOscillating;
     private long optimisticFanUntilMs;
-    private Runnable pendingFanSpeedSend;
 
     private volatile PanelApiClient.PanelSnapshot latestSnapshot;
     private volatile PanelApiClient.PanelSnapshot lastConnectedSnapshot;
@@ -128,11 +132,33 @@ public final class HomeActivity extends PanelActivity {
     private boolean pollInFlight;
     private int consecutivePollFailures;
     private int unchangedPollCount;
+    private boolean availabilityChanged;
     private final BroadcastReceiver packageChangedReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             homeIconsStale = true;
+            if (intent.getData() != null && !GenieCommandPolicy.NETFLIX_PACKAGE.equals(
+                    intent.getData().getSchemeSpecificPart())) return;
+            if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
+                    && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
+            availabilityChanged = true;
+            if (hasWindowFocus()) refreshOptionalTile();
         }
     };
+
+    private void refreshOptionalTile() {
+        if (!availabilityChanged || idle || editor == null || homeMediaRow == null) return;
+        availabilityChanged = false;
+        if (mediaTiles.length == quickSlots.visible(availableMediaTiles(), savedHidden).length) return;
+        int oldPosition = homeMediaRow.indexOfChild(homeMediaRow.getFocusedChild());
+        if (oldPosition < 0) oldPosition = lastMediaTile;
+        int oldId = mediaTiles.length == 0 ? -1 : editor.appAt(oldPosition);
+        showHome();
+        int newPosition = editor.positionOf(oldId);
+        if (newPosition >= 0) {
+            lastMediaTile = newPosition;
+            focusShortcut(homeMediaRow);
+        }
+    }
     // Non-null only while the home screen is on display.
     private LinearLayout homeMediaRow;
     private boolean homeIconsStale;
@@ -233,12 +259,19 @@ public final class HomeActivity extends PanelActivity {
     }
 
     private void returnFromIdle() {
-        idle = false;
         showHome();
+    }
+
+    private boolean cancelFanSpeedEdit() {
+        if (idle || fanSpeed == null || !fanSpeed.adjusting()) return false;
+        for (Runnable reset : homeStepperResets) reset.run();
+        return true;
     }
 
     private void handleBack() {
         if (editor != null && editor.cancel()) return;
+        // Android's Back callback can bypass the focused button's key listener.
+        if (cancelFanSpeedEdit()) return;
         if (idle) {
             returnFromIdle();
         }
@@ -314,7 +347,7 @@ public final class HomeActivity extends PanelActivity {
     }
 
     /** Crisp vector brand icon fallback when a service uses HomeBrowserTV (e.g. YouTube / Internet). */
-    private static final class BrandTileIcon extends Drawable {
+    static final class BrandTileIcon extends Drawable {
         private final int tileIndex;
         private final int sizePx;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -378,18 +411,6 @@ public final class HomeActivity extends PanelActivity {
                 tmpPath.lineTo(cx + w * 0.02f, cy - h * 0.04f);
                 tmpPath.close();
                 c.drawPath(tmpPath, paint);
-            } else if (tileIndex == 3) {
-                // SOOP dark navy badge + cyan-blue 'S' emblem
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xFF0D1B2A);
-                tmpRect.set(b);
-                c.drawRoundRect(tmpRect, w * 0.22f, w * 0.22f, paint);
-                paint.setColor(0xFF00D2FF);
-                paint.setTextAlign(Paint.Align.CENTER);
-                paint.setTypeface(Typeface.DEFAULT_BOLD);
-                paint.setTextSize(h * 0.64f);
-                Paint.FontMetrics fm = paint.getFontMetrics();
-                c.drawText("S", cx, cy - (fm.ascent + fm.descent) * 0.5f, paint);
             } else if (tileIndex == 4) {
                 // Red disc, fine white ring and play mark distinguish Music at title-bar size.
                 float size = Math.min(w, h);
@@ -407,6 +428,18 @@ public final class HomeActivity extends PanelActivity {
                 tmpPath.lineTo(cx - w * 0.09f, cy + h * 0.16f);
                 tmpPath.close();
                 c.drawPath(tmpPath, paint);
+            } else if (tileIndex == GenieCommandPolicy.NETFLIX) {
+                // Use a small monogram only until the installed icon loads.
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xFF101010);
+                tmpRect.set(b);
+                c.drawRoundRect(tmpRect, w * 0.22f, w * 0.22f, paint);
+                paint.setColor(0xFFE50914);
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTypeface(Typeface.DEFAULT_BOLD);
+                paint.setTextSize(h * 0.75f);
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                c.drawText("N", cx, cy - (fm.ascent + fm.descent) * 0.5f, paint);
             } else {
                 // Internet uniform rounded-square sky-blue badge + white globe icon
                 paint.setStyle(Paint.Style.FILL);
@@ -590,79 +623,160 @@ public final class HomeActivity extends PanelActivity {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    private Drawable resolveTileIcon(int index, int sizePx) {
-        if (index == 1 || index == 2 || index == 3) {
-            PackageManager pm = getPackageManager();
-            for (String pkg : GenieCommandPolicy.TILE_PACKAGES[index]) {
-                try {
-                    Drawable appIcon = pm.getApplicationIcon(pkg);
-                    if (appIcon != null) return normalizeAppIconToRoundedSquare(appIcon, sizePx);
-                } catch (PackageManager.NameNotFoundException ignored) {
-                }
-            }
-        }
-        return new BrandTileIcon(index, sizePx);
+    private ImageView headerButton(String label, Drawable icon, int insetDp) {
+        ImageView button = new ImageView(this);
+        button.setId(View.generateViewId());
+        button.setFocusable(true);
+        button.setClickable(true);
+        button.setContentDescription(label);
+        button.setScaleType(ImageView.ScaleType.FIT_XY);
+        button.setImageDrawable(icon);
+        styleButton(button, KEY, 17, 1.05f);
+        int inset = dp(insetDp);
+        button.setPadding(inset, inset, inset, inset);
+        button.setNextFocusLeftId(button.getId());
+        button.setNextFocusUpId(button.getId());
+        return button;
     }
 
     private View settingsButton() {
-        ImageView gear = new ImageView(this);
-        gear.setId(View.generateViewId());
-        gear.setFocusable(true);
-        gear.setClickable(true);
         boolean quickPanel = supportsQuickPanel();
-        gear.setContentDescription(quickPanel ? "빠른 설정" : GenieCommandPolicy.SETTINGS_LABEL);
-        gear.setPadding(dp(7), dp(7), dp(7), dp(7));
-        gear.setScaleType(ImageView.ScaleType.FIT_XY);
-        gear.setImageDrawable(new SettingsGear(focusText(WHITE)));
-        styleButton(gear, KEY, 18, 1.05f);
-        gear.setNextFocusUpId(gear.getId());
-        gear.setNextFocusLeftId(gear.getId());
+        ImageView gear = headerButton(quickPanel ? "빠른 설정" : GenieCommandPolicy.SETTINGS_LABEL,
+                new SettingsGear(focusText(WHITE)), 7);
         gear.setNextFocusRightId(gear.getId());
         // Commit on key-up only, so a held OK never activates a control in the new panel.
         gear.setOnClickListener(v -> {
             if (quickPanel) quickPanelArea(panelWindowBounds(), true);
             else openIntent(new Intent(Settings.ACTION_SETTINGS));
         });
+        hdmiShortcut(gear);
         return gear;
     }
 
-    private View mediaTileButton(int index, ImageView iconView) {
-        String title = mediaLabel(index);
+    private void addAppListShortcut(LinearLayout header, View settings) {
+        Intent appList = appListIntent();
+        if (appList == null) return;
+        ShapeDrawable grid = new ShapeDrawable(new Shape() {
+            @Override public void draw(Canvas canvas, Paint paint) {
+                float size = getWidth() * .43f;
+                float gap = getWidth() - size;
+                for (int i = 0; i < 4; i++) {
+                    float x = (i % 2) * gap, y = (i / 2) * gap;
+                    canvas.drawRoundRect(x, y, x + size, y + size, size / 4, size / 4, paint);
+                }
+            }
+        });
+        grid.setTintList(focusText(WHITE));
+        grid.setIntrinsicWidth(dp(18));
+        grid.setIntrinsicHeight(dp(18));
+        ImageView button = headerButton("앱 목록", grid, 8);
+        appListButton = button;
+        button.setNextFocusRightId(settings.getId());
+        settings.setNextFocusLeftId(button.getId());
+        button.setOnFocusChangeListener((v, focused) -> {
+            if (focused) v.setNextFocusDownId(settings.getNextFocusDownId());
+        });
+        button.setOnClickListener(v -> startActivity(appList));
+        header.addView(button, new LinearLayout.LayoutParams(dp(34), dp(34)));
+    }
 
+    String quickLabel(int slot) {
+        String key = quickSlots.get(slot);
+        int tile = QuickSlots.tileId(key);
+        return tile < 0 ? customLabel(key) : mediaLabel(tile);
+    }
+
+    private static final int SHORTCUT_ICON_DP = 32;
+    private static final int NAMED_ICON_DP = 28;
+    private static final int MAX_NAMED_SHORTCUTS = 7;
+
+    // Keep a consistent text size. Wrap only at spaces, keeping "Google Play" together.
+    private static String fitName(String name, Paint paint, int width, int height) {
+        if (paint.getFontSpacing() > height || name.indexOf('\n') >= 0) return null;
+        if (paint.measureText(name) <= width) return name;
+        if (2 * paint.getFontSpacing() > height) return null;
+        int firstBreak = name.startsWith("Google Play ") ? "Google Play".length() : 1;
+        for (int cut = name.lastIndexOf(' '); cut >= firstBreak; cut = name.lastIndexOf(' ', cut - 1)) {
+            if (paint.measureText(name, 0, cut) <= width
+                    && paint.measureText(name, cut + 1, name.length()) <= width)
+                return name.substring(0, cut) + "\n" + name.substring(cut + 1);
+        }
+        return null;
+    }
+
+    private final class ShortcutRow extends LinearLayout {
+        private int lastWidth = -1;
+
+        ShortcutRow() { super(HomeActivity.this); }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+            int count = getChildCount();
+            if (count > 0 && count <= MAX_NAMED_SHORTCUTS && width != lastWidth) {
+                lastWidth = width;
+                // Use the narrowest weighted cell, including pixel rounding and both margins.
+                LayoutParams lp = (LayoutParams) getChildAt(0).getLayoutParams();
+                int space = width / count - lp.leftMargin - lp.rightMargin
+                        - dp(NAMED_ICON_DP) - dp(7) - 2 * dp(3) - 1;
+                String[] names = new String[count];
+                boolean show = true;
+                for (int i = 0; i < count; i++) {
+                    LinearLayout card = (LinearLayout) getChildAt(i);
+                    TextView label = (TextView) card.getChildAt(1);
+                    names[i] = fitName(card.getContentDescription().toString(), label.getPaint(),
+                            space, lp.height - dp(4));
+                    if (names[i] == null) { show = false; break; }
+                }
+                for (int i = 0; i < count; i++) {
+                    LinearLayout card = (LinearLayout) getChildAt(i);
+                    TextView label = (TextView) card.getChildAt(1);
+                    LayoutParams icon = (LayoutParams) card.getChildAt(0).getLayoutParams();
+                    icon.width = icon.height = dp(show ? NAMED_ICON_DP : SHORTCUT_ICON_DP);
+                    card.setPadding(show && count >= 6 ? dp(7) : 0, 0, 0, 0);
+                    if (show) label.setText(names[i]);
+                    label.setVisibility(show ? VISIBLE : GONE);
+                }
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
+    private View mediaTileButton(int index, ImageView iconView) {
         LinearLayout card = new LinearLayout(this);
+        card.setGravity(Gravity.CENTER);
         card.setId(View.generateViewId());
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
         card.setFocusable(true);
         card.setClickable(true);
-        card.setContentDescription(title);
-        // Leave room for 유튜브 뮤직 even with seven equal cards at 960dp.
-        boolean compact = MEDIA_TILES.length >= 7;
-        int inset = dp(compact ? 8 : 11);
-        card.setPadding(inset, dp(5), inset, dp(5));
-        styleButton(card, CARD, 17, 1.022f);
+        card.setContentDescription(quickLabel(index));
+        styleButton(card, 0xE62A2B33, 18, 1.018f);
 
-        int iconSz = dp(compact ? 24 : 26);
+        int size = dp(SHORTCUT_ICON_DP);
         iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iconView.setImageDrawable(new BrandTileIcon(index, iconSz));
+        int tile = QuickSlots.tileId(quickSlots.get(index));
+        if (tile >= 0) iconView.setImageDrawable(defaultTileIcon(tile, size));
         iconView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSz, iconSz);
-        iconLp.setMarginEnd(dp(compact ? 6 : 9));
-        card.addView(iconView, iconLp);
+        card.addView(iconView, size, size);
+        if (mediaTiles.length <= MAX_NAMED_SHORTCUTS) {
+            boolean tight = mediaTiles.length >= 6;
+            TextView label = new TextView(this);
+            label.setTextSize(14);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setIncludeFontPadding(false);
+            label.setMaxLines(2);
+            label.setGravity(Gravity.CENTER);
+            label.setDuplicateParentStateEnabled(true);
+            label.setTextColor(focusText(WHITE));
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            label.setPadding(dp(tight ? 3 : 8), 0, dp(tight ? 3 : 0), 0);
+            card.addView(label, new LinearLayout.LayoutParams(
+                    tight ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, tight ? 1 : 0));
+        }
 
-        TextView label = new TextView(this);
-        label.setText(title);
-        label.setDuplicateParentStateEnabled(true);
-        label.setTextColor(focusText(WHITE));
-        label.setTextSize(compact ? 14f : 15f);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
-        label.setSingleLine(true);
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        card.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
+        // Each shortcut has an equal share of the row, independent of its name.
+        int margin = dp(mediaTiles.length >= 8 ? 2 : 4);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        lp.setMargins(dp(4), dp(1), dp(4), dp(1));
+        lp.setMargins(margin, dp(1), margin, dp(1));
         card.setLayoutParams(lp);
         return card;
     }
@@ -709,27 +823,12 @@ public final class HomeActivity extends PanelActivity {
 
     /**
      * Remote-friendly Up/Down stepper button:
-     *   - Press OK once (ACTION_DOWN) to enter Up/Down adjustment mode (highlighted cyan border).
-     *   - While active, DPAD_UP / DPAD_DOWN steps up/down immediately without losing focus.
+     *   - A short OK press enters Up/Down adjustment mode (highlighted cyan border).
+     *   - While active, DPAD_UP / DPAD_DOWN changes the draft without losing focus.
      *   - Press OK again to confirm, or Left/Right/Back to cancel back to normal grid navigation.
      */
-    private Button upDownStepperButton(boolean inlineArrows, StepperHandler stepper) {
-        Button btn = inlineArrows ? new Button(this) : new Button(this) {
-            private final Paint glyph = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                glyph.setColor(getCurrentTextColor());
-                glyph.setStrokeWidth(dp(1));
-                glyph.setStrokeCap(Paint.Cap.ROUND);
-                float x = getWidth() - dp(11), y = getHeight() / 2f;
-                for (int sign = -1; sign <= 1; sign += 2) {
-                    float tip = y + sign * dp(6);
-                    float base = y + sign * dp(3);
-                    canvas.drawLine(x - dp(3), base, x, tip, glyph);
-                    canvas.drawLine(x, tip, x + dp(3), base, glyph);
-                }
-            }
-        };
+    private Button upDownStepperButton(StepperHandler stepper) {
+        Button btn = new Button(this);
         removeButtonElevation(btn);
         btn.setId(View.generateViewId());
         btn.setText(stepper.idleLabel());
@@ -744,7 +843,7 @@ public final class HomeActivity extends PanelActivity {
         btn.setMinimumWidth(0);
         btn.setMinHeight(0);
         btn.setMinimumHeight(0);
-        btn.setPadding(dp(2), dp(2), dp(inlineArrows ? 2 : 14), dp(2));
+        btn.setPadding(dp(2), dp(2), dp(2), dp(2));
         final boolean[] adjusting = new boolean[]{false};
         final long[] canceledBackDownTime = new long[]{-1L};
 
@@ -854,18 +953,31 @@ public final class HomeActivity extends PanelActivity {
             showHome();
             return;
         }
-        homeMediaRow.getChildAt(lastMediaTile).requestFocus();
+        focusShortcut(homeMediaRow);
     }
 
-    private void loadTileIcons(LinearLayout row, ImageView[] views) {
-        int size = dp(24);
+    private void focusShortcut(LinearLayout row) {
+        if (row.getChildCount() == 0) {
+            if (appListButton != null) appListButton.requestFocus();
+        } else {
+            row.getChildAt(lastMediaTile).requestFocus();
+        }
+    }
+
+    private void loadTileIcons(LinearLayout row, ImageView[] views, int[] tiles) {
+        int size = dp(SHORTCUT_ICON_DP);
+        QuickSlots bindings = quickSlots;
         ioPool.execute(() -> {
             Drawable[] icons = new Drawable[views.length];
-            for (int id : MEDIA_TILES) icons[id] = resolveTileIcon(id, size);
+            for (int id : tiles) {
+                String key = bindings.get(id);
+                int tile = QuickSlots.tileId(key);
+                icons[id] = tile >= 0 ? resolveTileIcon(tile, size) : customIcon(key, size);
+            }
             handler.post(() -> {
                 // The kept home screen gets its icons even when the clock or the panel is in front by now.
                 if (isDestroyed() || homeRootMediaRow != row) return;
-                for (int id : MEDIA_TILES) views[id].setImageDrawable(icons[id]);
+                for (int id : tiles) views[id].setImageDrawable(icons[id]);
             });
         });
     }
@@ -885,6 +997,7 @@ public final class HomeActivity extends PanelActivity {
     private void showHome() {
         if (editor != null) editor.cancel();
         dismissHomeDialog();
+        if (idle) hdmiPower(false);
         idle = false;
         applyIdlePowerProfile(false);
         getWindow().setFormat(PixelFormat.RGBA_8888);
@@ -894,7 +1007,7 @@ public final class HomeActivity extends PanelActivity {
         LinearLayout mediaRow = homeRootMediaRow;
         homeMediaRow = mediaRow;
         if (lastMediaTile < 0 || lastMediaTile >= mediaRow.getChildCount()) lastMediaTile = 0;
-        mediaRow.getChildAt(lastMediaTile).requestFocus();
+        focusShortcut(mediaRow);
         applySnapshotToViews(latestSnapshot);
         startPanelPolling();
     }
@@ -940,7 +1053,7 @@ public final class HomeActivity extends PanelActivity {
 
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setBackgroundColor(CANVAS);
+        bindHomeBackground(outer);
         outer.setPadding(dp(16), dp(10), dp(16), dp(10));
         outer.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(
@@ -962,23 +1075,23 @@ public final class HomeActivity extends PanelActivity {
         clock.setFormat12Hour("HH:mm");
         clock.setIncludeFontPadding(false);
         clock.setTextColor(WHITE);
-        clock.setTextSize(27f);
+        clock.setTextSize(29f);
         clock.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        clock.setLetterSpacing(-.03f);
+        clock.setLetterSpacing(-.045f);
         header.addView(clock);
         TextClock date = new TextClock(this);
         date.setFormat24Hour("M월 d일 EEEE");
         date.setFormat12Hour("M월 d일 EEEE");
-        date.setTextColor(0xFFE0E5EF);
+        date.setTextColor(WHITE);
         date.setTextSize(17);
         date.setIncludeFontPadding(false);
-        date.setTypeface(Typeface.DEFAULT_BOLD);
+        date.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         date.setPadding(dp(14), 0, 0, 0);
         header.addView(date);
 
         weatherTempView = secondaryLine("");
         weatherTempView.setTextSize(17f);
-        weatherTempView.setTextColor(0xFFBFD8FF);
+        weatherTempView.setTextColor(ACCENT);
         weatherTempView.setVisibility(View.GONE);
         LinearLayout.LayoutParams tempParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1090,19 +1203,27 @@ public final class HomeActivity extends PanelActivity {
         header.addView(middleWrapper, midLp);
 
         View settings = settingsButton();
+        addAppListShortcut(header, settings);
         LinearLayout.LayoutParams gearParams = new LinearLayout.LayoutParams(dp(34), dp(34));
         gearParams.setMarginStart(dp(6));
         header.addView(settings, gearParams);
         outer.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 2. Slim Media Row (Left: Real App/Brand Icon, Right: Title)
-        LinearLayout mediaRow = new LinearLayout(this);
+        // 2. Quick apps
+        LinearLayout mediaRow = new ShortcutRow();
         mediaRow.setOrientation(LinearLayout.HORIZONTAL);
         mediaRow.setPadding(0, 0, 0, dp(6));
         // Keep images indexed by app ID even if the user moves a tile while icons load.
-        ImageView[] icons = new ImageView[GenieCommandPolicy.TILE_LABELS.length];
-        for (int id : MEDIA_TILES) {
+        ImageView[] icons = new ImageView[QuickSlots.MAX];
+        savedQuickApps = panelPrefs().getString(QuickSlots.PREF, null);
+        savedOrder = panelPrefs().getString(HomeLayoutEditor.APPS, null);
+        quickSlots = new QuickSlots(savedQuickApps);
+        savedHidden = hiddenApps();
+        mediaTiles = quickSlots.visible(availableMediaTiles(), savedHidden);
+        availabilityChanged = false;
+        if (mediaTiles.length == 0) mediaRow.setVisibility(View.GONE);
+        for (int id : mediaTiles) {
             icons[id] = new ImageView(this);
             mediaRow.addView(mediaTileButton(id, icons[id]));
         }
@@ -1124,11 +1245,11 @@ public final class HomeActivity extends PanelActivity {
         homeRootConfig = new Configuration(getResources().getConfiguration());
         homeIconsStale = false;
         setContentView(outer);
-        loadTileIcons(mediaRow, icons);
+        loadTileIcons(mediaRow, icons, mediaTiles);
     }
 
     private Button temperatureButton(boolean bedroom) {
-        return upDownStepperButton(true, new StepperHandler() {
+        return upDownStepperButton(new StepperHandler() {
             private int draft;
 
             @Override public void onStart(Button btn) {
@@ -1193,14 +1314,8 @@ public final class HomeActivity extends PanelActivity {
 
         fanPowerBtn = inlineControlButton("전원", this::toggleFanPower);
         fanOscBtn = inlineControlButton("회전", this::toggleFanOscillation);
-        fanSpeedStepperBtn = upDownStepperButton(false, new StepperHandler() {
-            @Override public void onStep(int delta, Button btn) {
-                stepFanSpeed(delta);
-            }
-            @Override public void onConfirm(Button btn) {}
-            @Override public String idleLabel() { return fanSpeedLabel(); }
-            @Override public String activeLabel() { return currentFanSpeedShort(); }
-        });
+        fanSpeed = new FanSpeedStepper();
+        fanSpeedStepperBtn = upDownStepperButton(fanSpeed);
         bedCard.addView(controlRow("선풍기", fanPowerBtn, fanOscBtn, fanSpeedStepperBtn));
         rooms.addView(bedCard);
 
@@ -1218,7 +1333,7 @@ public final class HomeActivity extends PanelActivity {
     private TextView secondaryLine(String text) {
         TextView line = new TextView(this);
         line.setText(text);
-        line.setTextColor(0xFFB5C4D8);
+        line.setTextColor(MUTED);
         line.setTextSize(16f);
         line.setTypeface(Typeface.DEFAULT_BOLD);
         line.setSingleLine(true);
@@ -1235,12 +1350,12 @@ public final class HomeActivity extends PanelActivity {
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(0, dp(5), 0, dp(1));
             temp.setIncludeFontPadding(false);
-            temp.setTextSize(24f);
+            temp.setTextSize(25f);
             temp.setLetterSpacing(-.025f);
             temp.setTextColor(Color.WHITE);
             humidity.setIncludeFontPadding(false);
             humidity.setTextSize(14.5f);
-            humidity.setTextColor(0xFFC2D7FF);
+            humidity.setTextColor(ACCENT);
             addView(temp, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
             addView(humidity, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         }
@@ -1271,10 +1386,10 @@ public final class HomeActivity extends PanelActivity {
             canvas.save();
             canvas.scale(getWidth() / 26f, getHeight() / 26f);
             ink.setStyle(Paint.Style.FILL);
-            ink.setColor(bedroom ? 0xFF39334F : 0xFF203D65);
+            ink.setColor(bedroom ? 0xFF7551C9 : BLUE);
             canvas.drawCircle(13, 13, 13, ink);
             ink.setStyle(Paint.Style.STROKE);
-            ink.setColor(bedroom ? 0xFFD2BDFF : 0xFF9AC7FF);
+            ink.setColor(WHITE);
             if (bedroom) {
                 // A side profile with a raised headboard and one pillow.
                 canvas.drawLine(5.5f, 7.8f, 5.5f, 18.4f, ink);
@@ -1302,12 +1417,12 @@ public final class HomeActivity extends PanelActivity {
     private LinearLayout roomCard(String title, TextView timer, View primary, View detail) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(CARD, 21));
+        card.setBackground(rounded(0xEF1E1F24, 25));
         card.setPadding(dp(12), dp(12), dp(12), dp(12));
 
         TextView heading = secondaryLine(title);
         heading.setTextColor(WHITE);
-        heading.setTextSize(16f);
+        heading.setTextSize(17f);
         heading.setIncludeFontPadding(false);
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -1333,7 +1448,7 @@ public final class HomeActivity extends PanelActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = secondaryLine(appliance);
         label.setTextSize(12f);
-        label.setTextColor(0xFFD6DAE5);
+        label.setTextColor(0xFFD5D5DC);
         row.setPadding(0, dp(6), 0, 0);
         row.addView(label, new LinearLayout.LayoutParams(dp(38), ViewGroup.LayoutParams.WRAP_CONTENT));
         for (int i = 0; i < buttons.length; i++) {
@@ -1626,7 +1741,7 @@ public final class HomeActivity extends PanelActivity {
             bedroomSecondaryView.setTextColor(0xFFC6CFDE);
             ventilationHint.setTextColor(high ? 0xFFFFC78B : 0xFF5DE2C8);
         }
-        if (hasOptimisticFan() || (fanSpeedStepperBtn != null && fanSpeedStepperBtn.hasFocus())) {
+        if (hasOptimisticFan() || (fanSpeed != null && fanSpeed.adjusting())) {
             digest = null;
         }
         appliedUiDigest = digest;
@@ -1715,10 +1830,31 @@ public final class HomeActivity extends PanelActivity {
         return fan != null && "on".equalsIgnoreCase(fan.state);
     }
 
-    private String fanSpeedLabel() {
-        PanelApiClient.PanelSnapshot snap = latestSnapshot;
-        PanelApiClient.FanSnapshot fan = snap != null && snap.connected ? snap.fan : null;
-        return fanOn(fan) ? currentFanSpeedShort() : "풍속";
+    private final class FanSpeedStepper implements StepperHandler {
+        private int initial;
+        private int draft = -1; // 0 is off. Only the power button can turn a running fan off.
+
+        boolean adjusting() { return draft >= 0; }
+
+        @Override public void onStart(Button btn) {
+            initial = draft = currentFanLevel();
+        }
+        @Override public void onStep(int delta, Button btn) {
+            draft = Math.max(initial == 0 ? 0 : 1, Math.min(4, draft + delta));
+        }
+        @Override public void onConfirm(Button btn) {
+            int level = draft;
+            draft = -1;
+            if (level > 0 && level != initial) controlFan("speed:" + (level * 25), true);
+        }
+        @Override public void onCancel(Button btn) { draft = -1; }
+        @Override public String idleLabel() {
+            int level = currentFanLevel();
+            return level == 0 ? "풍속 ▲▼" : level + "단 ▲▼";
+        }
+        @Override public String activeLabel() {
+            return draft == 0 ? "▲▼ 꺼짐" : "▲▼ " + draft + "단";
+        }
     }
 
     private void bindFan(PanelApiClient.PanelSnapshot snap) {
@@ -1733,28 +1869,22 @@ public final class HomeActivity extends PanelActivity {
         fanPowerBtn.setTextColor(focusText(on ? 0xFF82DECE : WHITE));
         setIfChanged(fanOscBtn, rotating ? "회전 중" : "회전");
         fanOscBtn.setTextColor(focusText(rotating ? 0xFF82DECE : WHITE));
-        if (!fanSpeedStepperBtn.hasFocus()) setIfChanged(fanSpeedStepperBtn, fanSpeedLabel());
+        if (!fanSpeed.adjusting()) setIfChanged(fanSpeedStepperBtn, fanSpeed.idleLabel());
     }
 
-    private String currentFanSpeedShort() {
-        Integer pct;
-        if (hasOptimisticFan() && optimisticFanPct != null) {
-            pct = optimisticFanPct;
-        } else {
-            PanelApiClient.PanelSnapshot snap = effectiveSnapshot();
-            pct = (snap != null && snap.fan != null) ? snap.fan.percentage : null;
-        }
-        if (pct == null || pct <= 28) return "1단";
-        if (pct <= 55) return "2단";
-        if (pct <= 82) return "3단";
-        return "4단";
+    private int currentFanLevel() {
+        PanelApiClient.PanelSnapshot snap = latestSnapshot;
+        PanelApiClient.FanSnapshot fan = snap != null && snap.connected ? snap.fan : null;
+        if (!fanOn(fan)) return 0;
+        Integer pct = hasOptimisticFan() && optimisticFanPct != null
+                ? optimisticFanPct : fan == null ? null : fan.percentage;
+        if (pct == null || pct <= 28) return 1;
+        if (pct <= 55) return 2;
+        if (pct <= 82) return 3;
+        return 4;
     }
 
     private void toggleFanPower() {
-        if (pendingFanSpeedSend != null) {
-            handler.removeCallbacks(pendingFanSpeedSend);
-            pendingFanSpeedSend = null;
-        }
         PanelApiClient.PanelSnapshot snap = effectiveSnapshot();
         boolean nextOn = !fanOn(snap == null ? null : snap.fan);
         optimisticFanState = nextOn ? "on" : "off";
@@ -1765,35 +1895,6 @@ public final class HomeActivity extends PanelActivity {
         appliedUiDigest = null;
         bindFan(latestSnapshot);
         controlFan(nextOn ? "turn_on" : "turn_off", true);
-    }
-
-    private void stepFanSpeed(int delta) {
-        final int[] steps = new int[]{25, 50, 75, 100};
-        PanelApiClient.PanelSnapshot snap = effectiveSnapshot();
-        int curPct;
-        if (hasOptimisticFan() && optimisticFanPct != null) {
-            curPct = optimisticFanPct;
-        } else if (snap != null && snap.fan != null && snap.fan.percentage != null) {
-            curPct = snap.fan.percentage;
-        } else {
-            curPct = 25;
-        }
-        int curStep = curPct <= 28 ? 0 : (curPct <= 55 ? 1 : (curPct <= 82 ? 2 : 3));
-        int nextStep = Math.max(0, Math.min(steps.length - 1, curStep + delta));
-        final int nextPct = steps[nextStep];
-        optimisticFanState = "on";
-        optimisticFanPct = nextPct;
-        optimisticFanUntilMs = SystemClock.elapsedRealtime() + OPTIMISTIC_HOLD_MS;
-        appliedUiDigest = null;
-        bindFan(latestSnapshot);
-        if (pendingFanSpeedSend != null) {
-            handler.removeCallbacks(pendingFanSpeedSend);
-        }
-        pendingFanSpeedSend = () -> {
-            pendingFanSpeedSend = null;
-            controlFan("speed:" + nextPct, true);
-        };
-        handler.postDelayed(pendingFanSpeedSend, STEPPER_DEBOUNCE_MS);
     }
 
     private void toggleFanOscillation() {
@@ -1925,20 +2026,47 @@ public final class HomeActivity extends PanelActivity {
                 origin[1] + dashboardView.getHeight() - dp(3));
     }
 
+    String shortcutOrder(int[] order) {
+        return shortcutOrder(quickSlots, order);
+    }
+
+    private void launchDedicatedKey(int tile) {
+        int slot = quickSlots.position(mediaTiles, QuickSlots.tile(tile));
+        if (slot >= 0) launchTile(mediaTiles[slot]);
+        else if (!throttleUiLaunch()) launchServiceTile(tile, null);
+    }
+
     private void launchTile(int index) {
         launchTile(index, supportsPanelWindow());
     }
 
     void launchTile(int index, boolean windowed) {
         if (throttleUiLaunch()) return;
-        if (index < 0 || index >= GenieCommandPolicy.TILE_LABELS.length) return;
+        if (index < 0 || index >= QuickSlots.MAX) return;
         int position = editor == null ? -1 : editor.positionOf(index);
         if (position < 0) {
             Toast.makeText(this, "이 TV에서 제공하지 않는 앱입니다.", Toast.LENGTH_SHORT).show();
             return;
         }
         lastMediaTile = position;
-        int[] bounds = windowed ? panelWindowBounds() : null;
+        String key = quickSlots.get(index);
+        int tile = QuickSlots.tileId(key);
+        if (tile < 0) {
+            Intent target = customIntent(key);
+            if (target == null) {
+                message("앱을 열 수 없습니다. 앱 목록에서 다른 앱을 길게 눌러 이 자리에 지정하세요.");
+            } else if (key.startsWith("pkg:")) {
+                if (!tryOpenIntent(target, true, windowed ? panelWindowBounds() : null))
+                    message("앱을 열 수 없습니다.");
+            } else {
+                startActivity(target);
+            }
+            return;
+        }
+        launchServiceTile(tile, windowed ? panelWindowBounds() : null);
+    }
+
+    private void launchServiceTile(int index, int[] bounds) {
         // Give installed music players the first chance to resume their queue on both builds.
         boolean music = index == 4;
         if (!music && openStockBrowserTile(index)) return;
@@ -1946,23 +2074,11 @@ public final class HomeActivity extends PanelActivity {
             if (tryOpenIntent(target, true, bounds)) return;
         }
         if (music && openStockBrowserTile(index)) return;
-        openTileWebsite(index, bounds);
-    }
-
-    private void openTileWebsite(int index, int[] bounds) {
-        openWebFallback(
-                GenieCommandPolicy.TILE_FALLBACK_URLS[index],
-                GenieCommandPolicy.TILE_DESKTOP_MODE[index],
-                GenieCommandPolicy.TILE_IMMERSIVE_WEB[index], bounds);
-    }
-
-    private void openWebFallback(String url, boolean desktopMode, boolean immersiveApp, int[] bounds) {
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        intent.addCategory(Intent.CATEGORY_BROWSABLE);
-        intent.putExtra("desktop_mode", desktopMode);
-        intent.putExtra("immersive_app", immersiveApp);
-        if (immersiveApp) intent.putExtra("cursor_mode", true);
-        intent.setPackage("org.ct1105.homebrowser.tv");
+        if (GenieCommandPolicy.TILE_FALLBACK_URLS[index] == null) {
+            message("모바일 넷플릭스를 열 수 없습니다.");
+            return;
+        }
+        Intent intent = tileWebsite(index);
         if (tryOpenIntent(intent, true, bounds)) return;
         intent.setPackage(null);
         if (!tryOpenIntent(intent, true, bounds)) message("이 기능을 실행할 앱을 찾지 못했어요.");
@@ -1986,10 +2102,12 @@ public final class HomeActivity extends PanelActivity {
             ActivityOptions options = ActivityOptions.makeCustomAnimation(this, 0, 0);
             if (media && supportsPanelWindow()) {
                 try {
-                    startActivity(intent, mediaOptions(options, bounds));
+                    String pkg = intent.getComponent() == null ? intent.getPackage()
+                            : intent.getComponent().getPackageName();
+                    startActivity(intent, mediaOptions(options, bounds, pkg));
                     if (bounds != null) {
                         int app = editor.appAt(lastMediaTile);
-                        announcePanelWindow(intent, bounds, mediaLabel(app), homeTileIcons[app]);
+                        announcePanelWindow(intent, bounds, quickLabel(app), homeTileIcons[app]);
                     }
                     return true;
                 } catch (IllegalArgumentException | SecurityException unsupported) {
@@ -2083,8 +2201,6 @@ public final class HomeActivity extends PanelActivity {
         pollInFlight = false;
         inFlightTargets.clear();
         coalescedTargetActions.clear();
-        if (pendingFanSpeedSend != null) handler.removeCallbacks(pendingFanSpeedSend);
-        pendingFanSpeedSend = null;
         latestSnapshot = null;
         lastConnectedSnapshot = null;
         clearOptimisticForTarget("fan");
@@ -2095,6 +2211,7 @@ public final class HomeActivity extends PanelActivity {
     private void showIdle() {
         if (editor != null) editor.cancel();
         dismissHomeDialog();
+        if (!idle) hdmiPower(true);
         idle = true;
         handler.removeCallbacks(washerTick);
         homeMediaRow = null;
@@ -2190,6 +2307,19 @@ public final class HomeActivity extends PanelActivity {
             return true;
         }
 
+        // Resolve the ordered row before the secondary actions of 0, 8 and #.
+        int digit = code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9
+                ? code - KeyEvent.KEYCODE_0
+                : code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9
+                ? code - KeyEvent.KEYCODE_NUMPAD_0 : -1;
+        int number = digit == 0 ? 10 : digit;
+        if (code == KeyEvent.KEYCODE_STAR || code == KeyEvent.KEYCODE_NUMPAD_MULTIPLY) number = 11;
+        if (code == KeyEvent.KEYCODE_POUND) number = 12;
+        if (number > 0 && number <= mediaTiles.length) {
+            if (event.getRepeatCount() == 0 && !event.isCanceled()) launchTile(editor.appAt(number - 1));
+            return true;
+        }
+
         // Remote menu / settings / guide keys
         if (code == KeyEvent.KEYCODE_MENU
                 || code == KeyEvent.KEYCODE_F6
@@ -2206,18 +2336,20 @@ public final class HomeActivity extends PanelActivity {
             return true;
         }
 
-        // Numeric shortcuts follow the visible order of the media row.
         if (event.getRepeatCount() == 0) {
-            if (code >= KeyEvent.KEYCODE_1 && code < KeyEvent.KEYCODE_1 + MEDIA_TILES.length) {
-                launchTile(editor.appAt(code - KeyEvent.KEYCODE_1));
-                return true;
+            if (code == KeyEvent.KEYCODE_8 || code == KeyEvent.KEYCODE_NUMPAD_8) {
+                Intent appList = appListIntent();
+                if (appList != null) {
+                    startActivity(appList);
+                    return true;
+                }
             }
             if (code == KeyEvent.KEYCODE_PROG_YELLOW || code == KeyEvent.KEYCODE_F11) {
-                launchTile(1);
+                launchDedicatedKey(1);
                 return true;
             }
             if (code == KeyEvent.KEYCODE_MUSIC) {
-                launchTile(4);
+                launchDedicatedKey(4);
                 return true;
             }
         }
@@ -2265,6 +2397,18 @@ public final class HomeActivity extends PanelActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!hiddenApps().equals(savedHidden)
+                || !TextUtils.equals(savedQuickApps, panelPrefs().getString(QuickSlots.PREF, null))
+                || !TextUtils.equals(savedOrder, panelPrefs().getString(HomeLayoutEditor.APPS, null))) {
+            homeIconsStale = true;
+            if (!idle && homeMediaRow != null) {
+                boolean returnToList = appListButton != null && appListButton.hasFocus();
+                showHome();
+                if (returnToList && appListButton != null) appListButton.requestFocus();
+            }
+        }
+        hdmiListen(() -> { if (!idle && hasWindowFocus()) showIdle(); },
+                () -> { if (idle && hasWindowFocus()) returnFromIdle(); });
         syncPanelConfig();
         applyIdlePowerProfile(idle);
     }
@@ -2272,11 +2416,17 @@ public final class HomeActivity extends PanelActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus && editor != null) editor.cancel();
+        if (hasFocus) refreshOptionalTile();
+        if (!hasFocus) {
+            if (editor != null) editor.cancel();
+            // A voice dialog can take window focus while the button retains view focus.
+            cancelFanSpeedEdit();
+        }
     }
 
     @Override
     protected void onPause() {
+        hdmiStop();
         if (editor != null) editor.cancel();
         recordIdlePowerState(false);
         setVoicePrompt(null);
@@ -2315,7 +2465,6 @@ public final class HomeActivity extends PanelActivity {
         handler.removeCallbacks(pollPanelRunnable);
         handler.removeCallbacks(verifyPollFastRunnable);
         handler.removeCallbacks(verifyPollSlowRunnable);
-        if (pendingFanSpeedSend != null) handler.removeCallbacks(pendingFanSpeedSend);
         cancelVolumeToast();
         unregisterReceiver(packageChangedReceiver);
         ioPool.shutdownNow();

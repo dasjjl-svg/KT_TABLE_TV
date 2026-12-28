@@ -1,6 +1,9 @@
 package org.ct1105.input.tv;
 
+import android.app.BroadcastOptions;
+import android.content.Intent;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.view.InputDevice;
@@ -49,6 +52,27 @@ public final class RemoteHangulService extends InputMethodService {
             else c.deleteSurroundingTextInCodePoints(1, 0);
         }
     });
+
+    // Non-focusable accessibility windows on the TV can miss the IME inset.
+    // Send only window visibility, never key events, text or editor metadata.
+    private void reportWindow(boolean visible) {
+        if (Build.VERSION.SDK_INT < 34) return;
+        Intent state = new Intent("org.ct1105.input.tv.action.WINDOW_VISIBILITY")
+                .setPackage("org.ct1105.remotekeys.tv")
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                .putExtra("visible", visible);
+        sendBroadcast(state, null, BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+    }
+
+    @Override public void onWindowShown() {
+        super.onWindowShown();
+        reportWindow(true);
+    }
+
+    @Override public void onWindowHidden() {
+        reportWindow(false);
+        super.onWindowHidden();
+    }
 
     @Override public boolean onEvaluateFullscreenMode() { return false; }
     @Override public boolean onEvaluateInputViewShown() { return true; }

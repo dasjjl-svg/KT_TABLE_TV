@@ -4,7 +4,7 @@
 apply_usb_app() (
     pkg=$1
     file=$2
-    stamp=/data/system/ct1105-usb-110-$pkg
+    stamp=/data/system/ct1105-usb-111-$pkg
     [ -f "$file" ] || exit 1
     [ ! -f "$stamp" ] || exit 0
     path=$(pm path --user 0 "$pkg" 2>/dev/null | sed -n '1s/^package://p')
@@ -25,6 +25,15 @@ apply_usb_apps() {
     apply_usb_app org.ct1105.homepanel.tv "$hp_apk" || log_warn "Home update pending"
     apply_usb_app org.ct1105.homebrowser.tv "$hb_apk" || log_warn "Browser update pending"
     apply_usb_app org.ct1105.input.tv "$ime_apk" || log_warn "Keyboard update pending"
+    apply_usb_app org.ct1105.remotekeys.tv "$rk_apk" || log_warn "Remote update pending"
+    apply_usb_app org.ct1105.systemui.miccorner "$usb_dir/Ct1105MicCorner.apk" &&
+        cmd overlay enable --user 0 org.ct1105.systemui.miccorner >/dev/null 2>&1 ||
+        log_warn "Privacy indicator update pending"
+    # Only upgrade a provisioned voice client. Do not enable recording or change consent.
+    if pm path --user 0 org.ct1105.voice.tv 2>/dev/null | grep -q '^package:'; then
+        apply_usb_app org.ct1105.voice.tv "$usb_dir/VoiceServiceTV.apk" ||
+            log_warn "Voice client update pending"
+    fi
     if apply_usb_app com.android.tv.settings /system/system_ext/priv-app/TvSettingsTwoPanel/TvSettingsTwoPanel.apk &&
        apply_usb_app org.ct1105.tvsettings.diet "$usb_dir/Ct1105TvSettingsDietRuntime.apk"; then
         cmd overlay enable --user 0 org.ct1105.tvsettings.diet >/dev/null 2>&1 &&

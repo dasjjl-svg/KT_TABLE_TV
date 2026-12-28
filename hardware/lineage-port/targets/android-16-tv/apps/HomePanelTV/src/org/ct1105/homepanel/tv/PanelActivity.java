@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Handler;
@@ -34,7 +35,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 /** Shared panel store and dialogs for the launcher shortcuts and TV Settings. */
@@ -47,6 +50,15 @@ abstract class PanelActivity extends HomePlatform {
 
     final SharedPreferences panelPrefs() {
         return panelStoragePreferences();
+    }
+
+    // SharedPreferences owns this set. Edit a copy and commit only on confirmation.
+    final Set<String> hiddenApps() {
+        return panelPrefs().getStringSet(QuickSlots.HIDDEN_PREF, Collections.emptySet());
+    }
+
+    final String shortcutOrder(QuickSlots slots, int[] order) {
+        return slots.saveOrder(order, panelPrefs().getString(HomeLayoutEditor.APPS, null), hiddenApps());
     }
 
     final PanelApiClient.Config activePanelConfig() {
@@ -79,12 +91,14 @@ abstract class PanelActivity extends HomePlatform {
         actionStatusToast.show();
     }
 
-    static final int CANVAS = 0xFF090B10;
-    static final int CARD = 0xFF191C24;
-    static final int KEY = 0xFF2D323E;
-    static final int ACCENT = 0xFF83B4FF;
-    static final int INK = 0xFF102444;
-    static final int WHITE = 0xFFF6F8FF;
+    static final int CANVAS = 0xFF000000;
+    static final int CARD = 0xFF1C1C1E;
+    static final int KEY = 0xFF343438;
+    static final int BLUE = 0xFF3067ED;
+    static final int ACCENT = 0xFF88B4FF;
+    static final int MUTED = 0xFFB0B0B7;
+    static final int INK = 0xFF09152C;
+    static final int WHITE = 0xFFFAFAFA;
 
     final GradientDrawable rounded(int fill, int radius) {
         GradientDrawable shape = new GradientDrawable();
@@ -95,13 +109,15 @@ abstract class PanelActivity extends HomePlatform {
 
     final ColorStateList focusText(int normal) {
         return new ColorStateList(new int[][] {{android.R.attr.state_pressed},
-                {android.R.attr.state_focused}, {}}, new int[] {INK, INK, normal});
+                {android.R.attr.state_focused}, {}}, new int[] {INK, WHITE, normal});
     }
 
     final void styleButton(View view, int fill, int radius, float scale) {
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_pressed}, rounded(ACCENT, radius));
-        states.addState(new int[] {android.R.attr.state_focused}, rounded(WHITE, radius));
+        GradientDrawable selected = rounded(BLUE, radius);
+        selected.setStroke(Math.max(1, dp(1)), 0xFFABC7FF);
+        states.addState(new int[] {android.R.attr.state_focused}, selected);
         states.addState(new int[0], rounded(fill, radius));
         view.setBackground(states);
         if (view.getStateListAnimator() == null) {
@@ -262,7 +278,7 @@ abstract class PanelActivity extends HomePlatform {
         sliderCard.setFocusable(true);
         sliderCard.setClickable(true);
         sliderCard.setPadding(dp(18), dp(14), dp(18), dp(14));
-        sliderCard.setBackground(focusableSurface(CARD, 0xFF203553, KEY, 18));
+        sliderCard.setBackground(focusableSurface(CARD, 0xFF1B2C52, KEY, 18));
 
         TextView valueView = new TextView(this);
         valueView.setTextColor(Color.WHITE);
@@ -307,7 +323,7 @@ abstract class PanelActivity extends HomePlatform {
             valueView.setText(pct + "%");
             int activeCount = pct / 10;
             for (int i = 0; i < 10; i++) {
-                segDrawables[i].setColor(i < activeCount ? 0xFF38BDF8 : 0xFF243044);
+                segDrawables[i].setColor(i < activeCount ? ACCENT : 0xFF243044);
             }
             sliderCard.setContentDescription("화면 밝기 " + pct + "퍼센트, 백라이트 " + pwm);
         };
@@ -411,8 +427,50 @@ abstract class PanelActivity extends HomePlatform {
         });
     }
 
+    final Drawable defaultTileIcon(int index, int sizePx) {
+        if (index == 3) {
+            // The original square launcher asset in the bundled SOOP TV client.
+            // The standalone javac build does not generate an R class.
+            int asset = getResources().getIdentifier("soop_launcher", "drawable", getPackageName());
+            if (asset != 0) return getDrawable(asset);
+            return getPackageManager().getDefaultActivityIcon();
+        }
+        return new HomeActivity.BrandTileIcon(index, sizePx);
+    }
+
+    final Drawable resolveTileIcon(int index, int sizePx) {
+        if (index == 1 || index == 2 || index == 3 || index == GenieCommandPolicy.NETFLIX) {
+            PackageManager pm = getPackageManager();
+            for (String pkg : GenieCommandPolicy.TILE_PACKAGES[index]) {
+                try {
+                    Drawable appIcon = pm.getApplicationIcon(pkg);
+                    if (appIcon != null) return normalizeAppIconToRoundedSquare(appIcon, sizePx);
+                } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                }
+            }
+        }
+        return defaultTileIcon(index, sizePx);
+    }
+
+    final Intent tileWebsite(int index) {
+        String url = GenieCommandPolicy.TILE_FALLBACK_URLS[index];
+        if (url == null) return null;
+        Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+        intent.addCategory(Intent.CATEGORY_BROWSABLE);
+        intent.putExtra("desktop_mode", GenieCommandPolicy.TILE_DESKTOP_MODE[index]);
+        boolean immersive = GenieCommandPolicy.TILE_IMMERSIVE_WEB[index];
+        intent.putExtra("immersive_app", immersive);
+        if (immersive) intent.putExtra("cursor_mode", true);
+        return intent.setPackage("org.ct1105.homebrowser.tv");
+    }
+
     final List<Intent> nativeAppLaunchIntents(int index) {
         List<Intent> result = new ArrayList<>();
+        if (index == GenieCommandPolicy.NETFLIX) {
+            Intent mobile = mobileNetflixIntent();
+            if (mobile != null) result.add(mobile);
+            return result;
+        }
         PackageManager pm = getPackageManager();
         for (String pkg : GenieCommandPolicy.TILE_PACKAGES[index]) {
             Intent tv = pm.getLeanbackLaunchIntentForPackage(pkg);
@@ -426,15 +484,16 @@ abstract class PanelActivity extends HomePlatform {
     final String connectionReport(String status) {
         int nativeCount = 0;
         StringBuilder names = new StringBuilder();
-        for (int i = 0; i < MEDIA_TILES.length; i++) {
-            int tile = MEDIA_TILES[i];
+        int[] tiles = availableMediaTiles();
+        for (int i = 0; i < tiles.length; i++) {
+            int tile = tiles[i];
             if (!nativeAppLaunchIntents(tile).isEmpty()) nativeCount++;
             if (i > 0) names.append(" · ");
             names.append(mediaLabel(tile));
         }
         PanelApiClient.Config cfg = activePanelConfig();
 
-        return "• 설치된 미디어 앱: " + nativeCount + "/" + MEDIA_TILES.length
+        return "• 설치된 미디어 앱: " + nativeCount + "/" + tiles.length
                 + " (" + names + ")\n"
                 + "• 홈패널 주소: " + (cfg != null ? cfg.origin : "미설정")
                 + " (" + status + ")";
@@ -523,7 +582,7 @@ abstract class PanelActivity extends HomePlatform {
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         address.setPadding(dp(12), dp(9), dp(12), dp(9));
-        address.setBackground(focusableSurface(CARD, 0xFF203553, KEY, 16));
+        address.setBackground(focusableSurface(CARD, 0xFF1B2C52, KEY, 16));
         address.setHint("예: http://192.168.x.x:4181 또는 https://패널주소");
         address.setText(active != null ? active.origin : "");
         form.addView(address);
@@ -546,7 +605,7 @@ abstract class PanelActivity extends HomePlatform {
         tokenInput.setTypeface(Typeface.SANS_SERIF);
         tokenInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         tokenInput.setPadding(dp(12), dp(9), dp(12), dp(9));
-        tokenInput.setBackground(focusableSurface(CARD, 0xFF203553, KEY, 16));
+        tokenInput.setBackground(focusableSurface(CARD, 0xFF1B2C52, KEY, 16));
         tokenInput.setHint("16~256자 토큰 (일반 사용 시 비워 둠)");
         final String savedToken = panelPrefs().getString("panel_token", "");
         tokenInput.setText(savedToken);

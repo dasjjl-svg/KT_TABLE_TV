@@ -17,6 +17,8 @@ public class PanelUrlPolicyTest {
 
     public static void main(String[] args) {
         org.ct1105.homepanel.tv.PanelApiClientTimeTest.run();
+        org.ct1105.homepanel.tv.UsbPlaylistTest.run();
+        org.ct1105.homepanel.tv.QuickSlotsTest.run();
         String[] allowed = {"https://example.com/panel", "http://192.168.1.2:4173/", "http://10.1.2.3/", "http://172.16.1.1/"};
         String[] denied = {"http://example.com/", "http://172.32.1.1/", "http://127.0.0.1/", "http://192.168.1.256/",
             "http://192.168.001.1/", "http://192.168.1.1.evil.com/", "javascript:alert(1)", "file:///etc/passwd",
@@ -46,24 +48,37 @@ public class PanelUrlPolicyTest {
 
         check("설정".equals(GenieCommandPolicy.SETTINGS_LABEL), "Gear must have a spoken name");
         check(Arrays.equals(
-                new String[]{"유튜브", "라프텔", "치지직", "SOOP", "유튜브 뮤직", "인터넷"},
+                new String[]{"유튜브", "라프텔", "치지직", "SOOP", "유튜브 뮤직", "인터넷", "넷플릭스"},
                 GenieCommandPolicy.TILE_LABELS), "Media tile order mismatch");
         check(GenieCommandPolicy.TILE_DESKTOP_MODE[4] && !GenieCommandPolicy.TILE_DESKTOP_MODE[0],
                 "YouTube Music desktop mode flag mismatch");
         check(GenieCommandPolicy.TILE_IMMERSIVE_WEB[1] && !GenieCommandPolicy.TILE_IMMERSIVE_WEB[5],
                 "Immersive web fallback flag mismatch");
 
-        int[] catalog = GenieCommandPolicy.androidTvTileOrder();
+        int[] catalog = GenieCommandPolicy.androidTvTileOrder(false);
         check(Arrays.equals(catalog, new int[]{0, 1, 2, 3, 4, 5}),
                 "Default numeric shortcuts must follow the six visible tiles");
-        check(GenieCommandPolicy.TILE_LABELS.length == catalog.length
-                && GenieCommandPolicy.TILE_PACKAGES.length == catalog.length
-                && GenieCommandPolicy.TILE_FALLBACK_URLS.length == catalog.length
-                && GenieCommandPolicy.TILE_DESKTOP_MODE.length == catalog.length
-                && GenieCommandPolicy.TILE_IMMERSIVE_WEB.length == catalog.length,
+        int[] installed = GenieCommandPolicy.androidTvTileOrder(true);
+        check(Arrays.equals(installed, new int[]{0, 1, 6, 2, 3, 4, 5}),
+                "Insert Netflix between Laftel and CHZZK when the mobile app can launch");
+        check(Arrays.equals(new String[]{"com.netflix.mediaclient"}, GenieCommandPolicy.TILE_PACKAGES[6])
+                && GenieCommandPolicy.TILE_FALLBACK_URLS[6] == null, "Never route Netflix to a TV or web client");
+        check(Arrays.equals(installed, GenieCommandPolicy.restoreTileOrder(installed, "0,1,2,3,4,5")),
+                "Upgrade the unmodified six-tile order");
+        check(Arrays.equals(new int[]{4, 0, 2, 5, 1, 6, 3},
+                GenieCommandPolicy.restoreTileOrder(installed, "4,0,2,5,1,3")),
+                "Preserve a custom six-tile layout");
+        check(Arrays.equals(new int[]{4, 6, 0, 2, 5, 1, 3},
+                GenieCommandPolicy.restoreTileOrder(installed, "4,6,0,2,5,1,3")),
+                "Keep a moved Netflix tile in the saved position");
+        check(GenieCommandPolicy.TILE_LABELS.length == installed.length
+                && GenieCommandPolicy.TILE_PACKAGES.length == installed.length
+                && GenieCommandPolicy.TILE_FALLBACK_URLS.length == installed.length
+                && GenieCommandPolicy.TILE_DESKTOP_MODE.length == installed.length
+                && GenieCommandPolicy.TILE_IMMERSIVE_WEB.length == installed.length,
                 "All media tile fields must be indexed by the same stable IDs");
         check(Arrays.equals(catalog, GenieCommandPolicy.restoreTileOrder(catalog, "0,1,6,2,3,4,5")),
-                "Remove retired ID 6 from the seven-tile default order");
+                "Hide ID 6 when the mobile app cannot launch");
         for (String prior : new String[]{"6,4,0,2,5,1,3", "4,0,6,2,5,1,3", "4,0,2,5,1,3,6",
                 "6,4,0,2,5,6,1,3,6", "4,0,2,5,1,3"}) {
             int[] migrated = GenieCommandPolicy.restoreTileOrder(catalog, prior);
@@ -204,8 +219,18 @@ public class PanelUrlPolicyTest {
         check(GenieCommandPolicy.IDLE_SCREEN_BRIGHTNESS > 0.0f && GenieCommandPolicy.IDLE_SCREEN_BRIGHTNESS <= 0.15f,
                 "Idle clock brightness must dim panel without turning display off");
 
-        check(GenieKeyPolicy.target(102) == GenieKeyPolicy.Target.RESERVED,
-                "Genie must not open settings or launch a voice provider");
+        check(GenieKeyPolicy.target(102) == GenieKeyPolicy.Target.VOICE,
+                "The Genie button must open voice recognition");
+        int voiceStarts = 0;
+        for (int[] e : new int[][] {
+                {102, KeyEvent.ACTION_DOWN, 0, 0}, {102, KeyEvent.ACTION_DOWN, 1, 0},
+                {102, KeyEvent.ACTION_DOWN, 2, 0}, {102, KeyEvent.ACTION_UP, 0, 0},
+                {102, KeyEvent.ACTION_DOWN, 0, 1}, {582, KeyEvent.ACTION_DOWN, 0, 0},
+                {428, KeyEvent.ACTION_DOWN, 0, 0}}) {
+            if (GenieKeyPolicy.isShortcutEvent(KeyEvent.KEYCODE_MACRO_4, e[1], e[2], e[3] != 0)
+                    && GenieKeyPolicy.target(e[0]) == GenieKeyPolicy.Target.VOICE) voiceStarts++;
+        }
+        check(voiceStarts == 1, "Only the first uncanceled DOWN of scan 102 may start voice");
         for (int scan : new int[] {116, 142}) {
             check(GenieKeyPolicy.target(scan) == GenieKeyPolicy.Target.CLOCK,
                     "KT power must reach the standby clock: " + scan);
@@ -309,6 +334,10 @@ public class PanelUrlPolicyTest {
                 && !GenieCommandPolicy.isMediaActivelyPlayingState(GenieCommandPolicy.PLAYBACK_STATE_ERROR),
                 "Paused, stopped, none, and error states must not count as active playback");
 
+        check(!GenieCommandPolicy.isMusicPackage("org.ct1105.homepanel.tv")
+                && GenieCommandPolicy.scoreMediaSessionCandidate("org.ct1105.homepanel.tv", 2, "USB") > 0
+                && GenieCommandPolicy.scoreMediaSessionCandidate("org.ct1105.homepanel.tv", 1, "USB") < 0,
+                "The paused USB queue is resumable, but Home is never a launch target");
         int metrolistPlaying = GenieCommandPolicy.scoreMediaSessionCandidate(
                 "com.metrolist.music", GenieCommandPolicy.PLAYBACK_STATE_PLAYING, "밤양갱 · 비비");
         int otherPlaying = GenieCommandPolicy.scoreMediaSessionCandidate(

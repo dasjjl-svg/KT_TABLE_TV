@@ -83,8 +83,8 @@ def build_app(build, output, stock):
         # Stock installs as an ordinary application; only compile the launcher
         # and its shared policies. No system integration classes enter the DEX.
         sources = [common / (name + ".java") for name in (
-            "HomeActivity", "HomeLayoutEditor", "LivingAirView", "PanelActivity", "StandbyClockView", "HomeRemotePolicy", "PanelApiClient", "PanelUrlPolicy", "GenieCommandPolicy",
-            "VolumePolicy", "VolumePersistence")]
+            "HomeActivity", "PanelBackdrop", "HomeLayoutEditor", "LivingAirView", "PanelActivity", "StandbyClockView", "HomeRemotePolicy", "PanelApiClient", "PanelUrlPolicy", "GenieCommandPolicy",
+            "QuickSlots", "VolumePolicy", "VolumePersistence")]
     else:
         sources = sorted((APP / "src").rglob("*.java"))
     sources += sorted((APP / ("stock-src" if stock else "modern-src")).rglob("*.java"))
@@ -92,7 +92,8 @@ def build_app(build, output, stock):
     test_classes = build / "test-classes"
     test_classes.mkdir()
     policies = [common / (name + ".java") for name in (
-        "PanelUrlPolicy", "PanelApiClient", "GenieCommandPolicy", "GenieKeyPolicy", "HomeRemotePolicy", "VolumePolicy")]
+        "PanelUrlPolicy", "PanelApiClient", "GenieCommandPolicy", "GenieKeyPolicy", "HomeRemotePolicy", "QuickSlots", "VolumePolicy")]
+    policies.append(APP / "modern-src/org/ct1105/homepanel/tv/UsbPlaylist.java")
     run([JDK / "javac", "--release", "8", "-encoding", "UTF-8", "-d", test_classes,
          "-classpath", ANDROID, *policies, *tests])
     test_output = run([JDK / "java", "-cp", os.pathsep.join((str(test_classes), str(ANDROID))),

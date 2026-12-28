@@ -244,6 +244,9 @@ configure_metrolist_updates() {
 }
 
 run_widevine_or_sleep() {
+    if [ -r /data/local/ct1105-panel/start.sh ]; then
+        /system/bin/sh /data/local/ct1105-panel/start.sh </dev/null >/dev/null 2>&1 || true
+    fi
     has_wv=0
     if [ -x "$wv_bin" ] || [ -x "$wv_dir/bin/hw/android.hardware.drm-service.widevine" ]; then
         mkdir -p /data/vendor/mediadrm "$wv_dir/bin/hw" 2>/dev/null || true
@@ -435,12 +438,19 @@ if [ "$(cat "$voice_removed_stamp" 2>/dev/null || true)" != v2 ]; then
     pm disable-user --user 0 org.ct1105.systemui.voicechip >/dev/null 2>&1 || true
     pm uninstall --user 0 org.ct1105.systemui.voicechip >/dev/null 2>&1 || true
     pm uninstall org.ct1105.systemui.voicechip >/dev/null 2>&1 || true
-    am force-stop org.ct1105.voice.tv >/dev/null 2>&1 || true
-    pm disable-user --user 0 org.ct1105.voice.tv >/dev/null 2>&1 || true
-    pm uninstall --user 0 org.ct1105.voice.tv >/dev/null 2>&1 || true
-    pm uninstall org.ct1105.voice.tv >/dev/null 2>&1 || true
+    # A new per-request worker lives outside the retired /data/local/tmp stack.
+    # Do not uninstall its APK or clear another user's recognizer on first upgrade.
+    if [ ! -f /system/etc/ct1105/VoiceServiceTV.apk ] &&
+       { [ ! -x /data/local/ct1105-voice/voice-engine ] || [ ! -s /data/local/ct1105-voice/ggml-base-q5_1.bin ]; }; then
+        case "$(settings get secure voice_recognition_service 2>/dev/null)" in
+            org.ct1105.voice.tv/*) settings delete secure voice_recognition_service >/dev/null 2>&1 || true ;;
+        esac
+        am force-stop org.ct1105.voice.tv >/dev/null 2>&1 || true
+        pm disable-user --user 0 org.ct1105.voice.tv >/dev/null 2>&1 || true
+        pm uninstall --user 0 org.ct1105.voice.tv >/dev/null 2>&1 || true
+        pm uninstall org.ct1105.voice.tv >/dev/null 2>&1 || true
+    fi
     cmd role remove-role-holder --user 0 android.app.role.ASSISTANT org.ct1105.homepanel.tv >/dev/null 2>&1 || true
-    settings delete secure voice_recognition_service >/dev/null 2>&1 || true
     if [ -d /dev/socket ]; then
         rm -rf "$patches/whisper" "$patches/libgallium_dri.bak.so" 2>/dev/null || true
     fi

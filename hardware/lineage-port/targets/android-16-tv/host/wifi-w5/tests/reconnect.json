@@ -1,0 +1,53 @@
+{
+  "runs": 16,
+  "completed": 16,
+  "wifi_validated": 16,
+  "ip_wait_us": [
+    1630000,
+    1590000,
+    4720000,
+    1590000,
+    6670000,
+    1600000,
+    1580000,
+    4600000,
+    1600000,
+    4380000,
+    4310000,
+    1560000,
+    4390000,
+    1560000,
+    4420000,
+    1570000
+  ],
+  "w5_requested": 0,
+  "w5_verified": 0,
+  "baseline_W3_median_us": 2905480,
+  "status30": [
+    {
+      "run": 5,
+      "delay_us": 2918804,
+      "scan_overlap_us": 2708451
+    },
+    {
+      "run": 8,
+      "delay_us": 2918593,
+      "scan_overlap_us": 2708426
+    },
+    {
+      "run": 10,
+      "delay_us": 2927413,
+      "scan_overlap_us": 2708642
+    },
+    {
+      "run": 13,
+      "delay_us": 2911975,
+      "scan_overlap_us": 2708453
+    },
+    {
+      "run": 15,
+      "delay_us": 2929783,
+      "scan_overlap_us": 2708610
+    }
+  ]
+}

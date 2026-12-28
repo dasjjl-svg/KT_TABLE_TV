@@ -27,7 +27,8 @@ final class WindowChrome {
     private final WindowManager windows;
     private final ArrayList<View> attached = new ArrayList<>(3);
     private final Runnable expand, close;
-    private View expandButton, closeButton;
+    private View expandButton, closeButton, lowerCorners;
+    private final CornerPolicy cornersPolicy = new CornerPolicy();
 
     WindowChrome(RemoteKeysService service, Runnable expand, Runnable close) {
         this.service = service;
@@ -72,11 +73,14 @@ final class WindowChrome {
         // Accessibility windows sit above the input method. Keep the header attached
         // as an insets observer even while the lower mask is invisible, so closing
         // the keyboard restores the corners without a task switch.
-        View lowerCorners = corners(true);
-        lowerCorners.setVisibility(View.INVISIBLE);
+        lowerCorners = corners(true);
+        View current = lowerCorners;
+        updateLowerCorners();
         bar.setOnApplyWindowInsetsListener((v, insets) -> {
-            lowerCorners.setVisibility(insets.isVisible(WindowInsets.Type.ime())
-                    ? View.INVISIBLE : View.VISIBLE);
+            if (current == lowerCorners) {
+                cornersPolicy.insets(insets.isVisible(WindowInsets.Type.ime()));
+                updateLowerCorners();
+            }
             return insets;
         });
         try {
@@ -167,7 +171,20 @@ final class WindowChrome {
         button.animate().scaleX(scale).scaleY(scale).setDuration(125).start();
     }
 
+    void keyboardVisible(boolean visible) {
+        cornersPolicy.keyboard(visible);
+        updateLowerCorners();
+    }
+
+    private void updateLowerCorners() {
+        if (lowerCorners != null) {
+            lowerCorners.setVisibility(cornersPolicy.showLower() ? View.VISIBLE : View.INVISIBLE);
+        }
+    }
+
     void hide() {
+        lowerCorners = null;
+        cornersPolicy.detach();
         for (View view : attached) {
             try {
                 windows.removeViewImmediate(view);

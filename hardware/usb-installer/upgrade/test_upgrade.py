@@ -50,6 +50,7 @@ sha256sum() { python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buff
         code = """hp_apk=./home
 hb_apk=./browser
 ime_apk=./ime
+rk_apk=./remote
 cmd() { echo "$*" >> calls; }
 log_warn() { echo "$*" >> warnings; }
 settings() { echo "$*" >> calls; }
@@ -70,7 +71,9 @@ pm() {
 """ + text
         settings = 'system/system_ext/priv-app/TvSettingsTwoPanel/TvSettingsTwoPanel.apk'
         apps = {'home':'org.ct1105.homepanel.tv', 'browser':'org.ct1105.homebrowser.tv',
-                'ime':'org.ct1105.input.tv', settings:'com.android.tv.settings',
+                'ime':'org.ct1105.input.tv', 'remote':'org.ct1105.remotekeys.tv',
+                settings:'com.android.tv.settings',
+                'system/etc/ct1105/Ct1105MicCorner.apk':'org.ct1105.systemui.miccorner',
                 'system/etc/ct1105/Ct1105TvSettingsDietRuntime.apk':'org.ct1105.tvsettings.diet',
                 'system/etc/ct1105/WifiRetry.apk':'org.ct1105.wifi.retry',
                 'system/etc/ct1105/CT1105Player.apk':'org.ct1105.av1player'}
@@ -80,6 +83,8 @@ pm() {
             path.write_text(pkg)
         (self.root / 'active-org.ct1105.homepanel.tv').write_text(apps['home'])
         (self.root / 'active-com.android.tv.settings').write_text('older')
+        (self.root / 'data/system/ct1105-usb-110-org.ct1105.remotekeys.tv').touch()
+        (self.root / 'active-org.ct1105.remotekeys.tv').write_text('old remote')
         fail = self.root / 'fail-settings'
         fail.touch()
         self.run_sh(code)
@@ -94,6 +99,12 @@ pm() {
         self.assertEqual(log.read_text().splitlines(), result)
         calls = (self.root / 'calls').read_text()
         self.assertIn('overlay enable --user 0 org.ct1105.wifi.retry', calls)
+        self.assertIn('overlay enable --user 0 org.ct1105.systemui.miccorner', calls)
+        self.assertNotIn('org.ct1105.voice.tv', result)
+        (self.root / 'active-org.ct1105.voice.tv').write_text('older')
+        (self.root / 'system/etc/ct1105/VoiceServiceTV.apk').write_text('org.ct1105.voice.tv')
+        self.run_sh(code)
+        self.assertEqual(log.read_text().splitlines(), result + ['org.ct1105.voice.tv'])
         self.assertIn('overlay set-priority --user 0 org.ct1105.tvsettings.diet highest', calls)
         self.assertEqual(calls.count('put global enable_freeform_support 1'), 1)
 

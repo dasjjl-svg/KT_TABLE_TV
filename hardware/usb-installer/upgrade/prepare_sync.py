@@ -25,8 +25,18 @@ def prepare(source, apps, dest):
     start = '# Ensure authorized developer ADB key'
     if start in display:
         display = display[:display.index(start)] + display[display.index(marker, display.index(start)):]
-    display = inject(display, marker, (HERE / 'early.sh').read_text())
+    early = (HERE / 'early.sh').read_text()
+    if early not in display:
+        display = inject(display, marker, early)
     voice = (KERNEL / 'voice_boot.sh').read_text()
+    voice = inject(voice, 'run_widevine_or_sleep() {', (HERE / 'panel.sh').read_text())
+    voice = voice.replace('if [ -r /data/local/ct1105-panel/start.sh ]; then',
+                          'if sync_panel_helpers; then')
+    if voice.count('if sync_panel_helpers; then') != 1:
+        raise ValueError('missing panel startup hook')
+    wifi = (HERE / 'wifi.sh').read_text()
+    wifi += '\nstage_wifi_w5 >/dev/null 2>&1 || log_warn "Wi-Fi W5 staging skipped or incomplete"\n'
+    voice = inject(voice, '    : > /dev/.ct1105_voice_boot_done', wifi)
     voice = inject(voice, '# Install curated TV media apps:', (HERE / 'apps.sh').read_text())
     files = {name: (source / name).read_bytes() for name in OTHER}
     files.update({name: (apps / name).read_bytes() for name in APPS})

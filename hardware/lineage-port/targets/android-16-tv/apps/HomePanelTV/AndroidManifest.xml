@@ -1,7 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="61" android:versionName="0.61">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="72" android:versionName="0.72">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -13,6 +15,7 @@
         <package android:name="com.google.android.youtube" />
         <package android:name="net.laftel.tvapp.gts" />
         <package android:name="laftel.net.laftel" />
+        <package android:name="com.netflix.mediaclient" />
         <package android:name="com.navercorp.game.android.community" />
         <package android:name="kr.co.afreecatv.atv" />
         <package android:name="kr.co.nowcom.mobile.afreeca" />
@@ -33,6 +36,10 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
         </activity>
+        <activity android:name=".AppListActivity" android:exported="false"
+            android:screenOrientation="landscape" android:label="앱 목록" />
+        <activity android:name=".UsbMediaActivity" android:exported="false"
+            android:screenOrientation="landscape" android:label="USB 미디어" />
         <!-- Keep the caller's Settings task underneath each panel dialog. -->
         <activity android:name=".HomeSettingsActivity" android:exported="true"
             android:permission="android.permission.WRITE_SECURE_SETTINGS"
@@ -40,6 +47,8 @@
             <intent-filter>
                 <action android:name="org.ct1105.homepanel.tv.action.PANEL_ADDRESS" />
                 <action android:name="org.ct1105.homepanel.tv.action.BRIGHTNESS" />
+                <action android:name="org.ct1105.homepanel.tv.action.HDMI" />
+                <action android:name="org.ct1105.homepanel.tv.action.SOUND_MODE" />
                 <action android:name="org.ct1105.homepanel.tv.action.CONNECTION_STATUS" />
                 <action android:name="org.ct1105.homepanel.tv.action.REFRESH_PANEL" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -52,6 +61,8 @@
         <receiver android:name=".GenieKeyReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.GLOBAL_BUTTON" /></intent-filter>
         </receiver>
+        <service android:name=".UsbMusicService" android:exported="false"
+                 android:foregroundServiceType="mediaPlayback" />
         <service android:name=".PanelClockDreamService" android:exported="true"
                  android:label="대기 시계" android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>

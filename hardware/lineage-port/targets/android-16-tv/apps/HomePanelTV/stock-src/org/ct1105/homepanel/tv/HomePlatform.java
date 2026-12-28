@@ -22,6 +22,11 @@ import android.widget.ImageView;
 import android.widget.Toast;
 
 abstract class HomePlatform extends Activity {
+    final void hdmiPower(boolean idle) {}
+    final void hdmiListen(Runnable standby, Runnable wake) {}
+    final void hdmiStop() {}
+    final void hdmiShortcut(ImageView gear) {}
+
     // Stock Android 5.1 has no CT1105 Display & Sound integration.
     static final boolean BRIGHTNESS_IN_HOME_MENU = true;
 
@@ -38,7 +43,7 @@ abstract class HomePlatform extends Activity {
 
     final void announcePanelWindow(Intent target, int[] bounds, String title, ImageView logo) {}
 
-    final android.os.Bundle mediaOptions(android.app.ActivityOptions options, int[] bounds) {
+    final android.os.Bundle mediaOptions(android.app.ActivityOptions options, int[] bounds, String pkg) {
         return options.toBundle();
     }
 
@@ -58,7 +63,13 @@ abstract class HomePlatform extends Activity {
         return true;
     }
 
-    static final int[] MEDIA_TILES = {0, 1, 4};
+    final Intent mobileNetflixIntent() { return null; }
+    final void bindHomeBackground(android.view.View root) { root.setBackground(new PanelBackdrop(false)); }
+    final Intent appListIntent() { return null; }
+    final Intent customIntent(String key) { return null; }
+    final String customLabel(String key) { return ""; }
+    final Drawable customIcon(String key, int size) { return null; }
+    final int[] availableMediaTiles() { return new int[]{0, 1, 4}; }
 
     final Drawable normalizeAppIconToRoundedSquare(Drawable src, int sizePx) {
         if (src == null || sizePx <= 0) return src;

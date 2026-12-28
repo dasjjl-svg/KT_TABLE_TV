@@ -16,14 +16,16 @@ public final class GenieCommandPolicy {
     /** Spoken accessibility label. The home header displays only the gear. */
     public static final String SETTINGS_LABEL = "설정";
 
-    /** Tile IDs are persisted in shortcut_order. Keep IDs 0–5 stable and reserve retired ID 6. */
+    /** Keep the stable shortcut_order IDs, including the former Netflix tile's position. */
+    public static final int NETFLIX = 6;
+    public static final String NETFLIX_PACKAGE = "com.netflix.mediaclient";
     public static final String[] TILE_LABELS = {
-        "유튜브", "라프텔", "치지직", "SOOP", "유튜브 뮤직", "인터넷"
+        "유튜브", "라프텔", "치지직", "SOOP", "유튜브 뮤직", "인터넷", "넷플릭스"
     };
 
     /** Default display positions are independent of the stable IDs stored in preferences. */
-    public static int[] androidTvTileOrder() {
-        return new int[]{0, 1, 2, 3, 4, 5};
+    public static int[] androidTvTileOrder(boolean mobileNetflix) {
+        return mobileNetflix ? new int[]{0, 1, NETFLIX, 2, 3, 4, 5} : new int[]{0, 1, 2, 3, 4, 5};
     }
 
     public static final String METROLIST_PACKAGE = "com.metrolist.music.ct1105";
@@ -35,7 +37,8 @@ public final class GenieCommandPolicy {
         {"kr.co.afreecatv.atv", "kr.co.nowcom.mobile.afreeca"},
         {METROLIST_PACKAGE, "com.metrolist.music", "me.knighthat.kreate",
                 "com.google.android.youtube.tvmusic", "com.google.android.apps.youtube.music"},
-        {"org.ct1105.homebrowser.tv"}
+        {"org.ct1105.homebrowser.tv"},
+        {NETFLIX_PACKAGE}
     };
 
     public static boolean isMusicPackage(String packageName) {
@@ -71,15 +74,16 @@ public final class GenieCommandPolicy {
         "https://chzzk.naver.com/",
         "https://www.sooplive.co.kr/",
         "https://music.youtube.com/",
-        "https://www.google.com/"
+        "https://www.google.com/",
+        null  // Native mobile app only. Do not open a different client on launch failure.
     };
 
     public static final boolean[] TILE_DESKTOP_MODE = {
-        false, true, true, true, true, false
+        false, true, true, true, true, false, false
     };
 
     public static final boolean[] TILE_IMMERSIVE_WEB = {
-        false, true, true, true, true, false
+        false, true, true, true, true, false, false
     };
 
     /** Base and maximum cadence for HomePanel HTTP status polling on the 1.9 GB TV panel. */
@@ -105,7 +109,19 @@ public final class GenieCommandPolicy {
                 }
             }
         }
-        for (int id : remaining) order[next++] = id;
+        for (int id : remaining) {
+            order[next++] = id;
+            // An existing six-tile layout has no Netflix position. Insert after
+            // Laftel without reordering any of the user's other shortcuts.
+            if (id == NETFLIX) {
+                for (int i = 0; i < next - 1; i++) {
+                    if (order[i] == 1) {
+                        moveTile(order, next - 1, i + 1);
+                        break;
+                    }
+                }
+            }
+        }
         return order;
     }
 
@@ -292,7 +308,8 @@ public final class GenieCommandPolicy {
         if (formattedLabel == null || formattedLabel.isEmpty()) {
             return -1;
         }
-        boolean music = isMusicPackage(packageName);
+        // The USB session belongs to Home. It must never become a launchable Music tile.
+        boolean music = isMusicPackage(packageName) || "org.ct1105.homepanel.tv".equals(packageName);
         // Prefer the TV build on ties without displacing an already playing track.
         int preference = METROLIST_PACKAGE.equals(packageName) ? 1 : 0;
         if (playbackState == PLAYBACK_STATE_PLAYING) {

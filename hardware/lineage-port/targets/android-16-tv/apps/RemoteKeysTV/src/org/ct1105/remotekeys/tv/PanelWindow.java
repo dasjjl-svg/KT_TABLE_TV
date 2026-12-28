@@ -24,6 +24,8 @@ import java.util.List;
 /** Decorations for the foreground window requested by HomePanelTV. Never inspects app contents. */
 final class PanelWindow extends BroadcastReceiver {
     private static final String ACTION = "org.ct1105.homepanel.tv.action.APP_WINDOW";
+    private static final String IME = "org.ct1105.input.tv";
+    private static final String IME_WINDOW = IME + ".action.WINDOW_VISIBILITY";
     private static final String HOME = "org.ct1105.homepanel.tv";
     private static final String TAG = "RemoteKeysTV";
     private final RemoteKeysService service;
@@ -32,6 +34,10 @@ final class PanelWindow extends BroadcastReceiver {
     private final Runnable checkWindow = this::refresh;
     private final Runnable resetSelection = () -> select(-1);
     private int selection = -1;
+    private boolean imeVisible;
+
+    boolean keyboardOpen() { return imeVisible; }
+    boolean selecting() { return selection >= 0; }
     private long consumedDown = -1;
     private long launchDeadline;
     private Rect bounds;
@@ -45,7 +51,9 @@ final class PanelWindow extends BroadcastReceiver {
         this.service = service;
         this.main = main;
         chrome = new WindowChrome(service, this::expand, this::close);
-        service.registerReceiver(this, new IntentFilter(ACTION), Context.RECEIVER_EXPORTED);
+        IntentFilter filter = new IntentFilter(ACTION);
+        filter.addAction(IME_WINDOW);
+        service.registerReceiver(this, filter, Context.RECEIVER_EXPORTED);
     }
 
     void release() {
@@ -54,6 +62,13 @@ final class PanelWindow extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
+        if (IME_WINDOW.equals(intent.getAction())) {
+            if (IME.equals(getSentFromPackage()) && intent.hasExtra("visible")) {
+                imeVisible = intent.getBooleanExtra("visible", false);
+                chrome.keyboardVisible(imeVisible);
+            }
+            return;
+        }
         if (!HOME.equals(getSentFromPackage()) || !ACTION.equals(intent.getAction())) return;
         hide();
         int[] r = intent.getIntArrayExtra("bounds");
@@ -120,6 +135,71 @@ final class PanelWindow extends BroadcastReceiver {
         Class<?> organizer = Class.forName("android.window.WindowOrganizer");
         organizer.getMethod("applyTransaction", changeType)
                 .invoke(organizer.getConstructor().newInstance(), change);
+    }
+
+    // A phone splash or a separate player task can disregard the launch bounds.
+    // Apply only to the foreground mobile client, never to the display or other apps.
+    boolean fitNetflix(RunningTaskInfo top) {
+        final String pkg = NetflixNavigationPolicy.APP;
+        if (top.topActivity == null || top.baseActivity == null
+                || service.checkSelfPermission("android.permission.MANAGE_ACTIVITY_TASKS")
+                   != PackageManager.PERMISSION_GRANTED) return false;
+        try {
+            Object config = top.getClass().getField("configuration").get(top);
+            Object win = config.getClass().getField("windowConfiguration").get(config);
+            int display = top.getClass().getField("displayId").getInt(top);
+            int type = (Integer) win.getClass().getMethod("getActivityType").invoke(win);
+            int mode = (Integer) win.getClass().getMethod("getWindowingMode").invoke(win);
+            if (!RemotePolicy.canFit(pkg, top.baseActivity.getPackageName(),
+                    top.topActivity.getPackageName(), display, type, mode)) return false;
+            Rect actual = (Rect) win.getClass().getMethod("getBounds").invoke(win);
+            Rect screen = screen();
+            if (!NetflixNavigationPolicy.correctBounds(mode, actual.width(), actual.height(),
+                    screen.width(), screen.height())) return false;
+            boolean mini = pkg.equals(app) && bounds != null && screen.contains(bounds)
+                    && (task == top.taskId || SystemClock.uptimeMillis() < launchDeadline);
+            resize(top, mini ? bounds : screen);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private Rect screen() {
+        return service.getSystemService(android.view.WindowManager.class)
+                .getMaximumWindowMetrics().getBounds();
+    }
+
+    // A full-display Netflix task may also be freeform. Require the exact task
+    // and rectangle announced by Home. Never resize or dismiss a window on a key.
+    @SuppressWarnings("deprecation")
+    String mediaOwner() {
+        try {
+            if (task != -1 && current(false) != null && !bounds.equals(screen())) return app;
+            // Home's USB viewer is an internal activity, without APP_WINDOW.
+            // Only its dedicated local video session may handle transport keys.
+            List<RunningTaskInfo> tasks = service.getSystemService(ActivityManager.class).getRunningTasks(1);
+            if (tasks.isEmpty()) return null;
+            RunningTaskInfo top = tasks.get(0);
+            if (top.topActivity == null || top.getClass().getField("displayId").getInt(top) != 0)
+                return null;
+            String owner = top.topActivity.getPackageName();
+            if (HOME.equals(owner))
+                return (HOME + ".UsbMediaActivity").equals(top.topActivity.getClassName()) ? HOME : null;
+            // The service can reconnect with the player already covering Home.
+            // Recover only the exact 16:9 slot, without recreating the chrome.
+            if (task != -1 || top.baseActivity == null || !owner.equals(top.baseActivity.getPackageName()))
+                return null;
+            Object config = top.getClass().getField("configuration").get(top);
+            Object win = config.getClass().getField("windowConfiguration").get(config);
+            if ((Integer) win.getClass().getMethod("getActivityType").invoke(win) != 1
+                    || (Integer) win.getClass().getMethod("getWindowingMode").invoke(win) != 5)
+                return null;
+            Rect slot = service.panelArea();
+            if (!slot.equals(screen()) && slot.equals(win.getClass().getMethod("getBounds").invoke(win)))
+                return owner;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        return null;
     }
 
     private boolean active() {
@@ -221,7 +301,8 @@ final class PanelWindow extends BroadcastReceiver {
                     == PackageManager.PERMISSION_GRANTED) {
                 RunningTaskInfo top = current(false);
                 if (top == null) { hide(); return; }
-                resize(top, null);
+                Rect target = NetflixNavigationPolicy.APP.equals(app) ? screen() : null;
+                resize(top, target);
                 hide();
                 return;
             }
@@ -229,8 +310,11 @@ final class PanelWindow extends BroadcastReceiver {
             Intent open = pm.getLeanbackLaunchIntentForPackage(app);
             if (open == null) open = pm.getLaunchIntentForPackage(app);
             if (open == null) { select(-1); return; }
-            Bundle options = ActivityOptions.makeBasic().toBundle();
-            options.putInt("android.activity.windowingMode", 1);
+            boolean mobile = NetflixNavigationPolicy.APP.equals(app);
+            ActivityOptions launch = ActivityOptions.makeBasic();
+            if (mobile) launch.setLaunchBounds(screen());
+            Bundle options = launch.toBundle();
+            options.putInt("android.activity.windowingMode", mobile ? 5 : 1);
             service.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options);
             select(-1);
             main.removeCallbacks(checkWindow);

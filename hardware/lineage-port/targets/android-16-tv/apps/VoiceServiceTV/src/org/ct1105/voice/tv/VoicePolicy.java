@@ -35,6 +35,10 @@ public final class VoicePolicy {
     public static final int KT_PACKET_START = 0;
     public static final int KT_PACKET_IGNORED = -1;
     public static final int KT_PACKET_END = -2;
+    public static final int KT_PACKET_INVALID = -3;
+    private static final int KT_NOTIFICATION_BYTES = 20;
+    private static final int KT_FRAME_BYTES = KT_NOTIFICATION_BYTES * 5;
+    public static final int KT_FRAME_PCM_BYTES = (KT_FRAME_BYTES - 4) * 4;
 
     private static final int[] IMA_INDEX_TABLE = {
         -1, -1, -1, -1, 2, 4, 6, 8,
@@ -56,10 +60,18 @@ public final class VoicePolicy {
     public static final class ImaAdpcmState {
         public int valpred;
         public int index;
+        private final byte[] frame = new byte[KT_FRAME_BYTES];
+        private int frameBytes;
+        private int nextSequence = -1;
+        private boolean firstFrame = true;
 
         public void reset() {
             valpred = 0;
             index = 0;
+            frameBytes = 0;
+            nextSequence = -1;
+            firstFrame = true;
+            java.util.Arrays.fill(frame, (byte) 0);
         }
     }
 
@@ -248,8 +260,7 @@ public final class VoicePolicy {
     public static boolean isKtBleRemoteName(String name) {
         if (name == null) return false;
         String upper = name.trim().toUpperCase(Locale.ROOT);
-        return upper.contains("GBOX") || upper.contains("RCU")
-                || upper.contains("GIGAGENIE") || upper.contains("KT-");
+        return upper.equals("KT-GBOX-OH") || upper.equals("GBOX BT RCU");
     }
 
     private static int decodeImaNibble(int nibble, ImaAdpcmState state) {
@@ -258,47 +269,65 @@ public final class VoicePolicy {
         if ((nibble & 4) != 0) vpdiff += step;
         if ((nibble & 2) != 0) vpdiff += (step >> 1);
         if ((nibble & 1) != 0) vpdiff += (step >> 2);
-        if ((nibble & 8) != 0) {
-            state.valpred = Math.max(-32768, state.valpred - vpdiff);
-        } else {
-            state.valpred = Math.min(32767, state.valpred + vpdiff);
-        }
+        // inno_rcu 0x369e/0x36c8 sign-extends a 16-bit delta before its
+        // one-sided saturation test, then stores the predictor as int16.
+        int delta = (short) vpdiff;
+        state.valpred = (short) ((nibble & 8) != 0
+                ? Math.max(-32767, state.valpred - delta)
+                : Math.min(32767, state.valpred + delta));
         state.index = Math.max(0, Math.min(88, state.index + IMA_INDEX_TABLE[nibble & 0x0f]));
         return state.valpred;
     }
 
     /**
-     * Decodes a KT GiGA Genie BLE Remote GATT voice notification packet (UUID 0xfff4)
-     * into 16 kHz S16_LE mono PCM bytes.
+     * One FFF4 notification per call. Stock BTRCUService sends the 01/00 events
+     * to inno_rcu, which converts them to internal 04/02 controls (0x2390,
+     * 0x23b6). Its 0x22d6 receiver synchronizes on 09 00 and collects five
+     * 20-byte fragments. Only the first fragment contains a header. A complete
+     * frame yields 192 mono S16LE samples (0x3450, 0x3740). Never pad a gap.
      */
     public static int decodeKtBleVoicePacket(byte[] packet, ImaAdpcmState state,
                                              byte[] outPcm16Le, int outOffset) {
-        if (packet == null || packet.length == 0 || state == null) return KT_PACKET_IGNORED;
-        int type = packet[0] & 0x07;
-        if (type == 4) {
+        if (state == null) return KT_PACKET_IGNORED;
+        if (packet != null && packet.length == 1) {
             state.reset();
-            return KT_PACKET_START;
+            if (packet[0] == 1) {
+                state.nextSequence = 1;
+                return KT_PACKET_START;
+            }
+            if (packet[0] == 0) return KT_PACKET_END; // discard any incomplete final frame
+            return KT_PACKET_INVALID;
         }
-        if (type == 2) {
-            return KT_PACKET_END;
+        if (state.nextSequence < 0) return KT_PACKET_IGNORED;
+        if (packet == null || packet.length != KT_NOTIFICATION_BYTES) {
+            state.reset();
+            return KT_PACKET_INVALID;
         }
-        if (type != 1 || packet.length < 5 || outPcm16Le == null || outOffset < 0) {
-            return KT_PACKET_IGNORED;
+        if (state.frameBytes == 0) {
+            int header = packet[0] & 0xff;
+            if ((header & 7) != 1 || (header >>> 3) != state.nextSequence
+                    || (state.firstFrame && packet[1] != 0)
+                    || (packet[3] & 0xff) >= IMA_STEP_TABLE.length) {
+                state.reset();
+                return KT_PACKET_INVALID;
+            }
         }
-        int adpcmBytes = packet.length - 4;
-        int pcmBytes = adpcmBytes * 4;
-        if (outOffset + pcmBytes > outPcm16Le.length) {
-            adpcmBytes = (outPcm16Le.length - outOffset) / 4;
-            pcmBytes = adpcmBytes * 4;
+        System.arraycopy(packet, 0, state.frame, state.frameBytes, packet.length);
+        state.frameBytes += packet.length;
+        if (state.frameBytes < KT_FRAME_BYTES) return KT_PACKET_IGNORED;
+        if (outPcm16Le == null || outOffset < 0 || outOffset > outPcm16Le.length - KT_FRAME_PCM_BYTES) {
+            state.reset();
+            return KT_PACKET_INVALID;
         }
-        if (adpcmBytes <= 0) return 0;
-
-        state.valpred = (short) ((packet[1] & 0xff) | (packet[2] << 8));
-        state.index = Math.max(0, Math.min(88, packet[3] & 0xff));
+        state.frameBytes = 0;
+        state.firstFrame = false;
+        state.nextSequence = (state.nextSequence + 1) & 31;
+        state.valpred = (short) ((state.frame[1] & 0xff) | (state.frame[2] << 8));
+        state.index = state.frame[3] & 0xff;
 
         int pos = outOffset;
-        for (int i = 0; i < adpcmBytes; i++) {
-            int b = packet[4 + i] & 0xff;
+        for (int i = 4; i < KT_FRAME_BYTES; i++) {
+            int b = state.frame[i] & 0xff;
             int s0 = decodeImaNibble(b & 0x0f, state);
             outPcm16Le[pos++] = (byte) (s0 & 0xff);
             outPcm16Le[pos++] = (byte) ((s0 >> 8) & 0xff);
@@ -306,7 +335,7 @@ public final class VoicePolicy {
             outPcm16Le[pos++] = (byte) (s1 & 0xff);
             outPcm16Le[pos++] = (byte) ((s1 >> 8) & 0xff);
         }
-        return pcmBytes;
+        return KT_FRAME_PCM_BYTES;
     }
 
     private static final String[] WAKE_PREFIXES = {

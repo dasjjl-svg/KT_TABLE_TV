@@ -28,6 +28,12 @@ Windows 실행 경로는 [Microsoft WSL2](https://learn.microsoft.com/windows/ws
 - 치지직(네이버), 라프텔, SOOP의 Android TV 앱: 각 회사의 상용 앱입니다. 수정하지 않은 원본이며 이 프로젝트는 재배포 허락을 받지 않았습니다.
 - Widevine DRM 서비스(Google): Google의 비공개 바이너리이며 이 프로젝트는 재배포 허락을 받지 않았습니다.
 
+## USB v1.1.1에서 추가한 구성
+
+- [W5 소스와 변경 사항](hardware/lineage-port/targets/android-16-tv/host/wifi-w5/README.md) 중 Linux 무선 드라이버 변경분은 GPL-2.0-only, Android Wi-Fi 서비스의 AOSP 코드는 Apache-2.0입니다. 시스템에는 기본 Wi-Fi 모듈과 서명된 W5 업데이트가 들어 있습니다.
+- Linux 6.12의 [NTFS3](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/ntfs3?h=v6.12.96)은 GPL-2.0을 따릅니다. 이 배포본은 NTFS 볼륨을 읽기 전용으로 연결합니다.
+- 음성 앱의 기본 호출어 모델은 합성 발음에서 추출한 특징값으로 구성됩니다. 사용자별 등록 발음은 포함하지 않습니다. SOOP 바로가기 이미지의 권리는 해당 권리자에게 있습니다. 넷플릭스 앱은 배포하지 않습니다.
+
 ## CT1105 영상 디코더와 빌드 의존성
 
 - [Android Open Source Project의 Codec2 구성요소](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/codec2/components/)에 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)이 적용됩니다. [AV1 어댑터](hardware/lineage-port/targets/android-16-tv/host/dav1d/)는 원본 저작권 표시를 유지합니다. CT1105용으로 영상 출력 변환과 별도 ARM64 처리 프로세스 연동을 추가했습니다.
