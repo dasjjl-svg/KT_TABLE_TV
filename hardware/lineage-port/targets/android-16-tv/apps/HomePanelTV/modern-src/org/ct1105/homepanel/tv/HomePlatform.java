@@ -159,7 +159,13 @@ abstract class HomePlatform extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) clearPanelWindow();
+        if (hasFocus) {
+            clearPanelWindow();
+            if (getApplication() instanceof HomePanelApp) {
+                PqTuner pq = ((HomePanelApp) getApplication()).pqTuner();
+                if (pq != null) pq.restoreIfDisconnected();
+            }
+        }
     }
 
     // Do not end the session in onStop: SmartTube temporarily covers Home

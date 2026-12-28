@@ -1,6 +1,11 @@
+## USB v1.1.3
+
+- W8 커널에 LCD 타이밍 수정과 HiPQ 화질 처리, QBS 음향 처리를 통합했습니다. [커널 변경분](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.3/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd)과 [패널 서비스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.3/hardware/lineage-port/targets/android-16-tv/host/panel-helpers)는 각 파일의 라이선스 표기를 따릅니다.
+- [W6 Android Wi-Fi 서비스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.3/hardware/lineage-port/targets/android-16-tv/host/wifi-w6)는 W5의 후속 변경분입니다. 시스템에는 Android 기본 Wi-Fi 모듈과 별도의 서명된 W6 업데이트가 들어 있습니다. AOSP Wi-Fi 코드에는 Apache-2.0이 적용됩니다.
+
 ## USB v1.1.2 커널 변경
 
-- [W8과 LCD 수정 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.2/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb)는 기존 Linux 커널 라이선스를 따릅니다. W5 Android Wi-Fi 서비스는 그대로 유지합니다.
+- [W8과 LCD 수정 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.2/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb)는 기존 Linux 커널 라이선스를 따릅니다. v1.1.2에서는 W5 Android Wi-Fi 서비스를 유지했습니다.
 
 # 외부 소프트웨어
 
@@ -34,7 +39,7 @@ Windows 실행 경로는 [Microsoft WSL2](https://learn.microsoft.com/windows/ws
 
 ## USB v1.1.1에서 추가한 구성
 
-- [W5 소스와 변경 사항](hardware/lineage-port/targets/android-16-tv/host/wifi-w5/README.md) 중 Linux 무선 드라이버 변경분은 GPL-2.0-only, Android Wi-Fi 서비스의 AOSP 코드는 Apache-2.0입니다. 시스템에는 기본 Wi-Fi 모듈과 서명된 W5 업데이트가 들어 있습니다.
+- [W5 소스와 변경 사항](hardware/lineage-port/targets/android-16-tv/host/wifi-w5/README.md) 중 Linux 무선 드라이버 변경분은 GPL-2.0-only, Android Wi-Fi 서비스의 AOSP 코드는 Apache-2.0입니다. v1.1.1과 v1.1.2에는 서명된 W5 업데이트가 포함되었습니다.
 - Linux 6.12의 [NTFS3](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/ntfs3?h=v6.12.96)은 GPL-2.0을 따릅니다. 이 배포본은 NTFS 볼륨을 읽기 전용으로 연결합니다.
 - 음성 앱의 기본 호출어 모델은 합성 발음에서 추출한 특징값으로 구성됩니다. 사용자별 등록 발음은 포함하지 않습니다. SOOP 바로가기 이미지의 권리는 해당 권리자에게 있습니다. 넷플릭스 앱은 배포하지 않습니다.
 

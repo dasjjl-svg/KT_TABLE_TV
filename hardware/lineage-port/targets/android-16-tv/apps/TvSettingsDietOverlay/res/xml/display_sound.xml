@@ -21,6 +21,22 @@
             android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
     </Preference>
     <Preference
+        android:key="ct1105_picture_mode"
+        android:title="화질 모드">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.PICTURE_MODE"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
+    <Preference
+        android:key="ct1105_eye_care"
+        android:title="시력 보호">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.EYE_CARE"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
+    <Preference
         android:key="daydream"
         android:title="화면 보호기"
         android:fragment="com.android.tv.settings.device.display.daydream.DaydreamFragment" />

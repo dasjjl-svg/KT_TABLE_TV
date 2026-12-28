@@ -1,0 +1,306 @@
+--- a/com/android/server/wifi/ClientModeImpl$L2ConnectingState.smali
++++ b/com/android/server/wifi/ClientModeImpl$L2ConnectingState.smali
+@@ -772,6 +772,9 @@
+     move-result v10
+ 
+     invoke-static {v9, v10, v0}, Lcom/android/server/wifi/ClientModeImpl;->-$$Nest$msetAssociationRejectionStatusInConfig(Lcom/android/server/wifi/ClientModeImpl;ILcom/android/server/wifi/AssocRejectEventInfo;)V
++    invoke-static {v9}, Lcom/android/server/wifi/ClientModeImpl;->-$$Nest$fgetmClientModeManager(Lcom/android/server/wifi/ClientModeImpl;)Lcom/android/server/wifi/ConcreteClientModeManager;
++    move-result-object v9
++    invoke-static {v9, v10, v0}, Lcom/android/server/wifi/Ct1105W5;->reject(Ljava/lang/Object;ILcom/android/server/wifi/AssocRejectEventInfo;)V
+ 
+     const/16 v0, 0x11
+ 
+@@ -814,6 +817,7 @@
+ 
+     :cond_212
+     invoke-static {v9, v2, v8, v0, v4}, Lcom/android/server/wifi/ClientModeImpl;->-$$Nest$mreportConnectionAttemptEnd(Lcom/android/server/wifi/ClientModeImpl;IIII)V
++    invoke-static {}, Lcom/android/server/wifi/Ct1105W5;->endReport()V
+ 
+     if-eq v0, v5, :cond_234
+ 
+--- a/com/android/server/wifi/WifiConnectivityManager.smali
++++ b/com/android/server/wifi/WifiConnectivityManager.smali
+@@ -240,6 +240,161 @@
+ 
+ 
+ # direct methods
++
++.method private ct1105Disconnected(Lcom/android/server/wifi/ConcreteClientModeManager;)V
++    .locals 4
++    const/4 v3, 0x2
++    invoke-static {}, Lcom/android/server/wifi/Ct1105W5;->waiting()Z
++    move-result v0
++    if-eqz v0, :w5_stock
++    iget v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mInitialScanState:I
++    if-ne v0, v3, :w6_scan_state
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mRunning:Z
++    if-eqz v0, :w6_running
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mScreenOn:Z
++    if-eqz v0, :w6_screen
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mWifiEnabled:Z
++    if-eqz v0, :w6_radio
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mAutoJoinEnabled:Z
++    if-eqz v0, :w6_autojoin
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mAutoJoinEnabledExternal:Z
++    if-eqz v0, :w6_external_autojoin
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mTrustedConnectionAllowed:Z
++    if-eqz v0, :w6_trusted
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mWaitForFullBandScanResults:Z
++    if-nez v0, :w6_wait_full
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mSpecificNetworkRequestInProgress:Z
++    if-nez v0, :w6_specific
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mP2pGroupStarted:Z
++    if-nez v0, :w6_peer_group
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mPnoScanStarted:Z
++    if-nez v0, :w6_pno
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mDelayedCarrierPartialScanScheduled:Z
++    if-nez v0, :w6_carrier
++    iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mFailedInitialPartialScan:Z
++    if-nez v0, :w6_partial_failed
++    invoke-direct {p0}, Lcom/android/server/wifi/WifiConnectivityManager;->getPrimaryClientModeManager()Lcom/android/server/wifi/ClientModeManager;
++    move-result-object v0
++    if-ne v0, p1, :w6_primary
++    invoke-virtual {p0}, Lcom/android/server/wifi/WifiConnectivityManager;->hasMultiInternetConnection()Z
++    move-result v0
++    if-nez v0, :w6_multi
++    iget-object v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mWifiGlobals:Lcom/android/server/wifi/WifiGlobals;
++    invoke-virtual {v0}, Lcom/android/server/wifi/WifiGlobals;->isConnectedMacRandomizationEnabled()Z
++    move-result v0
++    if-eqz v0, :w5_resource
++    invoke-static {}, Lcom/android/server/wifi/WifiInjector;->getInstance()Lcom/android/server/wifi/WifiInjector;
++    move-result-object v0
++    invoke-virtual {v0}, Lcom/android/server/wifi/WifiInjector;->getDppManager()Lcom/android/server/wifi/DppManager;
++    move-result-object v0
++    invoke-virtual {v0}, Lcom/android/server/wifi/DppManager;->isSessionInProgress()Z
++    move-result v0
++    if-nez v0, :w6_dpp
++    :w5_resource
++    iget-object v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mContext:Landroid/net/wifi/WifiContext;
++    invoke-virtual {v0}, Landroid/net/wifi/WifiContext;->getResources()Landroid/content/res/Resources;
++    move-result-object v0
++    const v1, 0x7f020027
++    invoke-virtual {v0, v1}, Landroid/content/res/Resources;->getBoolean(I)Z
++    move-result v0
++    if-eqz v0, :w6_resource
++    iget-object v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mConfigManager:Lcom/android/server/wifi/WifiConfigManager;
++    iget-object v1, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mWifiBlocklistMonitor:Lcom/android/server/wifi/WifiBlocklistMonitor;
++    iget-object v2, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mWifiPermissionsUtil:Lcom/android/server/wifi/util/WifiPermissionsUtil;
++    invoke-static {p0, p1, v0, v1, v2}, Lcom/android/server/wifi/Ct1105W5;->begin(Ljava/lang/Object;Ljava/lang/Object;Lcom/android/server/wifi/WifiConfigManager;Lcom/android/server/wifi/WifiBlocklistMonitor;Lcom/android/server/wifi/util/WifiPermissionsUtil;)Z
++    move-result v0
++    if-eqz v0, :w5_stock
++    const/4 v0, 0x0
++    invoke-direct {p0, v0}, Lcom/android/server/wifi/WifiConnectivityManager;->setInitialScanState(I)V
++    const/4 v0, 0x1
++    invoke-direct {p0, v0}, Lcom/android/server/wifi/WifiConnectivityManager;->startConnectivityScan(Z)V
++    invoke-static {}, Lcom/android/server/wifi/Ct1105W5;->finish()Z
++    move-result v0
++    if-nez v0, :w5_done
++    invoke-direct {p0, v3}, Lcom/android/server/wifi/WifiConnectivityManager;->setInitialScanState(I)V
++    const-string v0, "W5 prior channel unavailable or deferred"
++    invoke-direct {p0, v0}, Lcom/android/server/wifi/WifiConnectivityManager;->localLog(Ljava/lang/String;)V
++    return-void
++    :w5_done
++    const-string v0, "W5 prior channel scan requested"
++    invoke-direct {p0, v0}, Lcom/android/server/wifi/WifiConnectivityManager;->localLog(Ljava/lang/String;)V
++    return-void
++    :w6_scan_state
++    const-string v0, "gate_scan_state"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_running
++    const-string v0, "gate_running"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_screen
++    const-string v0, "gate_screen"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_radio
++    const-string v0, "gate_radio"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_autojoin
++    const-string v0, "gate_autojoin"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_external_autojoin
++    const-string v0, "gate_external_autojoin"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_trusted
++    const-string v0, "gate_trusted"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_wait_full
++    const-string v0, "gate_wait_full"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_specific
++    const-string v0, "gate_specific"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_peer_group
++    const-string v0, "gate_peer_group"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_pno
++    const-string v0, "gate_pno"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_carrier
++    const-string v0, "gate_carrier"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_partial_failed
++    const-string v0, "gate_partial_failed"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_primary
++    const-string v0, "gate_primary"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_multi
++    const-string v0, "gate_multi"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_dpp
++    const-string v0, "gate_dpp"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w6_resource
++    const-string v0, "gate_resource"
++    invoke-static {v0}, Lcom/android/server/wifi/Ct1105W5;->platform(Ljava/lang/String;)V
++    goto :w5_stock
++    :w5_stock
++    invoke-static {}, Lcom/android/server/wifi/Ct1105W5;->cancelPending()V
++    const/4 v0, 0x1
++    invoke-direct {p0, v0}, Lcom/android/server/wifi/WifiConnectivityManager;->startConnectivityScan(Z)V
++    return-void
++.end method
++
++
+ .method public static synthetic $r8$lambda$-WUu0-4N7DBdA9xR1zLkV-1-E_o(Lcom/android/server/wifi/WifiConnectivityManager;Landroid/net/wifi/WifiConfiguration;Ljava/lang/String;Lcom/android/server/wifi/ClientModeManager;)V
+     .registers 4
+ 
+@@ -7368,6 +7523,7 @@
+ 
+ .method private setInitialScanState(I)V
+     .registers 4
++    invoke-static {p1}, Lcom/android/server/wifi/Ct1105W5;->scanState(I)V
+ 
+     .line 2464
+     new-instance v0, Ljava/lang/StringBuilder;
+@@ -8523,6 +8679,8 @@
+     invoke-direct {p0, p2}, Lcom/android/server/wifi/WifiConnectivityManager;->setScanChannels(Landroid/net/wifi/WifiScanner$ScanSettings;)Z
+ 
+     move-result v2
++    invoke-static {p0, p2, v2}, Lcom/android/server/wifi/Ct1105W5;->narrow(Ljava/lang/Object;Landroid/net/wifi/WifiScanner$ScanSettings;Z)Z
++    move-result v2
+ 
+     if-nez v2, :cond_44
+ 
+@@ -8636,6 +8794,7 @@
+     new-instance p3, Lcom/android/server/wifi/WifiConnectivityManager$SingleScanListener;
+ 
+     invoke-direct {p3, p0, p1}, Lcom/android/server/wifi/WifiConnectivityManager$SingleScanListener;-><init>(Lcom/android/server/wifi/WifiConnectivityManager;Z)V
++    invoke-static {p0, p2, p3}, Lcom/android/server/wifi/Ct1105W5;->track(Ljava/lang/Object;Landroid/net/wifi/WifiScanner$ScanSettings;Ljava/lang/Object;)V
+ 
+     .line 2529
+     iget-object p1, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mScanner:Lcom/android/server/wifi/scanner/WifiScannerInternal;
+@@ -9230,6 +9389,9 @@
+ 
+ .method private stop()V
+     .registers 4
++    const/4 v0, 0x0
++    invoke-static {p0, v0}, Lcom/android/server/wifi/Ct1105W5;->leave(Ljava/lang/Object;I)V
++    invoke-static {}, Lcom/android/server/wifi/Ct1105W5;->clear()V
+ 
+     .line 3680
+     iget-boolean v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mRunning:Z
+@@ -10554,6 +10716,7 @@
+ 
+ .method public handleConnectionAttemptEnded(Lcom/android/server/wifi/ClientModeManager;IILjava/lang/String;Landroid/net/wifi/WifiConfiguration;)V
+     .registers 9
++    invoke-static {}, Lcom/android/server/wifi/Ct1105W5;->cancelPending()V
+ 
+     .line 3389
+     iget-object v0, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mActiveModeWarden:Lcom/android/server/wifi/ActiveModeWarden;
+@@ -10600,10 +10763,16 @@
+ 
+     if-ne p2, v0, :cond_3d
+ 
++    invoke-direct {p0}, Lcom/android/server/wifi/WifiConnectivityManager;->getPrimaryClientModeManager()Lcom/android/server/wifi/ClientModeManager;
++    move-result-object v1
++    move-object v2, p1
+     .line 3397
+     invoke-direct {p0}, Lcom/android/server/wifi/WifiConnectivityManager;->getPrimaryWifiInfo()Landroid/net/wifi/WifiInfo;
+ 
+     move-result-object p1
++    if-ne v1, v2, :w5_other
++    invoke-static {p0, p1}, Lcom/android/server/wifi/Ct1105W5;->remember(Ljava/lang/Object;Landroid/net/wifi/WifiInfo;)V
++    :w5_other
+ 
+     invoke-virtual {p1}, Landroid/net/wifi/WifiInfo;->getSSID()Ljava/lang/String;
+ 
+@@ -10663,7 +10832,13 @@
+ 
+     .line 3406
+     :goto_5e
++    iget-object v1, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mLatestCandidates:Ljava/util/List;
++    invoke-static {p1, p2, p3, v1}, Lcom/android/server/wifi/Ct1105W5;->before(Ljava/lang/Object;IILjava/util/List;)Z
++    move-result v1
+     invoke-direct {p0, p1, p4, p5, v0}, Lcom/android/server/wifi/WifiConnectivityManager;->retryConnectionOnLatestCandidates(Lcom/android/server/wifi/ClientModeManager;Ljava/lang/String;Landroid/net/wifi/WifiConfiguration;Z)V
++    if-eqz v1, :cond_61
++    iget-object v1, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mLatestCandidates:Ljava/util/List;
++    invoke-static {p0, p1, p4, p5, v1}, Lcom/android/server/wifi/Ct1105W5;->after(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;Landroid/net/wifi/WifiConfiguration;Ljava/util/List;)V
+ 
+     :cond_61
+     return-void
+@@ -10732,6 +10907,7 @@
+     invoke-direct {p0}, Lcom/android/server/wifi/WifiConnectivityManager;->loadScanSchedulesAndScanTypesIfNeeded()V
+ 
+     .line 3342
++    invoke-static {p0, p2}, Lcom/android/server/wifi/Ct1105W5;->leave(Ljava/lang/Object;I)V
+     iput p2, p0, Lcom/android/server/wifi/WifiConnectivityManager;->mWifiState:I
+ 
+     const/4 v0, 0x2
+@@ -10762,7 +10938,7 @@
+     invoke-direct {p0, p2}, Lcom/android/server/wifi/WifiConnectivityManager;->setSingleScanningType([I)V
+ 
+     .line 3353
+-    invoke-direct {p0, v2}, Lcom/android/server/wifi/WifiConnectivityManager;->startConnectivityScan(Z)V
++    invoke-direct {p0, p1}, Lcom/android/server/wifi/WifiConnectivityManager;->ct1105Disconnected(Lcom/android/server/wifi/ConcreteClientModeManager;)V
+ 
+     .line 3354
+     invoke-virtual {p1}, Lcom/android/server/wifi/ConcreteClientModeManager;->getRole()Lcom/android/server/wifi/ActiveModeManager$ClientRole;
+@@ -10789,6 +10965,7 @@
+     return-void
+ 
+     :cond_6b
++    invoke-static {}, Lcom/android/server/wifi/Ct1105W5;->clear()V
+     const/4 p1, 0x0
+ 
+     if-ne p2, v2, :cond_90
+--- a/com/android/server/wifi/WifiConnectivityManager$SingleScanListener.smali
++++ b/com/android/server/wifi/WifiConnectivityManager$SingleScanListener.smali
+@@ -59,6 +59,12 @@
+ 
+     .line 1260
+     iget-object p1, p0, Lcom/android/server/wifi/WifiConnectivityManager$SingleScanListener;->this$0:Lcom/android/server/wifi/WifiConnectivityManager;
++    invoke-static {p0}, Lcom/android/server/wifi/Ct1105W5;->failed(Ljava/lang/Object;)Z
++    move-result v1
++    if-eqz v1, :w5_count
++    const/4 v0, 0x2
++    invoke-static {p1, v0}, Lcom/android/server/wifi/WifiConnectivityManager;->-$$Nest$msetInitialScanState(Lcom/android/server/wifi/WifiConnectivityManager;I)V
++    :w5_count
+ 
+     invoke-static {p1}, Lcom/android/server/wifi/WifiConnectivityManager;->-$$Nest$fgetmSingleScanRestartCount(Lcom/android/server/wifi/WifiConnectivityManager;)I
+ 
+@@ -84,6 +90,7 @@
+     iget-object p1, p0, Lcom/android/server/wifi/WifiConnectivityManager$SingleScanListener;->this$0:Lcom/android/server/wifi/WifiConnectivityManager;
+ 
+     iget-boolean p0, p0, Lcom/android/server/wifi/WifiConnectivityManager$SingleScanListener;->mIsFullBandScan:Z
++    or-int/2addr p0, v1
+ 
+     invoke-static {p1, p0}, Lcom/android/server/wifi/WifiConnectivityManager;->-$$Nest$mscheduleDelayedSingleScan(Lcom/android/server/wifi/WifiConnectivityManager;Z)V
+ 

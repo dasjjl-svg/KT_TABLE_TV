@@ -21,6 +21,10 @@ public final class HomeSettingsActivity extends PanelActivity {
             openBrightnessDialog();
         } else if ((PREFIX + "HDMI").equals(action)) {
             new HdmiSettings(this).show();
+        } else if ((PREFIX + "PICTURE_MODE").equals(action)) {
+            PqSettings.pictureMode(this, ((HomePanelApp) getApplication()).pqTuner()).show();
+        } else if ((PREFIX + "EYE_CARE").equals(action)) {
+            PqSettings.eyeCare(this, ((HomePanelApp) getApplication()).pqTuner()).show();
         } else if ((PREFIX + "SOUND_MODE").equals(action)) {
             new SoundSettings(this, ((HomePanelApp) getApplication()).soundTuner()).show();
         } else if ((PREFIX + "CONNECTION_STATUS").equals(action)) {

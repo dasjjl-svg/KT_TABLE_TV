@@ -35,7 +35,7 @@ def prepare(source, apps, dest):
     if voice.count('if sync_panel_helpers; then') != 1:
         raise ValueError('missing panel startup hook')
     wifi = (HERE / 'wifi.sh').read_text()
-    wifi += '\nstage_wifi_w5 >/dev/null 2>&1 || log_warn "Wi-Fi W5 staging skipped or incomplete"\n'
+    wifi += '\nstage_wifi_w6 >/dev/null 2>&1 || log_warn "Wi-Fi W6 staging skipped or incomplete"\n'
     voice = inject(voice, '    : > /dev/.ct1105_voice_boot_done', wifi)
     voice = inject(voice, '# Install curated TV media apps:', (HERE / 'apps.sh').read_text())
     files = {name: (source / name).read_bytes() for name in OTHER}

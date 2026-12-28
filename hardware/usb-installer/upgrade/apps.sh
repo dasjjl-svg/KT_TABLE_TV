@@ -4,7 +4,10 @@
 apply_usb_app() (
     pkg=$1
     file=$2
-    stamp=/data/system/ct1105-usb-111-$pkg
+    case "$pkg" in
+        org.ct1105.homepanel.tv|org.ct1105.tvsettings.diet) stamp=/data/system/ct1105-usb-113-$pkg ;;
+        *) stamp=/data/system/ct1105-usb-111-$pkg ;;
+    esac
     [ -f "$file" ] || exit 1
     [ ! -f "$stamp" ] || exit 0
     path=$(pm path --user 0 "$pkg" 2>/dev/null | sed -n '1s/^package://p')

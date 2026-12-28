@@ -158,10 +158,21 @@ class DevicePreferencesTest(unittest.TestCase):
         self.assertEqual(system_sound.tag, panel_layouts.SWITCH)
         self.check_home_intent(mode, "음향 모드", "SOUND_MODE")
 
+    def check_pq_modes(self, display):
+        hdmi = panel_layouts.row(display, "ct1105_hdmi")
+        picture = panel_layouts.row(display, "ct1105_picture_mode")
+        eyecare = panel_layouts.row(display, "ct1105_eye_care")
+        start = list(display).index(hdmi)
+        self.assertEqual(display[start:start + 3], [hdmi, picture, eyecare])
+        self.check_home_intent(picture, "화질 모드", "PICTURE_MODE")
+        self.check_home_intent(eyecare, "시력 보호", "EYE_CARE")
+
     def test_base_sound_mode(self):
         for layout in ("display_sound.xml", "display_sound_x.xml"):
             with self.subTest(layout=layout):
-                self.check_sound_mode(ElementTree.parse(RES / layout).getroot())
+                root = ElementTree.parse(RES / layout).getroot()
+                self.check_sound_mode(root)
+                self.check_pq_modes(root)
 
     def test_settings_panel_locations(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -198,7 +209,7 @@ class DevicePreferencesTest(unittest.TestCase):
                                  "com.android.tv.settings.accessibility.AccessibilityFragment")
                 display = ElementTree.parse(dest / "xml" / f"display_sound{suffix}.xml").getroot()
                 self.assertEqual([item.get(ANDROID + "title") for item in display], [
-                    "화면", "화면 밝기 조절", "화면 출력 및 HDMI", "화면 보호기", "텍스트 크기 조정", "텍스트 굵게 표시", "색상 보정",
+                    "화면", "화면 밝기 조절", "화면 출력 및 HDMI", "화질 모드", "시력 보호", "화면 보호기", "텍스트 크기 조정", "텍스트 굵게 표시", "색상 보정",
                     "고대비 텍스트", "소리", "음향 모드", "시스템 사운드", "오디오 설명", "자막"])
                 self.check_sound_mode(display)
                 self.assertEqual(display[1].get(ANDROID + "fragment"),

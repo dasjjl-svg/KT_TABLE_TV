@@ -1,12 +1,14 @@
 # KT_TABLE_TV · CT1105-SB 스마트홈 패널 & LineageOS 23.2 (Android 16 TV) 포팅
 
-> **[USB 설치 v1.1.2](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.2)** · **[설치 매뉴얼](docs/USB_INSTALL_KO.md)** · [미니패널 리모컨과 앱별 지원 범위](docs/TV_UPDATE_1.1.2_KO.md) · [W8 커널과 화면 수정](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
+> **[USB 설치 v1.1.3](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3)** · **[설치 매뉴얼](docs/USB_INSTALL_KO.md)** · [변경 내역과 앱별 지원 범위](docs/TV_UPDATE_1.1.3_KO.md) · [W8 커널과 화면 수정](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
+>
+> **v1.1.3**에는 HiPQ 화질·시력 보호, QBS 음향 설정, W6 Wi-Fi 서비스가 포함됩니다.
 >
 > **v1.1.1의 설치 파일과 기존에 만든 v1.1.1 USB는 사용하지 마세요.** KT 로고 뒤 내장 화면이 검게 남을 수 있어 v1.1.2에서 LCD 타이밍을 강제로 바꾸던 코드를 제거했습니다.
 >
 > **CT1105-SB 전용입니다.** 순정에서 설치하면 계정·앱·설정이 모두 지워집니다. 순정 복구에는 본체를 열고 UART를 연결해야 합니다. 기존 LineageOS에서도 업데이트 전 중요한 데이터를 따로 백업하세요.
 >
-> **v1.1.2 전체 묶음의 실기 설치는 아직 검증하지 않았습니다.** 기존 USB 설치 방식은 CT1105-SB 한 대에서 단계별로 확인했습니다. [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)을 먼저 읽어 주세요.
+> **v1.1.3 전체 묶음의 실기 설치는 아직 검증하지 않았습니다.** 기존 USB 설치 방식은 CT1105-SB 한 대에서 단계별로 확인했습니다. [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)을 먼저 읽어 주세요.
 >
 > 이전 배포본 · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증) · 아래 방식 A의 v0.33 Live-USB.
 
@@ -22,17 +24,17 @@ KT 기가지니 테이블 TV **CT1105-SB (`HiSilicon Hi3798CV200`, 2 GB RAM / 8 
 
 | 방식 | 본체 분해 | 내장 저장소 | 결과 |
 | --- | --- | --- | --- |
-| **USB 설치 (v1.1.2)** | 필요 없음 | 순정을 지우고 설치 | LineageOS 23.2로 전원만 넣으면 켜짐 |
+| **USB 설치 (v1.1.3)** | 필요 없음 | 순정을 지우고 설치 | LineageOS 23.2로 전원만 넣으면 켜짐 |
 | 방식 A · Live-USB (v0.33) | UART 납땜 필요 | 쓰지 않음 | UART로 부팅시킨 Live-USB에서 LineageOS (USB를 빼면 순정) |
 | 방식 B · 순정 홈 패널 | 필요 없음 | 순정 그대로 | 순정 Android 5.1.1 위에 홈 패널 앱 |
 
 ### USB 설치 · 내장 저장소에 LineageOS 23.2 설치 또는 업데이트
 
-[릴리스 v1.1.2](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.2)에서 `CT1105-SB-USB-Installer-v1.1.2.zip`(약 820 MB)을 받아 FAT32(MBR) USB 맨 위에 압축을 풉니다. 분해나 납땜 없이 설치합니다.
+[릴리스 v1.1.3](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3)에서 `CT1105-SB-USB-Installer-v1.1.3.zip`(약 820 MB)을 받아 FAT32(MBR) USB 맨 위에 압축을 풉니다. 분해나 납땜 없이 설치합니다.
 
 - **KT 순정 TV**는 [매뉴얼 3단계](docs/USB_INSTALL_KO.md)에서 시작합니다. v1.0.1과 같은 `SmartFactory.apk`를 사용합니다. **③ 설치 준비 후에는 순정으로 켜지지 않습니다.** 설치가 끝날 때까지 USB가 필요합니다.
 - **이미 이 LineageOS를 쓰는 TV**는 [4단계](docs/USB_INSTALL_KO.md)로 건너뜁니다. **설정 유지하고 설치**도 모든 데이터의 보존을 보장하지 않습니다. **초기화하고 설치**는 계정·앱·설정을 지웁니다.
-- 설치 완료 안내가 나오면 USB를 뽑고 재부팅합니다. **홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요.** 첫 부팅에서 준비한 W5 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
+- 설치 완료 안내가 나오면 USB를 뽑고 재부팅합니다. **홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요.** 첫 부팅에서 준비한 W6 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
 
 기본 설정에서 첫 리모컨 페어링 안내를 건너뜁니다. 내장 블루투스 컨트롤러는 시험 기기에서 감지되지 않았습니다. 본체 키 대신 리모컨을 사용하세요. **본체 음성인식 키를 누르면 TV가 재부팅될 수 있습니다.**
 

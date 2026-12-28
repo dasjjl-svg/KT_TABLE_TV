@@ -8,7 +8,7 @@ sync_panel_helpers() (
         mkdir -m 0755 "$dst" || exit 1
     fi
     [ -d "$dst" ] && [ "$(stat -c %u:%g:%a "$dst")" = 0:0:755 ] || exit 1
-    for name in ct1105_hdmid ct1105_lcd_clock ct1105_usb_music ntfs3.ko start.sh; do
+    for name in ct1105_hdmid ct1105_lcd_clock ct1105_usb_music ct1105_pqd ct1105_qbsd ntfs3.ko start.sh; do
         file=$src/$name
         target=$dst/$name
         mode=755

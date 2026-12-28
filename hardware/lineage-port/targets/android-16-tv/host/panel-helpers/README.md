@@ -1,0 +1,15 @@
+# CT1105-SB 홈패널 서비스
+
+[HomePanelTV 0.74](../../apps/HomePanelTV/README.md)의 화질 모드와 시력 보호는 `ct1105_pqd`를 사용합니다. 이 서비스는 홈 앱의 UID를 확인하고 [W8 LCD 커널](../../kernel/ct1105-sb/w8-lcd/README.md)의 `/dev/ct1105-pq`에 설정을 전달합니다. 화질 장치가 없는 경우에도 HDMI, 대기 시계, USB 미디어 서비스는 시작됩니다.
+
+음향 설정은 `ct1105_qbsd`를 통해 `/dev/ct1105-qbs`에 전달합니다. 처음에는 원음으로 재생합니다.
+
+## 빌드
+
+macOS 또는 Linux에서 `ANDROID_NDK_HOME`을 Android NDK r30 경로로 지정합니다. 이 디렉터리에서 출력 경로를 넘겨 빌드합니다.
+
+```sh
+./build_helpers.sh ./out
+```
+
+32비트 Android용 실행 파일 다섯 개와 `start.sh`가 만들어집니다. 설치 이미지의 `/system/etc/ct1105/`에 이 파일들을 넣고 기존 `ntfs3.ko`를 유지합니다. [패널 동기화 스크립트](../../../../../usb-installer/upgrade/panel.sh)가 부팅 시 `/data/local/ct1105-panel/`에 복사하고 실행 권한을 설정합니다. 커널 모듈은 이 빌드에 포함되지 않습니다.

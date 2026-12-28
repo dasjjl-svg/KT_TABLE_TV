@@ -1,4 +1,4 @@
-"""Exercise the actual W5 staging function with a mock Android package manager."""
+"""Exercise the actual W6 staging function with a mock Android package manager."""
 from pathlib import Path
 import re
 import subprocess
@@ -6,11 +6,11 @@ import tempfile
 import unittest
 
 SOURCE = Path(__file__).with_name('wifi.sh')
-KERNEL = '#35-bt2-hdmi-w5-60p-zme SMP PREEMPT'
+KERNEL = '#35-bt2-w8-lcd-pq-qbs SMP PREEMPT'
 ORIGINAL = '9c42a3cbf224e5c4436c2b20a92c334899273ecaeaf3f91238b80a9baf05cf93'
-ACTIVE = '1534a0603df2b4688d6dfc0895af4a31e770a2a024ffa7e7f8db625607b92daf'
+ACTIVE = '7c56dcd14d94af52c9c6eef3c8fe77b390ea6153478c66c569900533d5511fc5'
 FACTORY = '9b050026b603eccf8eb24dbef068c7b7a47e43d545c72621666925a279715f12'
-UPDATE = 'd99385a3fb0c74f972b758f5ccf33cc8041d80c39fbd8c1feff3b902137eb796'
+UPDATE = '1c0f73ae7f377cc774e6e82594c566bb43de4c6283b3079496a9580427ee1431'
 LIST = 'list staged-sessions --only-ready'
 CREATE = 'install-create --apex --staged --enable-rollback 2 -S 8970888'
 WRITE = 'install-write -S 8970888 42 base.apex -'
@@ -27,14 +27,14 @@ sha256sum() {
     case "$1" in
         ./apex/com.android.wifi/javalib/service-wifi.jar) hash=$SERVICE ;;
         ./system/apex/com.android.wifi.capex) hash=$FACTORY ;;
-        ./system/etc/ct1105/w5.apex) hash=$UPDATE ;;
+        ./system/etc/ct1105/w6.apex) hash=$UPDATE ;;
         *) return 1 ;;
     esac
     [ -n "$hash" ] || return 1
     printf '%s  %s\n' "$hash" "$1"
 }
 stat() {
-    [ "$*" = "-c %s ./system/etc/ct1105/w5.apex" ] || return 1
+    [ "$*" = "-c %s ./system/etc/ct1105/w6.apex" ] || return 1
     printf '%s\n' "$SIZE"
 }
 pm() {
@@ -60,14 +60,14 @@ class WifiStaging(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
-        self.marker = self.root / 'data/system/ct1105-w5-d99385a3'
+        self.marker = self.root / 'data/system/ct1105-w6-1c0f73ae'
         self.marker.parent.mkdir(parents=True)
-        self.update = self.root / 'system/etc/ct1105/w5.apex'
+        self.update = self.root / 'system/etc/ct1105/w6.apex'
         self.update.parent.mkdir(parents=True)
         self.update.write_text('mock update\n')
         body, count = re.subn(r'=(/(?:data|system|apex)/)', r'=.\1', SOURCE.read_text())
         self.assertEqual(count, 4)
-        self.script = MOCK + body + '\nstage_wifi_w5\n'
+        self.script = MOCK + body + '\nstage_wifi_w6\n'
 
     def stage(self, expected, calls, marker=None, **changes):
         env = dict(KERNEL=KERNEL, SERVICE=ORIGINAL, FACTORY=FACTORY, UPDATE=UPDATE,
@@ -95,8 +95,13 @@ class WifiStaging(unittest.TestCase):
         for state in (ORIGINAL, ACTIVE, ORIGINAL):
             self.stage(0, [], '42', SERVICE=state)
 
+    def test_w5_to_w6_then_rollback(self):
+        old = '1534a0603df2b4688d6dfc0895af4a31e770a2a024ffa7e7f8db625607b92daf'
+        self.stage(0, [LIST, CREATE, WRITE, COMMIT], '42', SERVICE=old)
+        self.stage(0, [], '42', SERVICE=old)
+
     def test_unknown_or_damaged_input(self):
-        for name, value in [('KERNEL', KERNEL.replace('w5', 'w4')),
+        for name, value in [('KERNEL', KERNEL.replace('w8', 'w4')),
                             ('SERVICE', '0' * 64), ('SERVICE', ''),
                             ('FACTORY', '0' * 64), ('FACTORY', ''),
                             ('UPDATE', '0' * 64), ('UPDATE', ''),

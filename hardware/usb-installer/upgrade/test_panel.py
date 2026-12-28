@@ -12,8 +12,10 @@ HASHES = {
     'ct1105_hdmid': '87f78babf470a092407518b45bad8f9dc2f5c54a5f4dee4087252374f3d60fe4',
     'ct1105_lcd_clock': '82f46f2d7de381beed5b8d60905f4c95156e2d2adee9c8871b0953c4d1c1db7c',
     'ct1105_usb_music': '67bc10346ea426548a0a483aec52b3821b7c34ced0a3682df449df115b56f803',
+    'ct1105_pqd': 'da48c5debd46343e475d1ee4268550efccbbffe6245ac200fe6b3bf11117c875',
+    'ct1105_qbsd': 'ca054a44cd4a10526a9b23ee1483346559f77bf4945db0e203df8bac85ed7dbc',
     'ntfs3.ko': 'a4e62ef94e0bfe222ec698d7142e547e5126be4a5eab249619c3c065ad8070bf',
-    'start.sh': '604d83fbf151c3fe2ce13cf5368e6fed7af2a6768b32c028c49ac3fe68231529',
+    'start.sh': '4ab6e937b59bcdf64abc6829cdbd0c709aefd1d4c022a536c0cc190f6cd94d44',
 }
 
 MOCK = r"""
@@ -115,7 +117,7 @@ class PanelInstall(unittest.TestCase):
         payloads = json.loads(manifest.read_text())['payloads']
         for name, digest in HASHES.items():
             self.assertEqual(payloads['./system/etc/ct1105/' + name], digest)
-            binary = base.parent / 'ct1105-ntfs/build' / name
+            binary = (base.parent / 'ct1105-ntfs/build' if name == 'ntfs3.ko' else base / 'helpers') / name
             if binary.is_file():
                 self.assertEqual(sha256(binary.read_bytes()).hexdigest(), digest)
 
