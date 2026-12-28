@@ -1,0 +1,89 @@
+--- a/drivers/net/wireless/ath/ath10k/pci.c
++++ b/drivers/net/wireless/ath/ath10k/pci.c
+@@ -1404,6 +1404,75 @@
+ 	}
+ }
+ 
++/* CE3 is the QCA6174 WMI TX pipe. Collect a bounded snapshot, without
++ * clearing interrupt status or calling RX. Only the CE layer consumes
++ * descriptors. Complete the resulting skbs after dropping ce_lock.
++ */
++static void ct1105_reap_wmi(struct ath10k *ar, struct ath10k_ce_pipe *pipe)
++{
++	struct ath10k_ce_ring *ring = pipe->src_ring;
++	struct ath10k_ce *ce = ath10k_ce_priv(ar);
++	struct sk_buff_head done;
++	struct sk_buff *skb;
++	unsigned int pending, ready, sw, mask, i;
++	u32 hw, addr;
++
++	if (pipe->id != 3 || pipe->send_cb != ath10k_pci_htc_tx_cb ||
++	    pipe->recv_cb || (pipe->attr_flags & (CE_ATTR_POLL | CE_ATTR_DIS_INTR)) ||
++	    ar->hw_params.rri_on_ddr || ring->nentries != 32 ||
++	    test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags))
++		return;
++
++	__skb_queue_head_init(&done);
++	spin_lock_bh(&ce->ce_lock);
++	mask = ring->nentries_mask;
++	sw = ring->sw_index;
++	pending = CE_RING_DELTA(mask, sw, ring->write_index);
++	if (mask != 31 || mask - pending > 16)
++		goto unlock;
++
++	/* Use a cached completion batch first. The common CE32 routine
++	 * refreshes its cache only when hw_index == sw_index. Validate
++	 * that refresh here so an impossible index never retires an skb.
++	 */
++	hw = ring->hw_index;
++	if (hw == sw) {
++		addr = pipe->ctrl_addr + ar->hw_ce_regs->current_srri_addr;
++		if (addr < pipe->ctrl_addr ||
++		    (u64)addr + sizeof(u32) > ath10k_pci_priv(ar)->mem_len)
++			goto unlock;
++		hw = ath10k_pci_read32(ar, addr);
++	}
++	if (hw > mask || CE_RING_DELTA(mask, sw, hw) > pending) {
++		spin_unlock_bh(&ce->ce_lock);
++		ath10k_warn(ar, "ct1105: CE3 invalid read index %#x sw %u pending %u\n",
++			    hw, sw, pending);
++		return;
++	}
++
++	ready = CE_RING_DELTA(mask, sw, hw);
++	ring->hw_index = hw;
++	for (i = 0; i < ready; i++) {
++		if (ath10k_ce_completed_send_next_nolock(pipe, (void **)&skb))
++			break;
++		if (skb)
++			__skb_queue_tail(&done, skb);
++	}
++	spin_unlock_bh(&ce->ce_lock);
++
++	while ((skb = __skb_dequeue(&done)))
++		ath10k_htc_tx_completion_handler(ar, skb);
++	if (pending == mask)
++		ath10k_warn(ar, "ct1105: CE3 full sw %u hw %u reclaimed %u\n",
++			    sw, hw, i);
++	else if (i)
++		dev_info_ratelimited(ar->dev, "ct1105: CE3 pending %u reclaimed %u\n",
++				     pending, i);
++	return;
++unlock:
++	spin_unlock_bh(&ce->ce_lock);
++}
++
+ int ath10k_pci_hif_tx_sg(struct ath10k *ar, u8 pipe_id,
+ 			 struct ath10k_hif_sg_item *items, int n_items)
+ {
+@@ -1417,6 +1486,10 @@
+ 	unsigned int write_index;
+ 	int err, i = 0;
+ 
++	if (pipe_id == 3 && ct1105_wifi(ar) && n_items == 1 &&
++	    ar->wmi.eid && items[0].transfer_id == ar->wmi.eid)
++		ct1105_reap_wmi(ar, ce_pipe);
++
+ 	spin_lock_bh(&ce->ce_lock);
+ 
+ 	nentries_mask = src_ring->nentries_mask;

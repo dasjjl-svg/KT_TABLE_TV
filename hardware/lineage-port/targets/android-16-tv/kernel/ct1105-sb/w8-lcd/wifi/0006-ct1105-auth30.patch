@@ -1,0 +1,262 @@
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -30,6 +30,7 @@
+ #include "rate.h"
+ #include "led.h"
+ #include "fils_aead.h"
++#include "ct1105_auth30.h"
+ 
+ #define IEEE80211_AUTH_TIMEOUT		(HZ / 5)
+ #define IEEE80211_AUTH_TIMEOUT_LONG	(HZ / 2)
+@@ -4282,7 +4283,8 @@
+ }
+ 
+ static void ieee80211_rx_mgmt_auth(struct ieee80211_sub_if_data *sdata,
+-				   struct ieee80211_mgmt *mgmt, size_t len)
++				   struct ieee80211_mgmt *mgmt, size_t len,
++				   u32 rx_freq)
+ {
+ 	struct ieee80211_if_managed *ifmgd = &sdata->u.mgd;
+ 	u16 auth_alg, auth_transaction, status_code;
+@@ -4326,6 +4328,7 @@
+ 	}
+ 
+ 	if (status_code != WLAN_STATUS_SUCCESS) {
++		ct1105_auth30_observe(sdata, mgmt, len, rx_freq);
+ 		cfg80211_rx_mlme_mgmt(sdata->dev, (u8 *)mgmt, len);
+ 
+ 		if (auth_alg == WLAN_AUTH_SAE &&
+@@ -7488,6 +7491,16 @@
+ 	mgmt = (struct ieee80211_mgmt *) skb->data;
+ 	fc = le16_to_cpu(mgmt->frame_control);
+ 
++	switch (fc & IEEE80211_FCTL_STYPE) {
++	case IEEE80211_STYPE_AUTH:
++	case IEEE80211_STYPE_ASSOC_RESP:
++	case IEEE80211_STYPE_REASSOC_RESP:
++	case IEEE80211_STYPE_DEAUTH:
++	case IEEE80211_STYPE_DISASSOC:
++		ct1105_auth30_clear();
++		break;
++	}
++
+ 	if (rx_status->link_valid) {
+ 		link = sdata_dereference(sdata->link[rx_status->link_id],
+ 					 sdata);
+@@ -7504,7 +7517,7 @@
+ 		ieee80211_rx_mgmt_probe_resp(link, skb);
+ 		break;
+ 	case IEEE80211_STYPE_AUTH:
+-		ieee80211_rx_mgmt_auth(sdata, mgmt, skb->len);
++		ieee80211_rx_mgmt_auth(sdata, mgmt, skb->len, rx_status->freq);
+ 		break;
+ 	case IEEE80211_STYPE_DEAUTH:
+ 		ieee80211_rx_mgmt_deauth(sdata, mgmt, skb->len);
+@@ -8442,6 +8455,8 @@
+ 
+ 	lockdep_assert_wiphy(sdata->local->hw.wiphy);
+ 
++	ct1105_auth30_clear();
++
+ 	/* prepare auth data structure */
+ 
+ 	switch (req->auth_type) {
+@@ -8814,6 +8829,8 @@
+ 	int i, err;
+ 	size_t size = sizeof(*assoc_data) + req->ie_len;
+ 
++	ct1105_auth30_clear();
++
+ 	for (i = 0; i < IEEE80211_MLD_MAX_NUM_LINKS; i++)
+ 		size += req->links[i].elems_len;
+ 
+@@ -9182,6 +9199,7 @@
+ 
+ 	if (ifmgd->auth_data &&
+ 	    ether_addr_equal(ifmgd->auth_data->ap_addr, req->bssid)) {
++		ct1105_auth30_clear();
+ 		sdata_info(sdata,
+ 			   "aborting authentication with %pM by local choice (Reason: %u=%s)\n",
+ 			   req->bssid, req->reason_code,
+@@ -9203,6 +9221,7 @@
+ 
+ 	if (ifmgd->assoc_data &&
+ 	    ether_addr_equal(ifmgd->assoc_data->ap_addr, req->bssid)) {
++		ct1105_auth30_clear();
+ 		sdata_info(sdata,
+ 			   "aborting association with %pM by local choice (Reason: %u=%s)\n",
+ 			   req->bssid, req->reason_code,
+@@ -9224,6 +9243,7 @@
+ 
+ 	if (ifmgd->associated &&
+ 	    ether_addr_equal(sdata->vif.cfg.ap_addr, req->bssid)) {
++		ct1105_auth30_clear();
+ 		sdata_info(sdata,
+ 			   "deauthenticating from %pM by local choice (Reason: %u=%s)\n",
+ 			   req->bssid, req->reason_code,
+@@ -9249,6 +9269,8 @@
+ 	    memcmp(sdata->vif.cfg.ap_addr, req->ap_addr, ETH_ALEN))
+ 		return -ENOTCONN;
+ 
++	ct1105_auth30_clear();
++
+ 	sdata_info(sdata,
+ 		   "disassociating from %pM by local choice (Reason: %u=%s)\n",
+ 		   req->ap_addr, req->reason_code,
+@@ -9277,6 +9299,8 @@
+ void ieee80211_mgd_stop(struct ieee80211_sub_if_data *sdata)
+ {
+ 	struct ieee80211_if_managed *ifmgd = &sdata->u.mgd;
++
++	ct1105_auth30_clear();
+ 
+ 	/*
+ 	 * Make sure some work items will not run after this,
+--- a/net/mac80211/Makefile
++++ b/net/mac80211/Makefile
+@@ -67,6 +67,6 @@
+ 
+ obj-y += tests/
+ 
+-mac80211-y += wbrf.o
++mac80211-y += wbrf.o ct1105_auth30.o
+ 
+ ccflags-y += -DDEBUG
+--- /dev/null
++++ b/net/mac80211/ct1105_auth30.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef MAC80211_CT1105_AUTH30_H
++#define MAC80211_CT1105_AUTH30_H
++void ct1105_auth30_clear(void);
++void ct1105_auth30_observe(struct ieee80211_sub_if_data *sdata,
++			    const struct ieee80211_mgmt *mgmt,
++			    size_t len, u32 freq);
++#endif
+--- /dev/null
++++ b/net/mac80211/ct1105_auth30.c
+@@ -0,0 +1,124 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Separate object keeps board headers out of the exported MLME ABI. */
++#include <linux/cred.h>
++#include <linux/moduleparam.h>
++#include <linux/of.h>
++#include <linux/pci.h>
++#include <linux/sysfs.h>
++#include <linux/timekeeping.h>
++#include "ieee80211_i.h"
++#include "ct1105_auth30.h"
++
++/*
++ * CT1105-SB has one soldered-in QCA6174. Fail closed on any competing
++ * managed attempt or conflicting response. This is a short-lived hint for
++ * scan ordering only. Never change MLME timers, retries, or notifications.
++ */
++struct ct1105_auth30_event {
++	u64 when_ns;
++	u32 freq;
++	u8 bssid[ETH_ALEN];
++};
++
++static DEFINE_SPINLOCK(ct1105_auth30_lock);
++static struct ct1105_auth30_event ct1105_auth30_last;
++
++void ct1105_auth30_clear(void)
++{
++	spin_lock_bh(&ct1105_auth30_lock);
++	memset(&ct1105_auth30_last, 0, sizeof(ct1105_auth30_last));
++	spin_unlock_bh(&ct1105_auth30_lock);
++}
++
++static int ct1105_auth30_get(char *buf, const struct kernel_param *kp)
++{
++	struct ct1105_auth30_event event;
++	uid_t uid = __kuid_val(current_euid());
++	u64 now;
++
++	if (uid != 0 && uid != 1000)
++		return -EACCES;
++	if (uid == 1000) {
++		char name[TASK_COMM_LEN];
++
++		get_task_comm(name, current->group_leader);
++		if (strcmp(name, "system_server"))
++			return -EACCES;
++	}
++
++	spin_lock_bh(&ct1105_auth30_lock);
++	event = ct1105_auth30_last;
++	now = ktime_get_boottime_ns();
++	spin_unlock_bh(&ct1105_auth30_lock);
++
++	if (!event.when_ns || now < event.when_ns ||
++	    now - event.when_ns > NSEC_PER_SEC)
++		return sysfs_emit(buf, "none\n");
++
++	return sysfs_emit(buf, "v1 %llu %pM %u\n",
++			  (unsigned long long)div_u64(event.when_ns, NSEC_PER_MSEC),
++			  event.bssid, event.freq);
++}
++
++static const struct kernel_param_ops ct1105_auth30_ops = {
++	.get = ct1105_auth30_get,
++};
++module_param_cb(ct1105_auth30, &ct1105_auth30_ops, NULL, 0444);
++
++void ct1105_auth30_observe(struct ieee80211_sub_if_data *sdata,
++				   const struct ieee80211_mgmt *mgmt,
++				   size_t len, u32 freq)
++{
++	struct ieee80211_mgd_auth_data *auth = sdata->u.mgd.auth_data;
++	struct device *dev = wiphy_dev(sdata->local->hw.wiphy);
++	struct pci_dev *pci;
++	u16 alg, trans;
++
++	/* No extra octet is allowed, including any Timeout Interval IE. */
++	if (len != offsetof(struct ieee80211_mgmt, u.auth.variable) ||
++	    le16_to_cpu(mgmt->u.auth.status_code) !=
++		    WLAN_STATUS_ASSOC_REJECTED_TEMPORARILY ||
++	    le16_to_cpu(mgmt->frame_control) != IEEE80211_STYPE_AUTH ||
++	    (le16_to_cpu(mgmt->seq_ctrl) & IEEE80211_SCTL_FRAG))
++		return;
++
++	if (!auth || auth->done || auth->waiting || !auth->tries ||
++	    auth->link_id >= 0 || !auth->bss || !auth->bss->channel ||
++	    !freq || freq != auth->bss->channel->center_freq ||
++	    !is_valid_ether_addr(mgmt->bssid) ||
++	    !ether_addr_equal(auth->ap_addr, mgmt->bssid) ||
++	    !ether_addr_equal(auth->bss->bssid, mgmt->bssid) ||
++	    !ether_addr_equal(mgmt->sa, mgmt->bssid) ||
++	    !is_valid_ether_addr(mgmt->da) ||
++	    !ether_addr_equal(mgmt->da, sdata->vif.addr) ||
++	    ether_addr_equal(mgmt->da, mgmt->sa))
++		return;
++
++	alg = le16_to_cpu(mgmt->u.auth.auth_alg);
++	trans = le16_to_cpu(mgmt->u.auth.auth_transaction);
++	if (alg != auth->algorithm || trans != auth->expected_transaction ||
++	    !((alg == WLAN_AUTH_OPEN && trans == 2) ||
++	      (alg == WLAN_AUTH_SAE && (trans == 1 || trans == 2))))
++		return;
++
++	if (!sdata->dev || strcmp(sdata->dev->name, "wlan0") ||
++	    !net_eq(dev_net(sdata->dev), &init_net) ||
++	    sdata->vif.type != NL80211_IFTYPE_STATION || sdata->vif.p2p ||
++	    ieee80211_vif_is_mld(&sdata->vif) || !dev || !dev_is_pci(dev) ||
++	    strcmp(dev_name(dev), "0000:01:00.0") ||
++	    strcmp(dev_driver_string(dev), "ath10k_pci") ||
++	    !of_machine_is_compatible("kaonmedia,ct1105-sb") ||
++	    of_machine_is_compatible("kaonmedia,ct1105-bw") ||
++	    !of_machine_is_compatible("hisilicon,hi3798cv200"))
++		return;
++
++	pci = to_pci_dev(dev);
++	if (pci->vendor != 0x168c || pci->device != 0x003e)
++		return;
++
++	spin_lock_bh(&ct1105_auth30_lock);
++	ct1105_auth30_last.when_ns = ktime_get_boottime_ns();
++	ct1105_auth30_last.freq = freq;
++	ether_addr_copy(ct1105_auth30_last.bssid, mgmt->bssid);
++	spin_unlock_bh(&ct1105_auth30_lock);
++}

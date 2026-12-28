@@ -1,0 +1,70 @@
+diff --git a/drivers/net/wireless/ath/ath10k/pci.c b/drivers/net/wireless/ath/ath10k/pci.c
+index 19378bc..95177ac 100644
+--- a/drivers/net/wireless/ath/ath10k/pci.c
++++ b/drivers/net/wireless/ath/ath10k/pci.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/pci.h>
++#include <linux/delay.h>
+ #include <linux/of.h>
+ #include <linux/module.h>
+ #include <linux/interrupt.h>
+@@ -1372,8 +1373,9 @@ static void ct1105_enable_ce_irqs(struct ath10k *ar)
+ 	for (id = 0; id < CE_COUNT; id++) {
+ 		struct ath10k_ce_pipe *pipe = &ce->ce_states[id];
+ 		u32 addr = pipe->ctrl_addr + ar->hw_ce_regs->host_ie_addr;
+-		u32 want = 0, val;
+-		unsigned int writes = 0;
++		u32 want = 0, val, first_valid = U32_MAX;
++		unsigned int writes = 0, rereads = 0, first_bad_at = 0;
++		bool retry_rx;
+ 
+ 		if (pipe->attr_flags & CE_ATTR_POLL)
+ 			continue;
+@@ -1386,16 +1388,39 @@ static void ct1105_enable_ce_irqs(struct ath10k *ar)
+ 			continue;
+ 		}
+ 
+-		/* One initial write plus up to five repairs, each verified.
+-		 * Preserve unrelated bits from the latest valid sample.
++		/* Only the WMI downlink at HIF start. Share three extra reads
++		 * across the initial sample and all write checks. Never use a
++		 * stale or all-ones sample for RMW. No status ack or RX here.
+ 		 */
+-		val = ath10k_pci_read32(ar, addr);
+-		while (val != U32_MAX && (val & fields) != want && writes < 6) {
++		retry_rx = id == 2 && want && !pipe->send_cb &&
++			   pipe->recv_cb == ath10k_pci_htc_rx_cb;
++		for (;;) {
++			val = ath10k_pci_read32(ar, addr);
++			if (val == U32_MAX) {
++				if (!retry_rx || rereads == 3 ||
++				    test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags))
++					break;
++				if (!rereads)
++					first_bad_at = writes;
++				udelay(5U << rereads);
++				rereads++;
++				continue;
++			}
++			if (rereads && first_valid == U32_MAX)
++				first_valid = val;
++			if ((val & fields) == want || writes == 6)
++				break;
++			if (retry_rx && test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags))
++				break;
+ 			ath10k_pci_write32(ar, addr, (val & ~fields) | want);
+ 			writes++;
+-			val = ath10k_pci_read32(ar, addr);
+ 		}
+-		if (val == U32_MAX || (val & fields) != want)
++		if (rereads)
++			ath10k_warn(ar, "ct1105: CE2 HOST_IE %s first_bad_at_write=%u rereads=%u first_valid=%#x final=%#x writes=%u\n",
++				    val != U32_MAX && (val & fields) == want ?
++				    "verified" : "unverified", first_bad_at,
++				    rereads, first_valid, val, writes);
++		else if (val == U32_MAX || (val & fields) != want)
+ 			ath10k_warn(ar, "ct1105: CE%u HOST_IE unverified %#x want %#x writes %u\n",
+ 				    id, val, want, writes);
+ 		else if (writes > 1)

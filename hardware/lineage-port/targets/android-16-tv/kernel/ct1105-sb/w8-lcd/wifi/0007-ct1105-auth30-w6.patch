@@ -1,0 +1,405 @@
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -7493,11 +7493,17 @@
+ 
+ 	switch (fc & IEEE80211_FCTL_STYPE) {
+ 	case IEEE80211_STYPE_AUTH:
++		ct1105_auth30_rx(sdata, mgmt, skb->len, rx_status->freq);
++		break;
+ 	case IEEE80211_STYPE_ASSOC_RESP:
+ 	case IEEE80211_STYPE_REASSOC_RESP:
++		ct1105_auth30_clear(CT_RX_ASSOC);
++		break;
+ 	case IEEE80211_STYPE_DEAUTH:
++		ct1105_auth30_clear(CT_RX_DEAUTH);
++		break;
+ 	case IEEE80211_STYPE_DISASSOC:
+-		ct1105_auth30_clear();
++		ct1105_auth30_clear(CT_RX_DISASSOC);
+ 		break;
+ 	}
+ 
+@@ -8455,7 +8461,7 @@
+ 
+ 	lockdep_assert_wiphy(sdata->local->hw.wiphy);
+ 
+-	ct1105_auth30_clear();
++	ct1105_auth30_clear(CT_NEW_AUTH);
+ 
+ 	/* prepare auth data structure */
+ 
+@@ -8829,7 +8835,7 @@
+ 	int i, err;
+ 	size_t size = sizeof(*assoc_data) + req->ie_len;
+ 
+-	ct1105_auth30_clear();
++	ct1105_auth30_clear(CT_NEW_ASSOC);
+ 
+ 	for (i = 0; i < IEEE80211_MLD_MAX_NUM_LINKS; i++)
+ 		size += req->links[i].elems_len;
+@@ -9199,7 +9205,7 @@
+ 
+ 	if (ifmgd->auth_data &&
+ 	    ether_addr_equal(ifmgd->auth_data->ap_addr, req->bssid)) {
+-		ct1105_auth30_clear();
++		ct1105_auth30_clear(CT_ABORT_AUTH);
+ 		sdata_info(sdata,
+ 			   "aborting authentication with %pM by local choice (Reason: %u=%s)\n",
+ 			   req->bssid, req->reason_code,
+@@ -9221,7 +9227,7 @@
+ 
+ 	if (ifmgd->assoc_data &&
+ 	    ether_addr_equal(ifmgd->assoc_data->ap_addr, req->bssid)) {
+-		ct1105_auth30_clear();
++		ct1105_auth30_clear(CT_ABORT_ASSOC);
+ 		sdata_info(sdata,
+ 			   "aborting association with %pM by local choice (Reason: %u=%s)\n",
+ 			   req->bssid, req->reason_code,
+@@ -9243,7 +9249,7 @@
+ 
+ 	if (ifmgd->associated &&
+ 	    ether_addr_equal(sdata->vif.cfg.ap_addr, req->bssid)) {
+-		ct1105_auth30_clear();
++		ct1105_auth30_clear(CT_LOCAL_DEAUTH);
+ 		sdata_info(sdata,
+ 			   "deauthenticating from %pM by local choice (Reason: %u=%s)\n",
+ 			   req->bssid, req->reason_code,
+@@ -9269,7 +9275,7 @@
+ 	    memcmp(sdata->vif.cfg.ap_addr, req->ap_addr, ETH_ALEN))
+ 		return -ENOTCONN;
+ 
+-	ct1105_auth30_clear();
++	ct1105_auth30_clear(CT_LOCAL_DISASSOC);
+ 
+ 	sdata_info(sdata,
+ 		   "disassociating from %pM by local choice (Reason: %u=%s)\n",
+@@ -9300,7 +9306,7 @@
+ {
+ 	struct ieee80211_if_managed *ifmgd = &sdata->u.mgd;
+ 
+-	ct1105_auth30_clear();
++	ct1105_auth30_clear(CT_STOP);
+ 
+ 	/*
+ 	 * Make sure some work items will not run after this,
+--- a/net/mac80211/ct1105_auth30.h
++++ b/net/mac80211/ct1105_auth30.h
+@@ -1,7 +1,14 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ #ifndef MAC80211_CT1105_AUTH30_H
+ #define MAC80211_CT1105_AUTH30_H
+-void ct1105_auth30_clear(void);
++enum ct1105_drop {
++	CT_RX_AUTH, CT_RX_ASSOC, CT_RX_DEAUTH, CT_RX_DISASSOC,
++	CT_NEW_AUTH, CT_NEW_ASSOC, CT_ABORT_AUTH, CT_ABORT_ASSOC,
++	CT_LOCAL_DEAUTH, CT_LOCAL_DISASSOC, CT_STOP, CT_DROP_COUNT
++};
++void ct1105_auth30_clear(enum ct1105_drop why);
++void ct1105_auth30_rx(struct ieee80211_sub_if_data *sdata,
++		      const struct ieee80211_mgmt *mgmt, size_t len, u32 freq);
+ void ct1105_auth30_observe(struct ieee80211_sub_if_data *sdata,
+ 			    const struct ieee80211_mgmt *mgmt,
+ 			    size_t len, u32 freq);
+--- a/net/mac80211/ct1105_auth30.c
++++ b/net/mac80211/ct1105_auth30.c
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+-/* Separate object keeps board headers out of the exported MLME ABI. */
++/* CT1105-SB. A short-lived, read-only scan hint. Never request authentication. */
++#ifndef CT1105_HOST_TEST
+ #include <linux/cred.h>
+ #include <linux/moduleparam.h>
+ #include <linux/of.h>
+@@ -7,26 +8,93 @@
+ #include <linux/sysfs.h>
+ #include <linux/timekeeping.h>
+ #include "ieee80211_i.h"
++#endif
+ #include "ct1105_auth30.h"
+ 
+-/*
+- * CT1105-SB has one soldered-in QCA6174. Fail closed on any competing
+- * managed attempt or conflicting response. This is a short-lived hint for
+- * scan ordering only. Never change MLME timers, retries, or notifications.
+- */
+ struct ct1105_auth30_event {
+ 	u64 when_ns;
+ 	u32 freq;
+-	u8 bssid[ETH_ALEN];
+-};
+-
++	u8 bssid[ETH_ALEN], sta[ETH_ALEN];
++	u16 seq, alg, trans;
++	bool seen;
++};
++
++enum ct1105_result {
++	CT_SHORT, CT_EXTRA, CT_FLAGS, CT_STATE, CT_FREQ, CT_ADDRESS,
++	CT_ALGORITHM, CT_ORDER, CT_IFACE, CT_BOARD, CT_EXACT, CT_SAE_SECOND,
++	CT_RESULT_COUNT
++};
++struct ct1105_stats {
++	u32 result[CT_RESULT_COUNT];
++	u32 removed[CT_DROP_COUNT];
++	u32 expired, repeated, before_read, served, empty;
++};
+ static DEFINE_SPINLOCK(ct1105_auth30_lock);
+ static struct ct1105_auth30_event ct1105_auth30_last;
+-
+-void ct1105_auth30_clear(void)
+-{
+-	spin_lock_bh(&ct1105_auth30_lock);
++static struct ct1105_stats stats;
++
++/* Called under the same lock by all readers and writers. Count expiry once,
++ * even when a later attempt is the first access after the deadline. */
++static bool active_locked(u64 now)
++{
++	struct ct1105_auth30_event *e = &ct1105_auth30_last;
++
++	if (!e->when_ns)
++		return false;
++	if (now >= e->when_ns && now - e->when_ns <= NSEC_PER_SEC)
++		return true;
++	stats.expired++;
++	memset(e, 0, sizeof(*e));
++	return false;
++}
++
++static void drop_locked(enum ct1105_drop why)
++{
++	if (!ct1105_auth30_last.seen)
++		stats.before_read++;
++	stats.removed[why]++;
+ 	memset(&ct1105_auth30_last, 0, sizeof(ct1105_auth30_last));
++}
++
++void ct1105_auth30_clear(enum ct1105_drop why)
++{
++	spin_lock_bh(&ct1105_auth30_lock);
++	if (active_locked(ktime_get_boottime_ns()))
++		drop_locked(why);
++	spin_unlock_bh(&ct1105_auth30_lock);
++}
++
++/* A retry of the identical denial after MLME destroyed auth_data cannot
++ * create an event or extend its lifetime. Any new information revokes it. */
++void ct1105_auth30_rx(struct ieee80211_sub_if_data *sdata,
++		      const struct ieee80211_mgmt *mgmt, size_t len, u32 freq)
++{
++	struct ct1105_auth30_event *e = &ct1105_auth30_last;
++
++	spin_lock_bh(&ct1105_auth30_lock);
++	if (!active_locked(ktime_get_boottime_ns()))
++		goto out;
++	if (len == offsetof(struct ieee80211_mgmt, u.auth.variable) &&
++	    !sdata->u.mgd.auth_data && sdata->dev &&
++	    !strcmp(sdata->dev->name, "wlan0") &&
++	    net_eq(dev_net(sdata->dev), &init_net) &&
++	    sdata->vif.type == NL80211_IFTYPE_STATION && !sdata->vif.p2p &&
++	    !ieee80211_vif_is_mld(&sdata->vif) &&
++	    le16_to_cpu(mgmt->frame_control) ==
++		(IEEE80211_STYPE_AUTH | IEEE80211_FCTL_RETRY) &&
++	    le16_to_cpu(mgmt->seq_ctrl) == e->seq && freq == e->freq &&
++	    le16_to_cpu(mgmt->u.auth.auth_alg) == e->alg &&
++	    le16_to_cpu(mgmt->u.auth.auth_transaction) == e->trans &&
++	    le16_to_cpu(mgmt->u.auth.status_code) ==
++		WLAN_STATUS_ASSOC_REJECTED_TEMPORARILY &&
++	    ether_addr_equal(mgmt->bssid, e->bssid) &&
++	    ether_addr_equal(mgmt->sa, e->bssid) &&
++	    ether_addr_equal(mgmt->da, e->sta) &&
++	    ether_addr_equal(sdata->vif.addr, e->sta))
++		stats.repeated++;
++	else
++		drop_locked(CT_RX_AUTH);
++out:
+ 	spin_unlock_bh(&ct1105_auth30_lock);
+ }
+ 
+@@ -34,7 +102,6 @@
+ {
+ 	struct ct1105_auth30_event event;
+ 	uid_t uid = __kuid_val(current_euid());
+-	u64 now;
+ 
+ 	if (uid != 0 && uid != 1000)
+ 		return -EACCES;
+@@ -47,14 +114,18 @@
+ 	}
+ 
+ 	spin_lock_bh(&ct1105_auth30_lock);
++	if (active_locked(ktime_get_boottime_ns())) {
++		if (uid == 1000) {
++			ct1105_auth30_last.seen = true;
++			stats.served++;
++		}
++	} else if (uid == 1000) {
++		stats.empty++;
++	}
+ 	event = ct1105_auth30_last;
+-	now = ktime_get_boottime_ns();
+-	spin_unlock_bh(&ct1105_auth30_lock);
+-
+-	if (!event.when_ns || now < event.when_ns ||
+-	    now - event.when_ns > NSEC_PER_SEC)
++	spin_unlock_bh(&ct1105_auth30_lock);
++	if (!event.when_ns)
+ 		return sysfs_emit(buf, "none\n");
+-
+ 	return sysfs_emit(buf, "v1 %llu %pM %u\n",
+ 			  (unsigned long long)div_u64(event.when_ns, NSEC_PER_MSEC),
+ 			  event.bssid, event.freq);
+@@ -65,7 +136,42 @@
+ };
+ module_param_cb(ct1105_auth30, &ct1105_auth30_ops, NULL, 0444);
+ 
+-void ct1105_auth30_observe(struct ieee80211_sub_if_data *sdata,
++/* Totals only. No packet bytes, addresses, names or timestamps. Reading the
++ * totals does not consume or refresh the v1 event. */
++static int ct1105_diag_get(char *buf, const struct kernel_param *kp)
++{
++	struct ct1105_stats s;
++	bool active;
++	u32 *r = s.result, *d = s.removed;
++
++	if (__kuid_val(current_euid()) != 0)
++		return -EACCES;
++	spin_lock_bh(&ct1105_auth30_lock);
++	active = active_locked(ktime_get_boottime_ns());
++	s = stats;
++	spin_unlock_bh(&ct1105_auth30_lock);
++	return sysfs_emit(buf,
++		"w6 active=%u short=%u extra=%u flags=%u state=%u freq=%u addr=%u "
++		"alg=%u order=%u iface=%u board=%u exact=%u sae12=%u "
++		"rx_auth=%u rx_assoc=%u rx_deauth=%u rx_disassoc=%u "
++		"new_auth=%u new_assoc=%u abort_auth=%u abort_assoc=%u "
++		"deauth=%u disassoc=%u stop=%u expired=%u repeat=%u "
++		"removed_unread=%u system_hit=%u system_empty=%u\n",
++		(unsigned int)active, r[CT_SHORT], r[CT_EXTRA], r[CT_FLAGS],
++		r[CT_STATE], r[CT_FREQ], r[CT_ADDRESS], r[CT_ALGORITHM], r[CT_ORDER],
++		r[CT_IFACE], r[CT_BOARD], r[CT_EXACT], r[CT_SAE_SECOND],
++		d[CT_RX_AUTH], d[CT_RX_ASSOC], d[CT_RX_DEAUTH], d[CT_RX_DISASSOC],
++		d[CT_NEW_AUTH], d[CT_NEW_ASSOC], d[CT_ABORT_AUTH], d[CT_ABORT_ASSOC],
++		d[CT_LOCAL_DEAUTH], d[CT_LOCAL_DISASSOC], d[CT_STOP],
++		s.expired, s.repeated, s.before_read, s.served, s.empty);
++}
++
++static const struct kernel_param_ops ct1105_diag_ops = {
++	.get = ct1105_diag_get,
++};
++module_param_cb(ct1105_auth30_diag, &ct1105_diag_ops, NULL, 0400);
++
++static enum ct1105_result classify(struct ieee80211_sub_if_data *sdata,
+ 				   const struct ieee80211_mgmt *mgmt,
+ 				   size_t len, u32 freq)
+ {
+@@ -74,51 +180,81 @@
+ 	struct pci_dev *pci;
+ 	u16 alg, trans;
+ 
+-	/* No extra octet is allowed, including any Timeout Interval IE. */
+-	if (len != offsetof(struct ieee80211_mgmt, u.auth.variable) ||
+-	    le16_to_cpu(mgmt->u.auth.status_code) !=
+-		    WLAN_STATUS_ASSOC_REJECTED_TEMPORARILY ||
+-	    le16_to_cpu(mgmt->frame_control) != IEEE80211_STYPE_AUTH ||
++	/* Leave all extra data, including any Timeout Interval, to stock policy. */
++	if (len != offsetof(struct ieee80211_mgmt, u.auth.variable))
++		return CT_EXTRA;
++	if (le16_to_cpu(mgmt->frame_control) != IEEE80211_STYPE_AUTH ||
+ 	    (le16_to_cpu(mgmt->seq_ctrl) & IEEE80211_SCTL_FRAG))
+-		return;
+-
++		return CT_FLAGS;
+ 	if (!auth || auth->done || auth->waiting || !auth->tries ||
+-	    auth->link_id >= 0 || !auth->bss || !auth->bss->channel ||
+-	    !freq || freq != auth->bss->channel->center_freq ||
+-	    !is_valid_ether_addr(mgmt->bssid) ||
++	    auth->link_id >= 0 || !auth->bss || !auth->bss->channel)
++		return CT_STATE;
++	if (!freq || freq != auth->bss->channel->center_freq)
++		return CT_FREQ;
++	if (!is_valid_ether_addr(mgmt->bssid) ||
+ 	    !ether_addr_equal(auth->ap_addr, mgmt->bssid) ||
+ 	    !ether_addr_equal(auth->bss->bssid, mgmt->bssid) ||
+ 	    !ether_addr_equal(mgmt->sa, mgmt->bssid) ||
+ 	    !is_valid_ether_addr(mgmt->da) ||
+ 	    !ether_addr_equal(mgmt->da, sdata->vif.addr) ||
+ 	    ether_addr_equal(mgmt->da, mgmt->sa))
+-		return;
+-
++		return CT_ADDRESS;
+ 	alg = le16_to_cpu(mgmt->u.auth.auth_alg);
+ 	trans = le16_to_cpu(mgmt->u.auth.auth_transaction);
+-	if (alg != auth->algorithm || trans != auth->expected_transaction ||
+-	    !((alg == WLAN_AUTH_OPEN && trans == 2) ||
+-	      (alg == WLAN_AUTH_SAE && (trans == 1 || trans == 2))))
+-		return;
+-
++	if (alg != auth->algorithm || (alg != WLAN_AUTH_OPEN && alg != WLAN_AUTH_SAE))
++		return CT_ALGORITHM;
++	/* Mirror the already-accepted MLME range for an SAE denial only. */
++	if (alg == WLAN_AUTH_OPEN) {
++		if (auth->expected_transaction != 2 || trans != 2)
++			return CT_ORDER;
++	} else if (auth->expected_transaction < 1 ||
++		   trans < auth->expected_transaction || trans > 2) {
++		return CT_ORDER;
++	}
+ 	if (!sdata->dev || strcmp(sdata->dev->name, "wlan0") ||
+ 	    !net_eq(dev_net(sdata->dev), &init_net) ||
+ 	    sdata->vif.type != NL80211_IFTYPE_STATION || sdata->vif.p2p ||
+-	    ieee80211_vif_is_mld(&sdata->vif) || !dev || !dev_is_pci(dev) ||
++	    ieee80211_vif_is_mld(&sdata->vif))
++		return CT_IFACE;
++	if (!dev || !dev_is_pci(dev) ||
+ 	    strcmp(dev_name(dev), "0000:01:00.0") ||
+ 	    strcmp(dev_driver_string(dev), "ath10k_pci") ||
+ 	    !of_machine_is_compatible("kaonmedia,ct1105-sb") ||
+ 	    of_machine_is_compatible("kaonmedia,ct1105-bw") ||
+ 	    !of_machine_is_compatible("hisilicon,hi3798cv200"))
+-		return;
+-
++		return CT_BOARD;
+ 	pci = to_pci_dev(dev);
+ 	if (pci->vendor != 0x168c || pci->device != 0x003e)
+-		return;
+-
+-	spin_lock_bh(&ct1105_auth30_lock);
+-	ct1105_auth30_last.when_ns = ktime_get_boottime_ns();
+-	ct1105_auth30_last.freq = freq;
+-	ether_addr_copy(ct1105_auth30_last.bssid, mgmt->bssid);
+-	spin_unlock_bh(&ct1105_auth30_lock);
+-}
++		return CT_BOARD;
++	return trans == auth->expected_transaction ? CT_EXACT : CT_SAE_SECOND;
++}
++
++void ct1105_auth30_observe(struct ieee80211_sub_if_data *sdata,
++			    const struct ieee80211_mgmt *mgmt,
++			    size_t len, u32 freq)
++{
++	enum ct1105_result result;
++	struct ct1105_auth30_event *e = &ct1105_auth30_last;
++
++	if (len < offsetof(struct ieee80211_mgmt, u.auth.variable)) {
++		result = CT_SHORT;
++	} else {
++		if (le16_to_cpu(mgmt->u.auth.status_code) !=
++		    WLAN_STATUS_ASSOC_REJECTED_TEMPORARILY)
++			return;
++		result = classify(sdata, mgmt, len, freq);
++	}
++	spin_lock_bh(&ct1105_auth30_lock);
++	stats.result[result]++;
++	if (result == CT_EXACT || result == CT_SAE_SECOND) {
++		e->when_ns = ktime_get_boottime_ns();
++		e->freq = freq;
++		ether_addr_copy(e->bssid, mgmt->bssid);
++		ether_addr_copy(e->sta, mgmt->da);
++		e->seq = le16_to_cpu(mgmt->seq_ctrl);
++		e->alg = le16_to_cpu(mgmt->u.auth.auth_alg);
++		e->trans = le16_to_cpu(mgmt->u.auth.auth_transaction);
++		e->seen = false;
++	}
++	spin_unlock_bh(&ct1105_auth30_lock);
++}

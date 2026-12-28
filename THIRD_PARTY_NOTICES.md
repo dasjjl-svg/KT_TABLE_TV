@@ -1,3 +1,7 @@
+## USB v1.1.2 커널 변경
+
+- [W8과 LCD 수정 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.2/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb)는 기존 Linux 커널 라이선스를 따릅니다. W5 Android Wi-Fi 서비스는 그대로 유지합니다.
+
 # 외부 소프트웨어
 
 이 저장소의 프로젝트 코드에는 루트의 MIT 라이선스를 적용합니다. 제품명과 상표는 각 소유자에게 속하며 KT·가온미디어·Home Assistant의 공식 배포물이 아닙니다.

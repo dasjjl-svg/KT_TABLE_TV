@@ -1,0 +1,188 @@
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -14,6 +14,8 @@
+ #include <linux/etherdevice.h>
+ #include <linux/acpi.h>
+ #include <linux/of.h>
++#include <linux/moduleparam.h>
++#include <linux/ratelimit.h>
+ #include <linux/bitfield.h>
+ #include <linux/random.h>
+ 
+@@ -6388,6 +6390,112 @@
+ 	return data.num_tdls_stations;
+ }
+ 
++/* W4: never log SSIDs, addresses or probe contents. No change to
++ * channel selection, regulatory flags, scan completion or MLME timers.
++ */
++static bool ct1105_scan_board;
++static bool ct1105_scan_trace = true;
++static bool ct1105_extend_24;
++module_param_named(ct1105_scan_trace, ct1105_scan_trace, bool, 0600);
++module_param_named(ct1105_extend_24, ct1105_extend_24, bool, 0600);
++
++static bool ct1105_scan_target(struct ath10k *ar)
++{
++	return READ_ONCE(ct1105_scan_board) && ar->hif.bus == ATH10K_BUS_PCI &&
++	       ar->dev_id == QCA6174_2_1_DEVICE_ID && QCA_REV_6174(ar);
++}
++
++/* Optional A/B trial only. The WMI dwell is shared by all active
++ * channels, so never apply it to a mixed or unrestricted scan.
++ */
++static void ct1105_scan_request(struct ath10k *ar, struct ieee80211_vif *vif,
++				const struct cfg80211_scan_request *req,
++				struct wmi_start_scan_arg *arg)
++{
++	struct ath10k_vif *arvif = (void *)vif->drv_priv, *other;
++	bool trace = READ_ONCE(ct1105_scan_trace);
++	bool trial = READ_ONCE(ct1105_extend_24);
++	u32 i, n24 = 0, restricted = 0, mask = 0;
++	bool eligible;
++
++	lockdep_assert_held(&ar->conf_mutex);
++	if ((!trace && !trial) || !ct1105_scan_target(ar) ||
++	    vif->type != NL80211_IFTYPE_STATION || vif->p2p ||
++	    vif->cfg.assoc || arvif->is_up)
++		return;
++
++	for (i = 0; i < req->n_channels; i++) {
++		const struct ieee80211_channel *ch = req->channels[i];
++
++		if (ch->flags & (IEEE80211_CHAN_NO_IR | IEEE80211_CHAN_RADAR |
++				 IEEE80211_CHAN_DISABLED))
++			restricted++;
++		if (ch->band == NL80211_BAND_2GHZ) {
++			int n = ieee80211_frequency_to_channel(ch->center_freq);
++
++			n24++;
++			if (n >= 1 && n <= 14)
++				mask |= BIT(n - 1);
++		}
++	}
++
++	eligible = n24 && n24 <= 4 && n24 == req->n_channels &&
++		   n24 == hweight32(mask) && !restricted &&
++		   req->n_ssids == 1 && !req->ssids[0].ssid_len &&
++		   !req->duration && !req->duration_mandatory &&
++		   !(req->flags & (NL80211_SCAN_FLAG_LOW_POWER |
++				   NL80211_SCAN_FLAG_LOW_SPAN |
++				   NL80211_SCAN_FLAG_LOW_PRIORITY)) &&
++		   !(arg->scan_ctrl_flags & WMI_SCAN_FLAG_PASSIVE) &&
++		   arg->dwell_time_active == 50 && !ar->monitor_started;
++	if (eligible) {
++		list_for_each_entry(other, &ar->arvifs, list) {
++			if (other != arvif && (other->is_up || other->is_started)) {
++				eligible = false;
++				break;
++			}
++		}
++	}
++
++	if (eligible && trial)
++		arg->dwell_time_active = 110;
++
++	if (trace)
++		dev_info_ratelimited(ar->dev,
++			"ct1105: scan req v=%u n=%u n24=%u mask=%#x restricted=%u ssids=%u duration=%u active=%u passive=%u eligible=%u extended=%u\n",
++			arg->vdev_id, req->n_channels, n24, mask, restricted,
++			(unsigned int)req->n_ssids, (unsigned int)req->duration,
++			arg->dwell_time_active, arg->dwell_time_passive,
++			(unsigned int)eligible, (unsigned int)(eligible && trial));
++}
++
++/* Emitted after data_lock is released. A foreign-channel notification is
++ * evidence of a firmware event only, not proof of beacon/probe reception.
++ */
++void ath10k_ct1105_scan_event(struct ath10k *ar, u32 event, u32 reason,
++			       u32 freq, u32 req, u32 id, u32 vdev)
++{
++	static DEFINE_RATELIMIT_STATE(chan_rate, 5 * HZ, 64);
++
++	if (!READ_ONCE(ct1105_scan_trace) || !ct1105_scan_target(ar))
++		return;
++
++	if (event == WMI_SCAN_EVENT_FOREIGN_CHANNEL) {
++		if (freq >= 2412 && freq <= 2484 && __ratelimit(&chan_rate))
++			dev_info(ar->dev, "ct1105: scan channel v=%u id=%#x mhz=%u\n",
++				 vdev, id, freq);
++	} else if (event == WMI_SCAN_EVENT_STARTED ||
++		   event == WMI_SCAN_EVENT_COMPLETED ||
++		   event == WMI_SCAN_EVENT_START_FAILED ||
++		   event == WMI_SCAN_EVENT_DEQUEUED ||
++		   event == WMI_SCAN_EVENT_PREEMPTED ||
++		   event == WMI_SCAN_EVENT_RESTARTED) {
++		dev_info_ratelimited(ar->dev,
++			"ct1105: scan event v=%u id=%#x req=%#x type=%u reason=%u\n",
++			vdev, id, req, event, reason);
++	}
++}
++
+ static int ath10k_hw_scan(struct ieee80211_hw *hw,
+ 			  struct ieee80211_vif *vif,
+ 			  struct ieee80211_scan_request *hw_req)
+@@ -6477,6 +6585,7 @@
+ 	/* Add a 200ms margin to account for event/command processing */
+ 	scan_timeout += 200;
+ 
++	ct1105_scan_request(ar, vif, req, &arg);
+ 	ret = ath10k_start_scan(ar, &arg);
+ 	if (ret) {
+ 		ath10k_warn(ar, "failed to start hw scan: %d\n", ret);
+@@ -10001,6 +10110,12 @@
+ 	void *channels;
+ 	int ret;
+ 
++	/* Machine compatibility is invariant. Avoid walking DT from NAPI. */
++	WRITE_ONCE(ct1105_scan_board,
++		   of_machine_is_compatible("kaonmedia,ct1105-sb") &&
++		   !of_machine_is_compatible("kaonmedia,ct1105-bw") &&
++		   of_machine_is_compatible("hisilicon,hi3798cv200"));
++
+ 	if (!is_valid_ether_addr(ar->mac_addr)) {
+ 		ath10k_warn(ar, "invalid MAC address; choosing random\n");
+ 		eth_random_addr(ar->mac_addr);
+diff --git a/drivers/net/wireless/ath/ath10k/mac.h b/drivers/net/wireless/ath/ath10k/mac.h
+--- a/drivers/net/wireless/ath/ath10k/mac.h
++++ b/drivers/net/wireless/ath/ath10k/mac.h
+@@ -29,6 +29,8 @@
+ } __packed;
+ 
+ struct ath10k *ath10k_mac_create(size_t priv_size);
++void ath10k_ct1105_scan_event(struct ath10k *ar, u32 event, u32 reason,
++			       u32 freq, u32 req, u32 id, u32 vdev);
+ void ath10k_mac_destroy(struct ath10k *ar);
+ int ath10k_mac_register(struct ath10k *ar);
+ void ath10k_mac_unregister(struct ath10k *ar);
+diff --git a/drivers/net/wireless/ath/ath10k/wmi.c b/drivers/net/wireless/ath/ath10k/wmi.c
+--- a/drivers/net/wireless/ath/ath10k/wmi.c
++++ b/drivers/net/wireless/ath/ath10k/wmi.c
+@@ -2217,6 +2217,7 @@
+ 	struct wmi_scan_ev_arg arg = {};
+ 	enum wmi_scan_event_type event_type;
+ 	enum wmi_scan_completion_reason reason;
++	bool trace_scan;
+ 	u32 freq;
+ 	u32 req_id;
+ 	u32 scan_id;
+@@ -2244,6 +2245,8 @@
+ 		   event_type, reason, freq, req_id, scan_id, vdev_id,
+ 		   ath10k_scan_state_str(ar->scan.state), ar->scan.state);
+ 
++	trace_scan = !ar->scan.is_roc && ar->scan.vdev_id == vdev_id &&
++		     ar->scan.state != ATH10K_SCAN_IDLE;
+ 	switch (event_type) {
+ 	case WMI_SCAN_EVENT_STARTED:
+ 		ath10k_wmi_event_scan_started(ar);
+@@ -2270,6 +2273,9 @@
+ 	}
+ 
+ 	spin_unlock_bh(&ar->data_lock);
++	if (trace_scan)
++		ath10k_ct1105_scan_event(ar, event_type, reason, freq, req_id,
++					 scan_id, vdev_id);
+ 	return 0;
+ }
+ 

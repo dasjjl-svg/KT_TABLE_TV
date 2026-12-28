@@ -1,0 +1,66 @@
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -9283,9 +9283,11 @@
+ 
+ static void ath10k_mac_sta_get_peer_stats_info(struct ath10k *ar,
+ 					       struct ieee80211_sta *sta,
+-					       struct station_info *sinfo)
++					       struct station_info *sinfo,
++					       bool vdev_up)
+ {
+ 	struct ath10k_sta *arsta = (struct ath10k_sta *)sta->drv_priv;
++	struct ieee80211_vif *vif = arsta->arvif->vif;
+ 	struct ath10k_peer *peer;
+ 	unsigned long time_left;
+ 	int ret;
+@@ -9299,6 +9301,25 @@
+ 	spin_unlock_bh(&ar->data_lock);
+ 	if (!peer)
+ 		return;
++
++	/* mac80211 collects final statistics before removing an uploaded
++	 * peer, even after authentication was denied. A peer can exist
++	 * before the BSS is up. Avoid a three-second wait on the wiphy
++	 * teardown path. The caller already supplied cached statistics.
++	 */
++	if (vif->type == NL80211_IFTYPE_STATION && !vif->p2p && !sta->tdls &&
++	    (!vif->cfg.assoc || !vdev_up) &&
++	    ar->hif.bus == ATH10K_BUS_PCI && QCA_REV_6174(ar) &&
++	    ar->dev_id == QCA6174_2_1_DEVICE_ID &&
++	    of_machine_is_compatible("kaonmedia,ct1105-sb") &&
++	    !of_machine_is_compatible("kaonmedia,ct1105-bw") &&
++	    of_machine_is_compatible("hisilicon,hi3798cv200")) {
++		dev_info_ratelimited(ar->dev,
++				     "ct1105: skip peer stats assoc=%u up=%u\n",
++				     (unsigned int)vif->cfg.assoc,
++				     (unsigned int)vdev_up);
++		return;
++	}
+ 
+ 	reinit_completion(&ar->peer_stats_info_complete);
+ 
+@@ -9346,12 +9367,14 @@
+ {
+ 	struct ath10k_sta *arsta = (struct ath10k_sta *)sta->drv_priv;
+ 	struct ath10k *ar = arsta->arvif->ar;
++	bool vdev_up;
+ 
+ 	if (!ath10k_peer_stats_enabled(ar))
+ 		return;
+ 
+ 	mutex_lock(&ar->conf_mutex);
+ 	ath10k_debug_fw_stats_request(ar);
++	vdev_up = arsta->arvif->is_up;
+ 	mutex_unlock(&ar->conf_mutex);
+ 
+ 	sinfo->rx_duration = arsta->rx_duration;
+@@ -9377,7 +9400,7 @@
+ 	sinfo->tx_retries = arsta->tx_retries;
+ 	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
+ 
+-	ath10k_mac_sta_get_peer_stats_info(ar, sta, sinfo);
++	ath10k_mac_sta_get_peer_stats_info(ar, sta, sinfo, vdev_up);
+ }
+ 
+ static int ath10k_mac_op_set_tid_config(struct ieee80211_hw *hw,

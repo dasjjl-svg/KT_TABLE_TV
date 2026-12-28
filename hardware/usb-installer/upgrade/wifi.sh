@@ -8,7 +8,7 @@ stage_wifi_w5() (
     marker=/data/system/ct1105-w5-d99385a3
     [ ! -e "$marker" ] || exit 0
     case "$(uname -v)" in
-        '#35-bt2-hdmi-w5-60p-zme '*) ;;
+        '#35-bt2-hdmi-w8-lcd-pq '*)  ;;
         *) exit 1 ;;
     esac
     current=$(sha256sum "$service") || exit 1

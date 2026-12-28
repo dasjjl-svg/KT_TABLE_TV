@@ -1,0 +1,95 @@
+--- a/drivers/net/wireless/ath/ath10k/pci.c
++++ b/drivers/net/wireless/ath/ath10k/pci.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/pci.h>
++#include <linux/of.h>
+ #include <linux/module.h>
+ #include <linux/interrupt.h>
+ #include <linux/spinlock.h>
+@@ -1347,6 +1348,62 @@
+ 	ath10k_pci_process_htt_rx_cb(ce_state, ath10k_pci_htt_rx_deliver);
+ }
+ 
++/* CT1105-SB: only the onboard QCA6174 PCI path. BW also advertises SB. */
++static bool ct1105_sb __ro_after_init;
++
++static bool ct1105_wifi(struct ath10k *ar)
++{
++	return ct1105_sb && ar->hif.bus == ATH10K_BUS_PCI &&
++	       ar->dev_id == QCA6174_2_1_DEVICE_ID && QCA_REV_6174(ar);
++}
++
++/* Replace the two HOST_IE RMWs at HIF start. No retries from IRQ or stop.
++ * Match ath10k_ce_per_engine_handler_adjust() including watermark disable.
++ * A failed PCI wake returns all ones. Never write that value back.
++ */
++static void ct1105_enable_ce_irqs(struct ath10k *ar)
++{
++	struct ath10k_ce *ce = ath10k_ce_priv(ar);
++	struct ath10k_pci *pci = ath10k_pci_priv(ar);
++	u32 cc = ar->hw_ce_regs->host_ie->copy_complete->mask;
++	u32 fields = cc | ar->hw_ce_regs->wm_regs->wm_mask;
++	unsigned int id;
++
++	for (id = 0; id < CE_COUNT; id++) {
++		struct ath10k_ce_pipe *pipe = &ce->ce_states[id];
++		u32 addr = pipe->ctrl_addr + ar->hw_ce_regs->host_ie_addr;
++		u32 want = 0, val;
++		unsigned int writes = 0;
++
++		if (pipe->attr_flags & CE_ATTR_POLL)
++			continue;
++		if (!(pipe->attr_flags & CE_ATTR_DIS_INTR) &&
++		    (pipe->send_cb || pipe->recv_cb))
++			want = cc;
++
++		if (addr < pipe->ctrl_addr || (u64)addr + sizeof(u32) > pci->mem_len) {
++			ath10k_warn(ar, "ct1105: CE%u HOST_IE outside BAR\n", id);
++			continue;
++		}
++
++		/* One initial write plus up to five repairs, each verified.
++		 * Preserve unrelated bits from the latest valid sample.
++		 */
++		val = ath10k_pci_read32(ar, addr);
++		while (val != U32_MAX && (val & fields) != want && writes < 6) {
++			ath10k_pci_write32(ar, addr, (val & ~fields) | want);
++			writes++;
++			val = ath10k_pci_read32(ar, addr);
++		}
++		if (val == U32_MAX || (val & fields) != want)
++			ath10k_warn(ar, "ct1105: CE%u HOST_IE unverified %#x want %#x writes %u\n",
++				    id, val, want, writes);
++		else if (writes > 1)
++			ath10k_warn(ar, "ct1105: CE%u HOST_IE recovered after %u retries\n",
++				    id, writes - 1);
++	}
++}
++
+ int ath10k_pci_hif_tx_sg(struct ath10k *ar, u8 pipe_id,
+ 			 struct ath10k_hif_sg_item *items, int n_items)
+ {
+@@ -1948,7 +2005,10 @@
+ 
+ static void ath10k_pci_irq_enable(struct ath10k *ar)
+ {
+-	ath10k_ce_enable_interrupts(ar);
++	if (ct1105_wifi(ar))
++		ct1105_enable_ce_irqs(ar);
++	else
++		ath10k_ce_enable_interrupts(ar);
+ 	ath10k_pci_enable_intx_irq(ar);
+ 	ath10k_pci_irq_msi_fw_unmask(ar);
+ }
+@@ -3792,6 +3852,9 @@
+ {
+ 	int ret1, ret2;
+ 
++	ct1105_sb = of_machine_is_compatible("kaonmedia,ct1105-sb") &&
++		    !of_machine_is_compatible("kaonmedia,ct1105-bw") &&
++		    of_machine_is_compatible("hisilicon,hi3798cv200");
+ 	ret1 = pci_register_driver(&ath10k_pci_driver);
+ 	if (ret1)
+ 		printk(KERN_ERR "failed to register ath10k pci driver: %d\n",

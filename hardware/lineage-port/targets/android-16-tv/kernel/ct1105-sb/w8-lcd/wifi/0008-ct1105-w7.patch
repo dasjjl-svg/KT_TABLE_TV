@@ -1,0 +1,442 @@
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -19,6 +19,9 @@
+ #include <linux/bitfield.h>
+ #include <linux/random.h>
+ 
++#include <linux/pci.h>
++#include <linux/delay.h>
++#include "ce.h"
+ #include "hif.h"
+ #include "core.h"
+ #include "debug.h"
+@@ -1033,6 +1036,122 @@
+ 	return ar->last_wmi_vdev_start_status;
+ }
+ 
++/* W7. Only the onboard MSI device and only during a synchronous stop.
++ * A slow wait is not proof of a lost interrupt. Ask the regular NAPI
++ * consumer for one poll only when two CE reads show the same pending
++ * RX source. Do not service rings, change IRQ masks, signal a completion
++ * or adjust the number of outstanding descriptors here.
++ */
++static bool ct1105_scan_target(struct ath10k *ar);
++
++static bool ct1105_wait_live(struct ath10k *ar)
++{
++	lockdep_assert_held(&ar->conf_mutex);
++
++	return ct1105_scan_target(ar) && ar->state == ATH10K_STATE_ON &&
++	       !test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags) &&
++	       !atomic_read(&ar->pending_recovery) &&
++	       test_bit(ATH10K_FLAG_NAPI_ENABLED, &ar->dev_flags) &&
++	       ar->hif.ops->read32 && dev_is_pci(ar->dev) &&
++	       pci_dev_msi_enabled(to_pci_dev(ar->dev));
++}
++
++static int ct1105_tx_pending(struct ath10k *ar)
++{
++	int count;
++
++	spin_lock_bh(&ar->htt.tx_lock);
++	count = ar->htt.num_pending_tx;
++	spin_unlock_bh(&ar->htt.tx_lock);
++	return count;
++}
++
++static unsigned long ct1105_remaining(unsigned long deadline)
++{
++	unsigned long now = jiffies;
++
++	return time_before(now, deadline) ? deadline - now : 0;
++}
++
++static u32 ct1105_rx_pending(struct ath10k *ar)
++{
++	u32 raw, ce;
++
++	if (!ct1105_wait_live(ar) ||
++	    test_bit(NAPI_STATE_SCHED, &ar->napi.state))
++		return 0;
++
++	raw = ath10k_hif_read32(ar, CE_WRAPPER_BASE_ADDRESS +
++				CE_WRAPPER_INTERRUPT_SUMMARY_ADDRESS);
++	if (raw == U32_MAX || raw == 0xdeaddead)
++		return 0;
++	ce = CE_WRAPPER_INTERRUPT_SUMMARY_HOST_MSI_GET(raw);
++	if (ce & ~(BIT(0) | BIT(1) | BIT(2) | BIT(3) | BIT(5)))
++		return 0;
++	return ce;
++}
++
++static void ct1105_check_stop(struct ath10k *ar, bool tx,
++			      unsigned long deadline)
++{
++	u32 mask = tx ? BIT(1) | BIT(5) : BIT(2);
++	u32 first = 0, again = 0;
++	bool queued = false;
++
++	if (!ct1105_remaining(deadline) ||
++	    (tx ? ct1105_tx_pending(ar) <= 0 : completion_done(&ar->vdev_setup_done)))
++		return;
++
++	first = ct1105_rx_pending(ar);
++	if (first & mask) {
++		usleep_range(1000, 1500);
++		if (!ct1105_remaining(deadline) ||
++		    (tx ? ct1105_tx_pending(ar) <= 0 :
++		     completion_done(&ar->vdev_setup_done)))
++			return;
++		again = ct1105_rx_pending(ar);
++		if (first & again & mask && ct1105_wait_live(ar) &&
++		    (tx ? ct1105_tx_pending(ar) > 0 :
++		     !completion_done(&ar->vdev_setup_done)) &&
++		    ct1105_remaining(deadline) && napi_schedule_prep(&ar->napi)) {
++			__napi_schedule(&ar->napi);
++			queued = true;
++		}
++	}
++	dev_info_ratelimited(ar->dev,
++			     "ct1105: w7 %s slow pending=%d ce=%#x/%#x poll=%u\n",
++			     tx ? "tx" : "vdev", ct1105_tx_pending(ar),
++			     first, again, (unsigned int)queued);
++}
++
++/* The stop command has already been submitted. Retain the full original
++ * deadline and consume exactly one real completion, including late races.
++ */
++static int ct1105_stop_sync(struct ath10k_vif *arvif)
++{
++	struct ath10k *ar = arvif->ar;
++	unsigned long deadline, left;
++
++	lockdep_assert_held(&ar->conf_mutex);
++	if (!arvif->vif || arvif->vif->type != NL80211_IFTYPE_STATION ||
++	    arvif->vif->p2p || arvif->is_up || !ct1105_wait_live(ar))
++		return ath10k_vdev_setup_sync(ar);
++
++	deadline = jiffies + ATH10K_VDEV_SETUP_TIMEOUT_HZ;
++	left = wait_for_completion_timeout(&ar->vdev_setup_done,
++					   msecs_to_jiffies(200));
++	if (!left) {
++		ct1105_check_stop(ar, false, deadline);
++		left = wait_for_completion_timeout(&ar->vdev_setup_done,
++						   ct1105_remaining(deadline));
++		dev_info_ratelimited(ar->dev, "ct1105: w7 vdev completed=%u\n",
++				     (unsigned int)!!left);
++	}
++	if (!left)
++		return -ETIMEDOUT;
++	return ar->last_wmi_vdev_start_status;
++}
++
+ static inline int ath10k_vdev_delete_sync(struct ath10k *ar)
+ {
+ 	unsigned long time_left;
+@@ -1489,7 +1608,7 @@
+ 		return ret;
+ 	}
+ 
+-	ret = ath10k_vdev_setup_sync(ar);
++	ret = ct1105_stop_sync(arvif);
+ 	if (ret) {
+ 		ath10k_warn(ar, "failed to synchronize setup for vdev %i: %d\n",
+ 			    arvif->vdev_id, ret);
+@@ -8208,6 +8327,48 @@
+ 			    skip, ar->state, time_left);
+ }
+ 
++static bool ct1105_tx_ready(struct ath10k *ar, bool *skip)
++{
++	bool empty = !ct1105_tx_pending(ar);
++
++	*skip = ar->state == ATH10K_STATE_WEDGED ||
++		test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags);
++	return empty || *skip;
++}
++
++/* Keep drop=true, idle flushes, WoW and non-STA users on the old path. */
++static void ct1105_flush_stop(struct ath10k *ar, struct ieee80211_vif *vif)
++{
++	unsigned long deadline;
++	long left;
++	bool skip = false;
++
++	lockdep_assert_held(&ar->conf_mutex);
++	if (!vif || vif->type != NL80211_IFTYPE_STATION || vif->p2p ||
++	    !vif->cfg.assoc || vif->bss_conf.bss || !ct1105_wait_live(ar)) {
++		ath10k_mac_wait_tx_complete(ar);
++		return;
++	}
++
++	deadline = jiffies + ATH10K_FLUSH_TIMEOUT_HZ;
++	left = wait_event_timeout(ar->htt.empty_tx_wq,
++				  ct1105_tx_ready(ar, &skip),
++				  msecs_to_jiffies(200));
++	if (!left) {
++		ct1105_check_stop(ar, true, deadline);
++		left = wait_event_timeout(ar->htt.empty_tx_wq,
++					  ct1105_tx_ready(ar, &skip),
++					  ct1105_remaining(deadline));
++		dev_info_ratelimited(ar->dev,
++				     "ct1105: w7 tx drained=%u pending=%d\n",
++				     (unsigned int)(left && !skip),
++				     ct1105_tx_pending(ar));
++	}
++	if (!left || skip)
++		ath10k_warn(ar, "failed to flush transmit queue (skip %i ar-state %i): %ld\n",
++			    skip, ar->state, left);
++}
++
+ static void ath10k_flush(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 			 u32 queues, bool drop)
+ {
+@@ -8229,7 +8390,7 @@
+ 	}
+ 
+ 	mutex_lock(&ar->conf_mutex);
+-	ath10k_mac_wait_tx_complete(ar);
++	ct1105_flush_stop(ar, vif);
+ 	mutex_unlock(&ar->conf_mutex);
+ }
+ 
+@@ -9399,6 +9560,8 @@
+ 	struct ieee80211_vif *vif = arsta->arvif->vif;
+ 	struct ath10k_peer *peer;
+ 	unsigned long time_left;
++	bool local_sta = vif->type == NL80211_IFTYPE_STATION &&
++			 !vif->p2p && !sta->tdls && ct1105_scan_target(ar);
+ 	int ret;
+ 
+ 	if (!(ar->hw_params.supports_peer_stats_info &&
+@@ -9416,13 +9579,12 @@
+ 	 * before the BSS is up. Avoid a three-second wait on the wiphy
+ 	 * teardown path. The caller already supplied cached statistics.
+ 	 */
+-	if (vif->type == NL80211_IFTYPE_STATION && !vif->p2p && !sta->tdls &&
+-	    (!vif->cfg.assoc || !vdev_up) &&
+-	    ar->hif.bus == ATH10K_BUS_PCI && QCA_REV_6174(ar) &&
+-	    ar->dev_id == QCA6174_2_1_DEVICE_ID &&
+-	    of_machine_is_compatible("kaonmedia,ct1105-sb") &&
+-	    !of_machine_is_compatible("kaonmedia,ct1105-bw") &&
+-	    of_machine_is_compatible("hisilicon,hi3798cv200")) {
++	/* During the last sta_set_sinfo() the address has already been
++	 * cleared by ieee80211_set_disassoc(), but assoc and is_up can
++	 * both still be true. Retain cached rate/retry statistics.
++	 */
++	if (local_sta && (!vif->cfg.assoc || !vdev_up ||
++			  is_zero_ether_addr(vif->cfg.ap_addr))) {
+ 		dev_info_ratelimited(ar->dev,
+ 				     "ct1105: skip peer stats assoc=%u up=%u\n",
+ 				     (unsigned int)vif->cfg.assoc,
+@@ -9437,6 +9599,8 @@
+ 						 WMI_REQUEST_ONE_PEER_STATS_INFO,
+ 						 arsta->arvif->bssid,
+ 						 0);
++	if (local_sta && ret == -EOPNOTSUPP)
++		return;
+ 	if (ret && ret != -EOPNOTSUPP) {
+ 		ath10k_warn(ar, "could not request peer stats info: %d\n", ret);
+ 		return;
+--- a/net/mac80211/ct1105_auth30.c
++++ b/net/mac80211/ct1105_auth30.c
+@@ -16,7 +16,7 @@
+ 	u32 freq;
+ 	u8 bssid[ETH_ALEN], sta[ETH_ALEN];
+ 	u16 seq, alg, trans;
+-	bool seen;
++	bool seen, checked_twice, sae12;
+ };
+ 
+ enum ct1105_result {
+@@ -62,6 +62,38 @@
+ 	if (active_locked(ktime_get_boottime_ns()))
+ 		drop_locked(why);
+ 	spin_unlock_bh(&ct1105_auth30_lock);
++}
++
++/* Consume the same one-shot event at the original NEW_AUTH boundary.
++ * Only a plain SAE 1->2 denial (no IEs), checked twice by Android, may
++ * qualify a fresh request. No identifiers escape or survive the drop.
++ */
++bool ct1105_auth30_begin(struct ieee80211_sub_if_data *sdata,
++			  const struct cfg80211_auth_request *req)
++{
++	struct ct1105_auth30_event *e = &ct1105_auth30_last;
++	u64 now;
++	bool match = false;
++
++	spin_lock_bh(&ct1105_auth30_lock);
++	now = ktime_get_boottime_ns();
++	if (active_locked(now)) {
++		match = e->sae12 && e->seen && e->checked_twice &&
++			now - e->when_ns <= 500 * NSEC_PER_MSEC &&
++			req->auth_type == NL80211_AUTHTYPE_SAE &&
++			!req->ap_mld_addr && req->link_id < 0 &&
++			req->bss && req->bss->channel &&
++			req->bss->channel->center_freq == e->freq &&
++			ether_addr_equal(req->bss->bssid, e->bssid) &&
++			ether_addr_equal(sdata->vif.addr, e->sta) &&
++			sdata->vif.type == NL80211_IFTYPE_STATION &&
++			!sdata->vif.p2p && !ieee80211_vif_is_mld(&sdata->vif) &&
++			sdata->dev && !strcmp(sdata->dev->name, "wlan0") &&
++			net_eq(dev_net(sdata->dev), &init_net);
++		drop_locked(CT_NEW_AUTH);
++	}
++	spin_unlock_bh(&ct1105_auth30_lock);
++	return match;
+ }
+ 
+ /* A retry of the identical denial after MLME destroyed auth_data cannot
+@@ -116,6 +148,7 @@
+ 	spin_lock_bh(&ct1105_auth30_lock);
+ 	if (active_locked(ktime_get_boottime_ns())) {
+ 		if (uid == 1000) {
++			ct1105_auth30_last.checked_twice = ct1105_auth30_last.seen;
+ 			ct1105_auth30_last.seen = true;
+ 			stats.served++;
+ 		}
+@@ -255,6 +288,8 @@
+ 		e->alg = le16_to_cpu(mgmt->u.auth.auth_alg);
+ 		e->trans = le16_to_cpu(mgmt->u.auth.auth_transaction);
+ 		e->seen = false;
+-	}
+-	spin_unlock_bh(&ct1105_auth30_lock);
+-}
++		e->checked_twice = false;
++		e->sae12 = result == CT_SAE_SECOND;
++	}
++	spin_unlock_bh(&ct1105_auth30_lock);
++}
+--- a/net/mac80211/ct1105_auth30.h
++++ b/net/mac80211/ct1105_auth30.h
+@@ -6,6 +6,8 @@
+ 	CT_NEW_AUTH, CT_NEW_ASSOC, CT_ABORT_AUTH, CT_ABORT_ASSOC,
+ 	CT_LOCAL_DEAUTH, CT_LOCAL_DISASSOC, CT_STOP, CT_DROP_COUNT
+ };
++bool ct1105_auth30_begin(struct ieee80211_sub_if_data *sdata,
++			  const struct cfg80211_auth_request *req);
+ void ct1105_auth30_clear(enum ct1105_drop why);
+ void ct1105_auth30_rx(struct ieee80211_sub_if_data *sdata,
+ 		      const struct ieee80211_mgmt *mgmt, size_t len, u32 freq);
+--- a/net/mac80211/ieee80211_i.h
++++ b/net/mac80211/ieee80211_i.h
+@@ -409,6 +409,8 @@
+ 	bool done, waiting;
+ 	bool peer_confirmed;
+ 	bool timeout_started;
++	/* Private, per-attempt state. Never carried into a continuation. */
++	bool ct1105_first, ct1105_armed;
+ 	int link_id;
+ 
+ 	u8 ap_addr[ETH_ALEN] __aligned(2);
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -4282,6 +4282,40 @@
+ 	return true;
+ }
+ 
++/* W7: restrict the *local* response timer to the first ACKed request
++ * after a matched W6 indication. Never change an AP timeout, the userspace
++ * wait, the number of attempts, or the actual auth frame. No extra sender.
++ */
++static unsigned long ct1105_sae_delay(struct ieee80211_mgd_auth_data *a)
++{
++	a->ct1105_armed = a->ct1105_first && a->tries == 1 &&
++		a->algorithm == WLAN_AUTH_SAE && a->sae_trans == 1 &&
++		a->expected_transaction == 1 && !a->sae_status &&
++		!a->waiting && !a->done && !a->peer_confirmed;
++	a->ct1105_first = false;
++	if (a->ct1105_armed) {
++		pr_info_ratelimited("ct1105: w7 sae first ack local_wait_ms=1000\n");
++		return HZ;
++	}
++	return IEEE80211_AUTH_TIMEOUT_SAE;
++}
++
++/* A response cancels the short deadline even if the MLME then rejects
++ * the response. Preserve the original absolute deadline across wrap.
++ * The already scheduled earlier wake will recheck the restored timeout.
++ */
++static void ct1105_sae_rx(struct ieee80211_mgd_auth_data *a)
++{
++	if (a->ct1105_first)
++		pr_info_ratelimited("ct1105: w7 sae response before ack\n");
++	if (a->ct1105_armed) {
++		a->timeout += IEEE80211_AUTH_TIMEOUT_SAE - HZ;
++		pr_info_ratelimited("ct1105: w7 sae response restore\n");
++	}
++	a->ct1105_first = false;
++	a->ct1105_armed = false;
++}
++
+ static void ieee80211_rx_mgmt_auth(struct ieee80211_sub_if_data *sdata,
+ 				   struct ieee80211_mgmt *mgmt, size_t len,
+ 				   u32 rx_freq)
+@@ -4308,6 +4342,7 @@
+ 	if (!ether_addr_equal(ifmgd->auth_data->ap_addr, mgmt->bssid))
+ 		return;
+ 
++	ct1105_sae_rx(ifmgd->auth_data);
+ 	auth_alg = le16_to_cpu(mgmt->u.auth.auth_alg);
+ 	auth_transaction = le16_to_cpu(mgmt->u.auth.auth_transaction);
+ 	status_code = le16_to_cpu(mgmt->u.auth.status_code);
+@@ -7647,6 +7682,11 @@
+ 	if (WARN_ON_ONCE(!auth_data))
+ 		return -EINVAL;
+ 
++	if (auth_data->ct1105_armed)
++		pr_info_ratelimited("ct1105: w7 sae local timer expired\n");
++	if (auth_data->ct1105_first && auth_data->tries)
++		pr_info_ratelimited("ct1105: w7 sae no tx status\n");
++	auth_data->ct1105_armed = false;
+ 	auth_data->tries++;
+ 
+ 	if (auth_data->tries > IEEE80211_AUTH_MAX_TRIES) {
+@@ -7782,13 +7822,17 @@
+ 				    WLAN_AUTH_SAE)
+ 					ifmgd->auth_data->timeout =
+ 						jiffies +
+-						IEEE80211_AUTH_TIMEOUT_SAE;
++						ct1105_sae_delay(ifmgd->auth_data);
+ 				else
+ 					ifmgd->auth_data->timeout =
+ 						jiffies +
+ 						IEEE80211_AUTH_TIMEOUT_SHORT;
+ 				run_again(sdata, ifmgd->auth_data->timeout);
+ 			} else {
++				if (ifmgd->auth_data->ct1105_first)
++					pr_info_ratelimited("ct1105: w7 sae first nack\n");
++				ifmgd->auth_data->ct1105_armed = false;
++				ifmgd->auth_data->ct1105_first = false;
+ 				ifmgd->auth_data->timeout = jiffies - 1;
+ 			}
+ 			ifmgd->auth_data->timeout_started = true;
+@@ -8457,11 +8501,12 @@
+ 	struct ieee80211_bss *bss;
+ 	u16 auth_alg;
+ 	int err;
+-	bool cont_auth, wmm_used;
++	bool cont_auth, wmm_used, ct1105_first;
+ 
+ 	lockdep_assert_wiphy(sdata->local->hw.wiphy);
+ 
+-	ct1105_auth30_clear(CT_NEW_AUTH);
++	ct1105_first = ct1105_auth30_begin(sdata, req) &&
++		       !ifmgd->auth_data && !ifmgd->associated;
+ 
+ 	/* prepare auth data structure */
+ 
+@@ -8548,6 +8593,12 @@
+ 	}
+ 
+ 	auth_data->algorithm = auth_alg;
++	auth_data->ct1105_first = ct1105_first && !cont_auth &&
++				   auth_data->sae_trans == 1 &&
++				   !auth_data->sae_status;
++	if (ct1105_first)
++		pr_info_ratelimited("ct1105: w7 sae matched eligible=%u\n",
++				    (unsigned int)auth_data->ct1105_first);
+ 
+ 	/* try to authenticate/probe */
+ 
