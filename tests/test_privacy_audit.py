@@ -105,6 +105,18 @@ class PrivacyAuditTests(unittest.TestCase):
         self.write('src/settings.js', 'host="192.168.1.20"; vpn="100.65.2.3"; path="/Users/' + 'a-person/work"; host="fixture-device.tailabcdef.ts.net"; mac="12:34:56:78:9a:bc";')
         self.assertTrue({'private_network_address', 'personal_filesystem_path', 'tailnet_hostname', 'device_mac_address'} <= self.categories(self.scan()))
 
+    def test_android_masked_bssid_is_not_a_device_identifier(self):
+        masked = '02:00:00:00:00:00'
+        self.write('src/Ct1105W5.java', f'if (b.equals("{masked}")) return;')
+        self.assertTrue(self.scan()['ok'])
+        # Explicit private references still take priority over generic rules.
+        self.assertIn('private_reference_value', self.categories(self.scan(secrets=(masked.encode(),))))
+
+    def test_android_masked_bssid_does_not_hide_other_local_addresses(self):
+        self.write('src/Ct1105W5.java',
+                   'if (b.equals("02:00:00:00:00:00") || b.equals("02:00:00:00:00:01")) return;')
+        self.assertIn('device_mac_address', self.categories(self.scan()))
+
     def test_realistic_secret_literals_and_private_key_material_are_rejected(self):
         secret = secrets.token_urlsafe(32)
         self.write(secret + '.py', 'access_token="' + secret + '"\n')

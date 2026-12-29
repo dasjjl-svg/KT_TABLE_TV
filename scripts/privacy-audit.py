@@ -51,6 +51,11 @@ JWT = re.compile(rb'\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{1
 PRIVATE_KEY = re.compile(rb'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----')
 IPV4 = re.compile(rb'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
 MAC = re.compile(rb'(?i)(?<![a-z0-9])(?:[a-f0-9]{2}:){5}[a-f0-9]{2}(?![a-z0-9])')
+MAC_PLACEHOLDERS = frozenset({
+    b'00:00:00:00:00:00',
+    b'ff:ff:ff:ff:ff:ff',
+    b'02:00:00:00:00:00',  # Android WifiInfo.getBSSID() when access is restricted.
+})
 TAILNET = re.compile(rb'(?i)\b[a-z0-9][a-z0-9.-]*\.ts\.net\b')
 HOME_PATH = re.compile(rb'/(?:Users|home|Volumes)/([^/\s\x00\x22\x27]+)')
 CREDENTIAL = re.compile(rb'(?i)[\x22\x27]?(?:access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|client[_-]?secret|token)[\x22\x27]?\s*[:=]\s*[\x22\x27]([^\x22\x27\r\n]{12,})[\x22\x27]')
@@ -220,7 +225,7 @@ class Auditor:
                 except ValueError:
                     pass
             for match in MAC.finditer(data):
-                if match[0].lower() not in {b'00:00:00:00:00:00', b'ff:ff:ff:ff:ff:ff'}:
+                if match[0].lower() not in MAC_PLACEHOLDERS:
                     self.flag(name, 'device_mac_address')
         for match in TAILNET.finditer(data):
             dummy = fixture and any(word in match[0].lower() for word in (b'fixture', b'test', b'dummy'))
