@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" width="880" height="430" role="img" aria-labelledby="ttl desc">
+<title id="ttl">Codec2 CPU 시간 감소율</title>
+<desc id="desc">C01에서 소프트웨어와 하드웨어 경로를 비교한 결과다. 각 6초 시험의 값은 측정표에도 제공한다.</desc>
+<rect width="880" height="430" rx="20" fill="#101f33"/>
+<g font-family="system-ui, Apple SD Gothic Neo, sans-serif" fill="#f1f7ff">
+<text x="32" y="46" font-size="24" font-weight="700">하드웨어 디코딩 시 CPU 시간 감소율</text>
+<text x="32" y="76" fill="#aec2d9" font-size="16">Codec2 프로세스  ·  C01  ·  같은 움직임의 6초 영상</text>
+<rect x="609" y="35" width="15" height="15" rx="4" fill="#54debb"/><text x="633" y="49" font-size="17">540p60</text>
+<rect x="731" y="35" width="15" height="15" rx="4" fill="#78b5ff"/><text x="755" y="49" font-size="17">720p60</text>
+<path d="M145.0 105v276" stroke="#354860"/><text x="145.0" y="409" text-anchor="middle" font-size="16" fill="#b2c7df">0%</text>
+<path d="M280.0 105v276" stroke="#354860"/><text x="280.0" y="409" text-anchor="middle" font-size="16" fill="#b2c7df">20%</text>
+<path d="M415.0 105v276" stroke="#354860"/><text x="415.0" y="409" text-anchor="middle" font-size="16" fill="#b2c7df">40%</text>
+<path d="M550.0 105v276" stroke="#354860"/><text x="550.0" y="409" text-anchor="middle" font-size="16" fill="#b2c7df">60%</text>
+<path d="M685.0 105v276" stroke="#354860"/><text x="685.0" y="409" text-anchor="middle" font-size="16" fill="#b2c7df">80%</text>
+<path d="M820.0 105v276" stroke="#354860"/><text x="820.0" y="409" text-anchor="middle" font-size="16" fill="#b2c7df">100%</text>
+<text x="32" y="142" font-size="20" font-weight="650">H.264</text>
+<rect x="145" y="116" width="432.67" height="16" rx="4" fill="#54debb"/><text x="587.67" y="130" fill="#54debb" font-weight="600" font-size="17">64.1%</text>
+<rect x="145" y="140" width="483.30" height="16" rx="4" fill="#78b5ff"/><text x="638.30" y="154" fill="#78b5ff" font-weight="600" font-size="17">71.6%</text>
+<text x="32" y="212" font-size="20" font-weight="650">HEVC</text>
+<rect x="145" y="186" width="456.98" height="16" rx="4" fill="#54debb"/><text x="611.98" y="200" fill="#54debb" font-weight="600" font-size="17">67.7%</text>
+<rect x="145" y="210" width="514.35" height="16" rx="4" fill="#78b5ff"/><text x="669.35" y="224" fill="#78b5ff" font-weight="600" font-size="17">76.2%</text>
+<text x="32" y="282" font-size="20" font-weight="650">VP8</text>
+<rect x="145" y="256" width="159.97" height="16" rx="4" fill="#54debb"/><text x="314.98" y="270" fill="#54debb" font-weight="600" font-size="17">23.7%</text>
+<rect x="145" y="280" width="232.88" height="16" rx="4" fill="#78b5ff"/><text x="387.88" y="294" fill="#78b5ff" font-weight="600" font-size="17">34.5%</text>
+<text x="32" y="352" font-size="20" font-weight="650">VP9</text>
+<rect x="145" y="326" width="189.00" height="16" rx="4" fill="#54debb"/><text x="344.00" y="340" fill="#54debb" font-weight="600" font-size="17">28.0%</text>
+<rect x="145" y="350" width="245.02" height="16" rx="4" fill="#78b5ff"/><text x="400.02" y="364" fill="#78b5ff" font-weight="600" font-size="17">36.3%</text>
+</g></svg>
