@@ -23,11 +23,17 @@ INSTALLER_LOGO_SHA256 = 'eb1bf57e800b09a71b93d1e8ee9f811d4fba5d5a0337c0fa4204267
 PINNED_IMAGES = {
     INSTALLER_LOGO: INSTALLER_LOGO_SHA256,
     'docs/port-status/images/apps.png': '4a6ebb720299c3127e35efc97d6061ac205b4b8c17bc61ab0104a495f26a13f1',
+    'docs/port-status/images/browser.png': 'd563cabaca7d3ffaf45f8cafe76ef53895b2515c42f51ba7fe9b77ed4fcb14f9',
+    'docs/port-status/images/chzzk.png': '79d5859c84a4fc577b2143fb453526f88384d823e1917c3b01b862ff81c3786b',
     'docs/port-status/images/eye.png': 'ae0867bcf7adfc85152d43723cccf69aa145b872cc1ae07fbb23f1aebb518237',
     'docs/port-status/images/hdmi.png': '326e755b92eacf01ddac0cda0dd7f0083e87fe60bda3fc48f528e4f600a0d5a2',
+    'docs/port-status/images/home.png': 'cd2467f077de025ea24ec570fe51849e3cffc0e9d6f58066f91ed908e5f5469c',
     'docs/port-status/images/ir.png': 'ef1fc29b1ae024e5899407d809104610353c45c8201fd4d9aa6fdca074bd56b7',
+    'docs/port-status/images/keyboard.png': '8e2166848311a9db6b9f3512ab669124488dc3ac13389b8c57019d4abddd0dd6',
     'docs/port-status/images/music.png': 'dbf622fb89c5948eebb112e85295e32a09236e8bbe61a16c21ce7f3de0154172',
+    'docs/port-status/images/netflix.png': 'bab0d68c21c45a0f2721abac90a851fb1485663fabc052f262e5dc62b7944c3b',
     'docs/port-status/images/picture.png': '676783ef013f6275aade86cf3e2c274302e775f70f7a11277fa304fc02231a0f',
+    'docs/port-status/images/soop.png': 'f20a3555582fead7e0c4d7f8469368373f11e7eb18f35cb04676fe9d9028ab40',
     'docs/port-status/images/sound.png': 'd925fc9cb435a925944dcfb2f00fffa1dbc2c1adb6c95f735e3a660f27997e5c',
     'docs/port-status/images/video.png': '3081af325650a04508700dee430c81136d9c3cdb671a415d37b87b6d5d725ebf',
 }

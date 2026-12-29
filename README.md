@@ -24,25 +24,40 @@ KT 기가지니 테이블TV **CT1105-SB**에 64비트 LineageOS 23.2를 이식�
 
 ## 실제 TV 화면
 
-CT1105-SB에서 개발 중 캡처한 화면입니다. 사진을 누르면 원본 크기로 볼 수 있습니다. 앱 목록과 설정 메뉴는 빌드에 따라 다르며 별도로 설치한 앱도 보입니다.
+홈패널 왼쪽에는 집 안의 온도와 습도, 공기질이 표시됩니다. 오른쪽에는 리모컨으로 선택한 앱이 열립니다. 아래 화면을 누르면 CT1105-SB에서 캡처한 **1920×1080 원본**을 볼 수 있습니다.
 
-| 홈패널 앱 목록 | USB 동영상 재생 |
-| --- | --- |
-| [![홈패널 앱 목록](docs/port-status/images/apps.png)](docs/port-status/images/apps.png) | [![USB 동영상 재생](docs/port-status/images/video.png)](docs/port-status/images/video.png) |
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/home.png"><img src="docs/port-status/images/home.png" alt="홈패널 홈 화면" width="100%"></a><br><strong>홈패널 홈 화면</strong></td>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/apps.png"><img src="docs/port-status/images/apps.png" alt="전체 앱 목록" width="100%"></a><br><strong>전체 앱 목록</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/netflix.png"><img src="docs/port-status/images/netflix.png" alt="넷플릭스 웹 로그인" width="100%"></a><br><strong>넷플릭스 웹 로그인</strong></td>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/browser.png"><img src="docs/port-status/images/browser.png" alt="인터넷 브라우저" width="100%"></a><br><strong>인터넷 브라우저</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/chzzk.png"><img src="docs/port-status/images/chzzk.png" alt="치지직 홈" width="100%"></a><br><strong>치지직 홈</strong></td>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/soop.png"><img src="docs/port-status/images/soop.png" alt="SOOP 홈" width="100%"></a><br><strong>SOOP 홈</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/video.png"><img src="docs/port-status/images/video.png" alt="USB 동영상 재생" width="100%"></a><br><strong>USB 동영상 재생</strong></td>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/music.png"><img src="docs/port-status/images/music.png" alt="USB 음악 재생" width="100%"></a><br><strong>USB 음악 재생</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/picture.png"><img src="docs/port-status/images/picture.png" alt="HiPQ 화질 모드" width="100%"></a><br><strong>HiPQ 화질 모드</strong></td>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/eye.png"><img src="docs/port-status/images/eye.png" alt="시력 보호 단계" width="100%"></a><br><strong>시력 보호 단계</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/sound.png"><img src="docs/port-status/images/sound.png" alt="QBS 음향 모드" width="100%"></a><br><strong>QBS 음향 모드</strong></td>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/hdmi.png"><img src="docs/port-status/images/hdmi.png" alt="HDMI 출력 설정" width="100%"></a><br><strong>HDMI 출력 설정</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/ir.png"><img src="docs/port-status/images/ir.png" alt="가전 IR 리모컨" width="100%"></a><br><strong>가전 IR 리모컨</strong></td>
+    <td width="50%" align="center" valign="top"><a href="docs/port-status/images/keyboard.png"><img src="docs/port-status/images/keyboard.png" alt="리모컨 한글 입력" width="100%"></a><br><strong>리모컨 한글 입력</strong></td>
+  </tr>
+</table>
 
-| USB 음악 재생 | QBS 음향 모드 |
-| --- | --- |
-| [![USB 음악 재생](docs/port-status/images/music.png)](docs/port-status/images/music.png) | [![QBS 음향 모드](docs/port-status/images/sound.png)](docs/port-status/images/sound.png) |
-
-| HiPQ 화질 모드 | 시력 보호 단계 |
-| --- | --- |
-| [![HiPQ 화질 모드](docs/port-status/images/picture.png)](docs/port-status/images/picture.png) | [![시력 보호 단계](docs/port-status/images/eye.png)](docs/port-status/images/eye.png) |
-
-| 가전 IR 리모컨 | 화면 출력 및 HDMI 설정 |
-| --- | --- |
-| [![가전 IR 리모컨](docs/port-status/images/ir.png)](docs/port-status/images/ir.png) | [![화면 출력 및 HDMI 설정](docs/port-status/images/hdmi.png)](docs/port-status/images/hdmi.png) |
-
-USB 재생 화면에는 시험용 영상과 음원이 표시됩니다. HDMI 화면은 내장 LCD를 사용하는 상태에서 연 설정 메뉴입니다. 외부 TV에서의 영상·소리 출력은 추가 확인이 필요합니다.
+개발 단계별로 캡처해 앱 구성과 메뉴가 다를 수 있습니다. 넷플릭스 사진은 초기 웹 로그인 화면입니다. 모바일 앱의 재생 결과는 아래 지원 범위에 정리했습니다. USB는 시험용 영상과 음원으로 재생했고, HDMI 사진은 내장 LCD에서 연 설정 메뉴입니다.
 
 ## 순정 KT 기능 이식 현황
 
