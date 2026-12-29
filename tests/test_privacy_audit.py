@@ -188,6 +188,24 @@ class PrivacyAuditTests(unittest.TestCase):
         self.write('other/logo.png', logo)
         self.assertIn('forbidden_artifact', self.categories(self.scan()))
 
+    def test_readme_screens_require_reviewed_bytes_at_their_original_paths(self):
+        directory = 'docs/port-status/images/'
+        screens = sorted(name for name in audit.PINNED_IMAGES if name.startswith(directory))
+        self.assertTrue(screens)
+        for name in screens:
+            self.write(name, (SCRIPT.parents[1] / name).read_bytes())
+        self.assertTrue(self.scan()['ok'])
+        target = self.root / screens[0]
+        original = target.read_bytes()
+        target.write_bytes(original + b'changed')
+        self.assertIn('forbidden_artifact', self.categories(self.scan()))
+        target.write_bytes(original)
+        extra = self.write(directory + 'unreviewed.png', original)
+        self.assertIn('forbidden_artifact', self.categories(self.scan()))
+        extra.unlink()
+        self.write('screens.zip', self.archive([(screens[0], original)]))
+        self.assertIn('forbidden_artifact', self.categories(self.scan()))
+
     def test_only_explicit_root_git_metadata_exemption_is_allowed(self):
         self.write('.git/config', 'metadata')
         self.assertIn('forbidden_directory', self.categories(self.scan()))

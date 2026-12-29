@@ -15,11 +15,22 @@ import tarfile
 import zipfile
 
 
-# Only the existing public installer logo can match. A renamed image, a
-# replacement, an archive member or extra metadata must still fail the audit.
+# Bind each reviewed image to one path and exact bytes. Other images,
+# renamed copies, modified metadata and archive members remain forbidden.
 INSTALLER_LOGO = 'hardware/usb-installer/logo.png'
 INSTALLER_LOGO_SHA256 = 'eb1bf57e800b09a71b93d1e8ee9f811d4fba5d5a0337c0fa42042679b421ee76'
 
+PINNED_IMAGES = {
+    INSTALLER_LOGO: INSTALLER_LOGO_SHA256,
+    'docs/port-status/images/apps.png': '4a6ebb720299c3127e35efc97d6061ac205b4b8c17bc61ab0104a495f26a13f1',
+    'docs/port-status/images/eye.png': 'ae0867bcf7adfc85152d43723cccf69aa145b872cc1ae07fbb23f1aebb518237',
+    'docs/port-status/images/hdmi.png': '326e755b92eacf01ddac0cda0dd7f0083e87fe60bda3fc48f528e4f600a0d5a2',
+    'docs/port-status/images/ir.png': 'ef1fc29b1ae024e5899407d809104610353c45c8201fd4d9aa6fdca074bd56b7',
+    'docs/port-status/images/music.png': 'dbf622fb89c5948eebb112e85295e32a09236e8bbe61a16c21ce7f3de0154172',
+    'docs/port-status/images/picture.png': '676783ef013f6275aade86cf3e2c274302e775f70f7a11277fa304fc02231a0f',
+    'docs/port-status/images/sound.png': 'd925fc9cb435a925944dcfb2f00fffa1dbc2c1adb6c95f735e3a660f27997e5c',
+    'docs/port-status/images/video.png': '3081af325650a04508700dee430c81136d9c3cdb671a415d37b87b6d5d725ebf',
+}
 
 FORBIDDEN_DIRS = {
     'runtime', 'backups', 'captures', '.codex-attachments', '.git',
@@ -365,7 +376,8 @@ class Auditor:
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 self.flag(name, 'filesystem_link_or_special_file')
                 return
-            if (name != INSTALLER_LOGO and not self.path(name)) or not self.budget(name, info.st_size):
+            image_digest = PINNED_IMAGES.get(name)
+            if (image_digest is None and not self.path(name)) or not self.budget(name, info.st_size):
                 return
             descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
             with os.fdopen(descriptor, 'rb') as stream:
@@ -378,11 +390,11 @@ class Auditor:
             if len(data) != info.st_size or (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
                 self.flag(name, 'file_changed_during_scan')
                 return
-            if name == INSTALLER_LOGO:
+            if image_digest is not None:
                 self.files += 1
                 self.content(name, name.encode('utf-8'))
                 self.content(name, data)
-                if hashlib.sha256(data).hexdigest() != INSTALLER_LOGO_SHA256:
+                if hashlib.sha256(data).hexdigest() != image_digest:
                     self.flag(name, 'forbidden_artifact')
                 return
             self.payload(name, data)
