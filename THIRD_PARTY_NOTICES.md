@@ -1,3 +1,8 @@
+## USB v1.1.4
+
+- 통합 커널(`#35-lcd-c03-qbs7-r7`)에 C01 다중 해상도·C03 변종 스트림 VDEC 드라이버, QBS fix7 오디오 드라이버, R7 디코더 복구를 반영했습니다. [커널 변경분](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.4/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd)과 [Codec2 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.4/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/tools), [패널·적외선 도우미](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.4/hardware/lineage-port/targets/android-16-tv/host/panel-helpers)는 각 파일의 라이선스 표기를 따릅니다.
+- 적외선 도우미(`ct1105_ird`, `ct1105_ir`)는 오픈소스 파형 인코더와 칩 내장 기본 코드셋만 사용하며 순정 `irblaster`·`libqsp.so` 추출 코드셋 바이너리를 포함하지 않습니다.
+
 ## USB v1.1.3
 
 - W8 커널에 LCD 타이밍 수정과 HiPQ 화질 처리, QBS 음향 처리를 통합했습니다. [커널 변경분](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.3/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd)과 [패널 서비스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.3/hardware/lineage-port/targets/android-16-tv/host/panel-helpers)는 각 파일의 라이선스 표기를 따릅니다.

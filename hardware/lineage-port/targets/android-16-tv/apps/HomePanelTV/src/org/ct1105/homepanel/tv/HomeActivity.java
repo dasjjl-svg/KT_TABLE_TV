@@ -1,7 +1,6 @@
 package org.ct1105.homepanel.tv;
 
 import android.app.ActivityOptions;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
@@ -269,6 +268,7 @@ public final class HomeActivity extends PanelActivity {
     }
 
     private void handleBack() {
+        if (activePane() != null) { activePane().navigateBack(); return; }
         if (editor != null && editor.cancel()) return;
         // Android's Back callback can bypass the focused button's key listener.
         if (cancelFanSpeedEdit()) return;
@@ -948,7 +948,7 @@ public final class HomeActivity extends PanelActivity {
 
     private void returnToHome() {
         if (editor != null) editor.cancel();
-        dismissHomeDialog();
+        removeSettingsPane();
         if (idle || homeMediaRow == null || homeIconsStale) {
             showHome();
             return;
@@ -996,7 +996,7 @@ public final class HomeActivity extends PanelActivity {
 
     private void showHome() {
         if (editor != null) editor.cancel();
-        dismissHomeDialog();
+        removeSettingsPane();
         if (idle) hdmiPower(false);
         idle = false;
         applyIdlePowerProfile(false);
@@ -2001,18 +2001,17 @@ public final class HomeActivity extends PanelActivity {
     }
 
     private void openHomeSettingsMenu() {
-        Map<String, Runnable> actions = new LinkedHashMap<>();
-        actions.put("패널 주소 설정", this::configurePanel);
-        if (BRIGHTNESS_IN_HOME_MENU) actions.put("화면 밝기 조절", this::openBrightnessDialog);
-        actions.put("연결 상태 확인", () -> showConnectionStatusDialog(
+        SettingsPane page = new SettingsPane(this, "홈설정");
+        page.action("패널 주소 설정", this::configurePanel);
+        if (BRIGHTNESS_IN_HOME_MENU) page.action("화면 밝기 조절", this::openBrightnessPane);
+        if (hasIrRemote()) page.action("가전 IR 리모컨", () -> openIrRemote(this));
+        page.action("연결 상태 확인", () -> showConnectionStatus(
                 latestSnapshot != null && latestSnapshot.connected ? "연결됨" : "확인 필요"));
-        actions.put("실시간 데이터 새로고침", () -> triggerPanelRefresh(true, true));
-        String[] items = actions.keySet().toArray(new String[0]);
-        showHomeDialog(new AlertDialog.Builder(this)
-                .setTitle("홈설정")
-                .setItems(items, (dialog, which) -> actions.get(items[which]).run())
-                .setNegativeButton("닫기", null)
-                .create());
+        page.action("실시간 데이터 새로고침", () -> {
+            page.dismiss();
+            triggerPanelRefresh(true, true);
+        });
+        page.show();
     }
 
     private int[] panelWindowBounds() {
@@ -2210,7 +2209,7 @@ public final class HomeActivity extends PanelActivity {
 
     private void showIdle() {
         if (editor != null) editor.cancel();
-        dismissHomeDialog();
+        removeSettingsPane();
         if (!idle) hdmiPower(true);
         idle = true;
         handler.removeCallbacks(washerTick);
@@ -2245,7 +2244,7 @@ public final class HomeActivity extends PanelActivity {
     }
 
     private void message(String text) {
-        showHomeDialog(new AlertDialog.Builder(this).setMessage(text).setPositiveButton("확인", null).create());
+        showNotice("안내", text);
     }
 
     @Override
@@ -2258,6 +2257,7 @@ public final class HomeActivity extends PanelActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (activePane() != null) return super.dispatchKeyEvent(event);
         if (handleRemoteShortcut(event)) return true;
         if (event.getAction() == KeyEvent.ACTION_DOWN && idle) {
             idleWakeKeyDownTime = event.getDownTime();
@@ -2288,6 +2288,7 @@ public final class HomeActivity extends PanelActivity {
 
     @Override
     public boolean onKeyDown(int code, KeyEvent event) {
+        if (activePane() != null) return super.onKeyDown(code, event);
         if (code == KeyEvent.KEYCODE_9 || code == KeyEvent.KEYCODE_NUMPAD_9) {
             long now = SystemClock.elapsedRealtime();
             nineCount = (now - lastNineAtMs <= 3000L) ? (nineCount + 1) : 1;

@@ -21,6 +21,7 @@ def check_host(apk):
         for widget in ("MovedCategory", "PanelSwitchPreference", "RemoteServicePreference",
                        "InlineBluetoothPreference",
                        "BrightnessInfoFragment", "AppsStorageFragment",
+                       "PanelPreviewPreference", "PanelPreviewFragment",
                        "PanelDaydreamFragment", "PanelBootReceiver"):
             descriptor = "L" + (WIDGETS + widget).replace(".", "/") + ";"
             if descriptor.encode() not in code:
@@ -80,11 +81,30 @@ def move_preferences(accessibility, display, network, color_key):
     network.insert(list(network).index(bluetooth) + 1, remote)
 
 
+def add_preview(item, action=None):
+    # TwoPanel deduplicates previews by class and the entire argument bundle.
+    # Keep the intent for Right/OK, but never dispatch it on focus.
+    if action is None:
+        intent = item.find("intent")
+        if intent is None or intent.get(A + "targetClass") != "org.ct1105.homepanel.tv.HomeSettingsActivity":
+            raise ValueError("Expected a HomeSettingsActivity action")
+        action = intent.attrib[A + "action"].rsplit(".", 1)[1]
+        item.tag = WIDGETS + "PanelPreviewPreference"
+    item.set(A + "fragment", WIDGETS + "PanelPreviewFragment")
+    for name, value in (("ct1105_preview", action), ("ct1105_title", item.attrib[A + "title"])):
+        ET.SubElement(item, "extra", {A + "name": name, A + "value": value})
+
+
 def prepare(source, dest):
     """Keep the base RRO installable on images without the additional classes."""
     shutil.copytree(source, dest)
     shutil.copytree(Path(__file__).parent / "panel-res", dest, dirs_exist_ok=True)
     xml = dest / "xml"
+    home_path = xml / "channels_and_inputs_vendor.xml"
+    home = ET.parse(home_path).getroot()
+    for key in ("panel_address", "connection_status", "refresh_panel", "ir_remote"):
+        add_preview(row(home, key))
+    write(home_path, home)
     for suffix, access_file, color in [
         ("", "accessibility.xml", "color_correction_only_classic"),
         ("_x", "accessibility_two_panel.xml", "color_correction_only_twopanel"),
@@ -102,6 +122,9 @@ def prepare(source, dest):
         paths = (xml / access_file, xml / f"display_sound{suffix}.xml", xml / f"network{suffix}.xml")
         roots = [ET.parse(path).getroot() for path in paths]
         move_preferences(*roots, color)
+        for key in ("ct1105_hdmi", "ct1105_picture_mode", "ct1105_eye_care", "ct1105_sound_mode"):
+            add_preview(row(roots[1], key))
+        add_preview(row(roots[2], "ct1105_bluetooth"), "BLUETOOTH")
         # TwoPanel loads display_sound.xml and accessibility_two_panel.xml.
         # Both display resource variants must use inline two-panel previews.
         brightness = row(roots[1], "brightness")

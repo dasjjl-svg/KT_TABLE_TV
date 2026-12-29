@@ -18,6 +18,7 @@ import org.ct1105.homepanel.tv.SoundTuner.Result;
 public final class SoundTunerTest {
     private static final class MockQbsKernel implements QbsClient.Transport {
         boolean online = true;
+        int attempts;
         int rejectStatus = 0;
         int mode = Mode.QBS_TV.code;
         int bass = 0;
@@ -29,6 +30,7 @@ public final class SoundTunerTest {
 
         @Override
         public QbsClient.State send(char cmd, int value) throws IOException {
+            attempts++;
             if (!online) throw new IOException("ct1105_qbsd offline");
             if (rejectStatus != 0) {
                 return new QbsClient.State(rejectStatus, mode, bass, treble, vocal,
@@ -72,9 +74,13 @@ public final class SoundTunerTest {
     private SoundTuner tuner;
 
     private void restart(QbsClient.Transport transport) {
+        restart(transport, () -> null);
+    }
+
+    private void restart(QbsClient.Transport transport, SoundTuner.StatusReader reader) {
         AudioEffect.live.clear();
         worker = new Looper();
-        tuner = new SoundTuner(storage, new Handler(worker), transport);
+        tuner = new SoundTuner(storage, new Handler(worker), transport, reader);
         tuner.restore();
         drain();
     }
@@ -194,6 +200,72 @@ public final class SoundTunerTest {
                 && r.vocalDbX2 == 0 && r.drcStrength == 50 && r.invertRight;
     }
 
+    private void lateHelper() {
+        MockQbsKernel kernel = new MockQbsKernel();
+        kernel.online = false;
+        storage.getSharedPreferences("sound_tuner", Context.MODE_PRIVATE).edit()
+                .putString("sound_preset", "QBS_MUSIC").apply();
+        restart(kernel);
+        Equalizer fallback = effect(Equalizer.class);
+        assert fallback != null;
+        for (int i = 0; i < 4; i++) {
+            worker.runDelayed();
+            assert effect(Equalizer.class) == fallback : "retry restarted the working EQ";
+        }
+        assert kernel.attempts == 5 : "retry stopped before service startup";
+        kernel.online = true;
+        worker.runDelayed();
+        assert kernel.mode == Mode.QBS_MUSIC.code && kernel.drc == 75;
+        assert AudioEffect.live.isEmpty() : "software effects stacked with QBS";
+        worker.runDelayed();
+        assert kernel.attempts == 6 : "extra retry after success";
+    }
+
+    private void changesWhileWaiting() {
+        MockQbsKernel kernel = new MockQbsKernel();
+        kernel.online = false;
+        restart(kernel);
+        call(cb -> tuner.adjustCustom(3, 0, 1, 45, cb));
+        worker.runDelayed();
+        call(cb -> tuner.adjustCustom(-8, 7, -1, 88, cb));
+        call(cb -> tuner.setInvertRight(false, cb));
+        kernel.online = true;
+        worker.runDelayed();
+        assert kernel.mode == Mode.CUSTOM.code;
+        assert kernel.bass == -8 && kernel.treble == 7 && kernel.vocal == -1;
+        assert kernel.drc == 88 && kernel.flags == QbsClient.FLAG_SUB_HPF;
+        assert AudioEffect.live.isEmpty();
+
+        kernel.online = false;
+        restart(kernel);
+        check(Mode.FLAT, Mode.FLAT, false);
+        kernel.online = true;
+        worker.runDelayed();
+        assert kernel.mode == Mode.FLAT.code : "old custom settings revived";
+        assert AudioEffect.live.isEmpty();
+    }
+
+    private void boundedRestoreAndFocusRecovery() {
+        MockQbsKernel kernel = new MockQbsKernel();
+        kernel.online = false;
+        storage.getSharedPreferences("sound_tuner", Context.MODE_PRIVATE).edit()
+                .putString("sound_preset", "VOICE").apply();
+        restart(kernel);
+        tuner.restore();
+        drain();
+        Equalizer fallback = effect(Equalizer.class);
+        assert fallback != null;
+        for (int i = 0; i < 25; i++) worker.runDelayed();
+        assert kernel.attempts == 13 : "duplicate restore chain or unbounded polling";
+        assert effect(Equalizer.class) == fallback;
+        kernel.online = true;
+        tuner.restoreIfDisconnected();
+        tuner.restoreIfDisconnected();
+        drain();
+        assert kernel.attempts == 14 && kernel.mode == Mode.VOICE.code;
+        assert AudioEffect.live.isEmpty();
+    }
+
     private void firstBootWithoutEq() {
         AudioEffect.unavailable = Equalizer.class;
         restart();
@@ -294,8 +366,129 @@ public final class SoundTunerTest {
         check(null, Mode.FLAT, false);
     }
 
+    private static final String PREINIT = "mode=6 (Custom) bass_db_x2=-8 treble_db_x2=7 "
+            + "vocal_db_x2=-1 drc=88 vol=100 flags=0x10004 version=0x19100101";
+
+    private static void guarded(Result status) {
+        assert status.mode == Mode.CUSTOM && status.qbsKernelActive;
+        assert status.bassDbX2 == -8 && status.trebleDbX2 == 7 && status.vocalDbX2 == -1;
+        assert status.drcStrength == 88 && !status.invertRight && status.warning != null;
+        assert AudioEffect.live.isEmpty() : "Android effects stacked with preinit DSP";
+    }
+
+    private void preinitializedDsp() {
+        MockQbsKernel kernel = new MockQbsKernel();
+        kernel.online = false;
+        android.content.SharedPreferences prefs =
+                storage.getSharedPreferences("sound_tuner", Context.MODE_PRIVATE);
+        prefs.edit().putString("sound_preset", "VOICE").putBoolean("qbs_invert_r", true)
+             .putInt("qbs_bass_x2", 2).apply();
+        int[] reads = {0};
+        android.os.SystemClock.reads = 0;
+        restart(kernel, () -> {
+            assert Looper.myLooper() == worker;
+            reads[0]++;
+            return PREINIT;
+        });
+        guarded(tuner.previewSnapshot());
+        assert reads[0] == 1;
+        guarded(check(null, Mode.CUSTOM, true));
+        guarded(check(Mode.FLAT, Mode.CUSTOM, true));
+        guarded(check(Mode.NIGHT, Mode.CUSTOM, true));
+        guarded(call(cb -> tuner.adjustCustom(10, -8, 7, 23, cb)));
+        guarded(call(cb -> tuner.setInvertRight(true, cb)));
+        guarded(call(cb -> tuner.resetDefaults(cb)));
+        assert android.os.SystemClock.reads == 1 : "duplicate READ_ONLY log";
+        assert kernel.attempts == 7 && reads[0] == 7 : "spurious rollback or status read";
+        assert "VOICE".equals(prefs.getString("sound_preset", null));
+        assert prefs.getBoolean("qbs_invert_r", false) && prefs.getInt("qbs_bass_x2", 0) == 2;
+        assert prefs.getInt("qbs_drc", -1) == -1;
+        worker.runDelayed();
+        guarded(tuner.previewSnapshot());
+        kernel.online = true;
+        worker.runDelayed();
+        worker.runDelayed();
+        assert kernel.attempts == 9 && reads[0] == 8;
+        assert kernel.mode == Mode.VOICE.code;
+        assert check(null, Mode.VOICE, false).qbsKernelActive;
+        assert check(Mode.NIGHT, Mode.NIGHT, false).qbsKernelActive;
+        assert reads[0] == 8 && "NIGHT".equals(prefs.getString("sound_preset", null));
+        kernel.online = false;
+        guarded(check(null, Mode.CUSTOM, true)); // '?' failed, then 'A' failed
+        assert reads[0] == 9 && android.os.SystemClock.reads == 4;
+        kernel.online = true;
+        tuner.restoreIfDisconnected();
+        drain();
+        assert kernel.mode == Mode.NIGHT.code && tuner.previewSnapshot().warning == null;
+        assert reads[0] == 9;
+    }
+
+    private void detectDspAfterFallback() {
+        MockQbsKernel kernel = new MockQbsKernel();
+        kernel.online = false;
+        storage.getSharedPreferences("sound_tuner", Context.MODE_PRIVATE)
+                .edit().putString("sound_preset", "BASS").apply();
+        String[] line = {null};
+        for (int event = 0; event < 4; event++) {
+            line[0] = null;
+            restart(kernel, () -> line[0]);
+            assert AudioEffect.live.size() == 3;
+            line[0] = PREINIT.replace("0x10004", "0x30004");
+            if (event == 0) worker.runDelayed();
+            if (event == 1) tuner.restoreIfDisconnected();
+            if (event == 2) guarded(check(null, Mode.CUSTOM, true));
+            if (event == 3) guarded(check(Mode.FLAT, Mode.CUSTOM, true));
+            drain();
+            guarded(tuner.previewSnapshot());
+            line[0] = null;
+            assert !check(null, Mode.BASS, false).qbsKernelActive;
+            assert AudioEffect.live.size() == 3;
+        }
+        restart((cmd, arg) -> null, () -> PREINIT);
+        guarded(tuner.previewSnapshot());
+        guarded(check(null, Mode.CUSTOM, true));
+    }
+
+    private void inaccessibleOrInactiveDsp() {
+        MockQbsKernel kernel = new MockQbsKernel();
+        kernel.online = false;
+        storage.getSharedPreferences("sound_tuner", Context.MODE_PRIVATE)
+                .edit().putString("sound_preset", "BASS").apply();
+        for (SoundTuner.StatusReader reader : new SoundTuner.StatusReader[] {
+                () -> { throw new SecurityException("uid denied"); },
+                () -> { throw new IOException("EACCES"); },
+                () -> null, () -> "", () -> "flags=0x10004",
+                () -> PREINIT.replace("mode=6", "mode=0"),
+                () -> PREINIT.replace("mode=6", "mode=7"),
+                () -> PREINIT.replace("0x10004", "0x20004"),
+                () -> PREINIT.replace("0x10004", "0x4"),
+                () -> PREINIT.replace("0x19100101", "0x0"),
+                () -> PREINIT.replace("-8", "-13"),
+                () -> PREINIT.replace("88", "101"),
+                () -> PREINIT.replace("vol=100", "vol=101"),
+                () -> PREINIT.replace("88", "99999999999")
+        }) {
+            restart(kernel, reader);
+            Equalizer eq = effect(Equalizer.class);
+            assert eq != null;
+            worker.runDelayed();
+            assert !check(null, Mode.BASS, false).qbsKernelActive;
+            assert effect(Equalizer.class) == eq;
+            assert !check(Mode.FLAT, Mode.FLAT, false).qbsKernelActive;
+            assert !check(Mode.BASS, Mode.BASS, false).qbsKernelActive;
+        }
+    }
+
     public static void main(String[] args) {
+        new SoundTunerTest().preinitializedDsp();
+        new SoundTunerTest().detectDspAfterFallback();
+        new SoundTunerTest().inaccessibleOrInactiveDsp();
+        System.out.println("Startup guard passed: DSP snapshot, no stacked FX or unapplied saves,"
+                + " retry, focus, late DSP, rejected/missing sysfs, legacy fallback");
         new SoundTunerTest().testKernelQbsEngine();
+        new SoundTunerTest().lateHelper();
+        new SoundTunerTest().changesWhileWaiting();
+        new SoundTunerTest().boundedRestoreAndFocusRecovery();
         new SoundTunerTest().firstBootWithoutEq();
         SoundTunerTest test = new SoundTunerTest();
         test.presetsFallback();

@@ -65,7 +65,6 @@ final class PanelWindow extends BroadcastReceiver {
         if (IME_WINDOW.equals(intent.getAction())) {
             if (IME.equals(getSentFromPackage()) && intent.hasExtra("visible")) {
                 imeVisible = intent.getBooleanExtra("visible", false);
-                chrome.keyboardVisible(imeVisible);
             }
             return;
         }

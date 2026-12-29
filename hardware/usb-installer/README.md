@@ -47,7 +47,7 @@ python3 hardware/panel-app/build.py --standalone-extractor-out SmartFactory.apk 
 ## 설치한 뒤 첫 부팅
 
 - 첫 부팅은 2분쯤 걸립니다.
-- v1.1.3에서는 초기 리모컨 연결 안내를 건너뛰도록 구성했습니다. 안내가 뜨면 리모컨의 뒤로 가기를 누릅니다.
+- v1.1.4에서는 초기 리모컨 연결 안내를 건너뛰도록 구성했습니다. 안내가 뜨면 리모컨의 뒤로 가기를 누릅니다.
 - 홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요. 첫 부팅에서 준비한 W6 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
 - 초기화 설치를 하면 유선 랜 주소(MAC)가 새로 정해져 공유기가 주는 IP가 바뀔 수 있습니다.
 - **알려진 버그**: 무선랜에 처음 연결할 때 연결 창에 "연결 실패"가 뜰 수 있습니다. 잠시 뒤 스스로 다시 연결되며, 그대로 두거나 한 번 더 연결하면 됩니다.
@@ -105,7 +105,7 @@ ANDROID_NDK_HOME=/path/to/android-ndk FONT=/path/to/NotoSansKR-Regular.ttf ./bui
 
 글꼴은 빌드할 때만 읽습니다. 글리프가 실행 파일에 들어가므로 배포본에는 Noto Sans KR(OFL 1.1)처럼 임베딩이 허용된 글꼴을 쓰세요.
 
-## v1.1.3 구성
+## v1.1.4 구성
 
 설정 유지 설치에서는 사용자 영역을 풀지 않습니다. 그래서 새 홈패널과 입력기, 브라우저, TV 설정 앱을 시스템 이미지에 반영하고 해당 앱의 이전 ART 캐시와 프로필을 제외합니다. 기존 파일의 소유자·권한·SELinux 레이블을 유지합니다. 전면 키와 IR 키 배치, 리모컨 연결 안내를 건너뛰는 시스템 설정도 여기에 포함합니다.
 
@@ -116,11 +116,11 @@ ANDROID_NDK_HOME=/path/to/android-ndk FONT=/path/to/NotoSansKR-Regular.ttf ./bui
 - WifiRetry.apk와 서명된 W6 서비스 업데이트 w6.apex
 - libgallium_dri.so
 - Ct1105MicCorner.apk와 기존 음성 앱 갱신용 VoiceServiceTV.apk
-- ct1105_hdmid, ct1105_lcd_clock, ct1105_usb_music, ct1105_pqd, ct1105_qbsd, ntfs3.ko, start.sh
+- ct1105_hdmid, ct1105_lcd_clock, ct1105_usb_music, ct1105_pqd, ct1105_qbsd, ct1105_ir, ct1105_ird, ntfs3.ko, start.sh
 
 [wifi.sh](upgrade/wifi.sh)는 커널, 기존 서비스와 기본 CAPEX, 업데이트 해시를 확인한 뒤 다른 대기 작업이 없으면 Android에 설치를 예약합니다. 기본 모듈은 그대로 유지하며 롤백 후에는 같은 업데이트를 자동으로 다시 요청하지 않습니다. [W6 서비스](../lineage-port/targets/android-16-tv/host/wifi-w6/README.md)
 
-GPU 통계 수정은 `/system/lib/libmeminfo.so`에 직접 반영합니다. 부팅할 때 [panel.sh](upgrade/panel.sh)가 패널 파일을 대조하고 변경된 파일을 갱신합니다. 홈패널과 설정 오버레이는 별도의 v1.1.3 설치 기록을 사용해 설정 유지 설치에서도 갱신합니다. 기존 창 크기 설정과 입력기, 사용자 데이터는 초기화하지 않습니다.
+GPU 통계 수정은 `/system/lib/libmeminfo.so`에 직접 반영합니다. 부팅할 때 [panel.sh](upgrade/panel.sh)가 패널 파일을 대조하고 변경된 파일을 갱신합니다. 홈패널, 리모컨 서비스, TV 설정과 설정 오버레이는 별도의 v1.1.4 설치 기록을 사용해 설정 유지 설치에서도 갱신합니다. 기존 창 크기 설정과 입력기, 사용자 데이터는 초기화하지 않습니다.
 
 [prepare_sync.py](upgrade/prepare_sync.py)는 BT2·AV1 부팅 이미지에서 분리한 동기화 폴더와 서명을 검증한 APK 폴더를 입력으로 받습니다. 새 출력 폴더에는 램디스크와 초기화용 사용자 영역 양쪽에 반영할 파일 17개가 들어갑니다.
 
@@ -133,7 +133,7 @@ v1.0.1의 부팅 이미지에는 개발용 ADB 공개키와 자동 등록 코드
 
 배포 전에는 램디스크 최상위의 adb_keys 파일도 제외하고, 부팅 이미지를 다시 풀어 키가 없는지 검사합니다. 시스템 이미지는 읽기 전용으로 다시 마운트해 계획한 변경 외의 파일 내용과 메타데이터가 모두 일치하는지 확인합니다. 초기화용 묶음은 ext4 검사와 전체 복원 비교를 거칩니다. 실기 설치 검증 범위는 [USB 설치 매뉴얼](../../docs/USB_INSTALL_KO.md)에 기록합니다.
 
-## v1.1.3 앱 빌드용 리소스
+## v1.1.4 앱 빌드용 리소스
 
 배포 ZIP의 `ct1105/system.img`에서 추출한 아래 두 APK를 기준으로 합니다. 저장소에는 바이너리 리소스를 넣지 않습니다. APK를 ZIP으로 열고 표의 항목만 복사합니다. 대상은 `hardware/lineage-port/targets/android-16-tv/apps` 기준입니다.
 

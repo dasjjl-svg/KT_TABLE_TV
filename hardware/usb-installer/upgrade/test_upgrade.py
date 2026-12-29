@@ -83,7 +83,8 @@ pm() {
             path.write_text(pkg)
         (self.root / 'active-org.ct1105.homepanel.tv').write_text(apps['home'])
         (self.root / 'active-com.android.tv.settings').write_text('older')
-        (self.root / 'data/system/ct1105-usb-110-org.ct1105.remotekeys.tv').touch()
+        (self.root / 'data/system/ct1105-usb-111-org.ct1105.remotekeys.tv').touch()
+        (self.root / 'data/system/ct1105-usb-113-org.ct1105.tvsettings.diet').touch()
         (self.root / 'active-org.ct1105.remotekeys.tv').write_text('old remote')
         fail = self.root / 'fail-settings'
         fail.touch()

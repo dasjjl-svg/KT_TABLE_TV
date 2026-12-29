@@ -2,10 +2,13 @@
 /*
  * CT1105-SB (HiSilicon Hi3798CV200) 4-Core Frame-Parallel FFmpeg NEON Codec2 Decoder
  *
- * Implements:
+ * Automatic VDEC selection for unprotected single-picture 1080p inputs.
+ * Codec2 names and standard graphic layout remain unchanged. A HAL-wide
+ * reservation bounds CMA pressure when another app opens a second codec.
+ * Software implementations:
  *   - c2.ct1105.avc.decoder  (AV_CODEC_ID_H264, 4-thread FF_THREAD_FRAME | FF_THREAD_SLICE)
  *   - c2.ct1105.hevc.decoder (continuous VDEC for supported Main streams, FFmpeg fallback)
- *   - c2.ct1105.vp8.decoder  (AV_CODEC_ID_VP8,  4-thread FF_THREAD_FRAME, full loop filter)
+ *   - c2.ct1105.vp8.decoder  (live VDEC or AV_CODEC_ID_VP8, 4-thread FF_THREAD_FRAME)
  *   - c2.ct1105.vp9.decoder  (AV_CODEC_ID_VP9,  4-thread FF_THREAD_FRAME | FF_THREAD_SLICE)
  *
  * Optimizations for 4x Cortex-A53 @ 1.596 GHz + Hi3798CV200 VDP V0 NV12 CMA underlay:
@@ -63,6 +66,11 @@ extern "C" {
 
 #include "ct1105_yuv420.h"
 #include "ct1105_hevc_vdec.h"
+#include "avc/session.h"
+#include "submit_worker.h"
+#include <type_traits>
+#include "vp8/session.h"
+#include "vp9/async/session.h"
 #include "ct1105_vdec_yuv.h"
 
 extern "C" ::C2ComponentFactory* CreateCt1105IttiamAvcFactory(
@@ -294,6 +302,37 @@ public:
         }
     }
 
+    // Use the same worker already running for FFmpeg. Only the caller
+    // starts/ends DMA read access, after both disjoint strip ranges finish.
+    bool runTileCopy(const uint8_t* tiled, const C2PlanarLayout& layout,
+                      uint8_t* dstY, uint8_t* dstU, uint8_t* dstV, int width, int height,
+                      unsigned codedW = 0, unsigned codedH = 0) {
+        if (height < 64) return false;
+        const unsigned totalStrips = (static_cast<unsigned>(height) + 15u) / 16u;
+        const unsigned midStrip = totalStrips / 2u;
+        if (midStrip == 0u)
+            return ct1105::copyVdec420(tiled, layout, dstY, dstU, dstV, width, height,
+                                       0u, totalStrips, codedW, codedH);
+        uint64_t ticket;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (!mRunning)
+                return ct1105::copyVdec420(tiled, layout, dstY, dstU, dstV, width, height,
+                                           0u, totalStrips, codedW, codedH);
+            mJob = Job{.srcY=tiled, .layout=&layout, .dstY=dstY, .dstU=dstU, .dstV=dstV,
+                       .width=width, .height=height, .rowStart=static_cast<int>(midStrip),
+                       .rowEnd=static_cast<int>(totalStrips), .codedW=codedW, .codedH=codedH,
+                       .fromTile=true};
+            ticket = ++mSubmittedTicket;
+        }
+        mCvWork.notify_one();
+        bool upper = ct1105::copyVdec420(tiled, layout, dstY, dstU, dstV, width, height,
+                                         0u, midStrip, codedW, codedH);
+        std::unique_lock<std::mutex> lock(mMutex);
+        mCvDone.wait(lock, [&]() { return mCompletedTicket >= ticket; });
+        return upper && mLastResult;
+    }
+
     bool runParallelYuv420(const uint8_t* srcY, size_t sy,
                            const uint8_t* srcU, size_t su,
                            const uint8_t* srcV, size_t sv,
@@ -364,6 +403,9 @@ private:
         int height = 0;
         int rowStart = 0;
         int rowEnd = 0;
+        unsigned codedW = 0;
+        unsigned codedH = 0;
+        bool fromTile = false;
     };
 
     void threadLoop() {
@@ -375,11 +417,17 @@ private:
             {
                 std::unique_lock<std::mutex> lock(mMutex);
                 mCvWork.wait(lock, [&]() { return mStop || mSubmittedTicket > seenTicket; });
-                if (mStop) return;
+                if (mStop && mSubmittedTicket == seenTicket) return;
                 job = mJob;
                 ticket = mSubmittedTicket;
             }
-            const bool ok = ct1105::copyYuv420SliceTo420(
+            const bool ok = job.fromTile
+                ? ct1105::copyVdec420(job.srcY, *job.layout, job.dstY, job.dstU, job.dstV,
+                                     job.width, job.height,
+                                     static_cast<unsigned>(job.rowStart),
+                                     static_cast<unsigned>(job.rowEnd),
+                                     job.codedW, job.codedH)
+                : ct1105::copyYuv420SliceTo420(
                 job.srcY, job.sy, job.srcU, job.su, job.srcV, job.sv,
                 *job.layout, job.dstY, job.dstU, job.dstV,
                 job.width, job.height, job.rowStart, job.rowEnd);
@@ -752,6 +800,28 @@ private:
     std::shared_ptr<C2StreamPixelFormatInfo::output> mPixelFormat;
 };
 
+// One contiguous decoding workspace per process. Do not hold a mutex
+// across Codec2 calls (process/flush/release may run on different threads).
+class VdecReservation {
+    inline static std::atomic_flag busy = ATOMIC_FLAG_INIT;
+    bool held = false;
+public:
+    VdecReservation() = default;
+    VdecReservation(const VdecReservation&) = delete;
+    VdecReservation& operator=(const VdecReservation&) = delete;
+    bool acquire() {
+        if (!held) held = !busy.test_and_set(std::memory_order_acquire);
+        return held;
+    }
+    void release() {
+        if (held) {
+            busy.clear(std::memory_order_release);
+            held = false;
+        }
+    }
+    ~VdecReservation() { release(); }
+};
+
 class Ct1105FfmpegDec : public SimpleC2Component {
 public:
     Ct1105FfmpegDec(const char* name,
@@ -906,7 +976,7 @@ public:
             const int64_t timestampUs =
                 static_cast<int64_t>(work->input.ordinal.timestamp.peekull());
             observeInputTimestamp(timestampUs);
-            if (!mVdec) updateSkipLoopFilterPolicy();
+            if (!mVdec && !mAvcVdec && !mVp9Vdec && !mVp8Vdec) updateSkipLoopFilterPolicy();
 
             const bool hw = tryVdec(inData, inSize, currentIndex, timestampUs, pool, work, isEos);
             const bool ok = hw || submitInputPacket(
@@ -1130,90 +1200,211 @@ private:
     }
 
     void resetVdec() {
+        if (mOverlaps) ALOGI("%s overlapped submissions=%u", codecKindLabel(mKind), mOverlaps);
+        mSubmit.reset();
+        mOverlaps = 0;
         if (mVdec) ALOGI("HEVC VDEC closed, submitted=%u", mVdec->submitted);
+        if (mAvcVdec) ALOGI("AVC VDEC closed, submitted=%u retries=%u gaps=%u",
+                              mAvcVdec->submitted, mAvcVdec->retried, mAvcVdec->gaps);
+        if (mVp8Vdec) ALOGI("VP8 VDEC closed, submitted=%u queued=%u", mVp8Vdec->completed, mVp8Vdec->submitted);
+        if (mVp9Vdec) ALOGI("VP9 VDEC closed, submitted=%u queued=%u", mVp9Vdec->completed, mVp9Vdec->submitted);
+        mAvcVdec.reset();
         mVdec.reset();
+        mVp8Vdec.reset();
+        mVp9Vdec.reset();
+        mReservation.release();
         mVdecTried = false;
     }
 
-    void outputVdec(const std::shared_ptr<C2BlockPool>& pool,
+    void displayVdec(const ct1105_vdh::HardwareFrame& out, const std::shared_ptr<C2BlockPool>& pool,
+                     const std::unique_ptr<C2Work>& currentWork, bool isEos) {
+        AVFrame frame{};
+        frame.pts = out.pts;
+        frame.width = static_cast<int>(out.width);
+        frame.height = static_cast<int>(out.height);
+        frame.format = AV_PIX_FMT_NONE;
+        frame.color_range = out.color.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+        frame.color_primaries = static_cast<AVColorPrimaries>(out.color.primaries);
+        frame.color_trc = static_cast<AVColorTransferCharacteristic>(out.color.transfer);
+        frame.colorspace = static_cast<AVColorSpace>(out.color.coeffs);
+        deliverDecodedFrame(&frame, pool, currentWork, isEos, &out);
+    }
+
+    template<class Session>
+    void outputVdec(std::unique_ptr<Session>& active, const std::shared_ptr<C2BlockPool>& pool,
                     const std::unique_ptr<C2Work>& currentWork, bool isEos, bool drain) {
-        ct1105_vdh::HardwareFrame out;
-        while (mVdec && mVdec->pop(out, drain)) {
-            AVFrame frame{};
-            frame.pts = out.pts;
-            frame.width = 1920;
-            frame.height = 1080;
-            frame.format = AV_PIX_FMT_NONE;
-            frame.color_range = out.color.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
-            frame.color_primaries = static_cast<AVColorPrimaries>(out.color.primaries);
-            frame.color_trc = static_cast<AVColorTransferCharacteristic>(out.color.transfer);
-            frame.colorspace = static_cast<AVColorSpace>(out.color.coeffs);
-            deliverDecodedFrame(&frame, pool, currentWork, isEos, &out);
+        if constexpr (std::is_same_v<Session, ct1105_vdh::Vp9Session>) {
+            uint64_t emptyIdx = 0;
+            while (active && active->takeEmptyIndex(emptyIdx)) {
+                completeEmptyByIndex(emptyIdx, currentWork, isEos);
+            }
         }
+        ct1105_vdh::HardwareFrame out;
+        while (active && active->pop(out, drain)) {
+            displayVdec(out, pool, currentWork, isEos);
+        }
+        if constexpr (std::is_same_v<Session, ct1105_vdh::Vp9Session>) {
+            uint64_t emptyIdx = 0;
+            while (active && active->takeEmptyIndex(emptyIdx)) {
+                completeEmptyByIndex(emptyIdx, currentWork, isEos);
+            }
+        }
+    }
+
+    // Pop in presentation order. Keep the slots pinned across both readers
+    // (display and VDEC reference access). A free non-reference slot proves
+    // the next decode can have a distinct destination even for B pictures.
+    template<class Session>
+    bool pushVdec(Session& active, const uint8_t* data, size_t size, uint64_t index,
+                  int64_t pts, const std::shared_ptr<C2BlockPool>& pool,
+                  const std::unique_ptr<C2Work>& work, bool eos, bool pipeline) {
+        auto push = [&] { return active.push(data, size, index, pts); };
+        if constexpr (!std::is_same_v<Session, ct1105_vdh::Vp9Session> &&
+                      !std::is_same_v<Session, ct1105_vdh::Vp8Session>) {
+            if (pipeline) {
+                struct Batch {
+                    std::array<ct1105_vdh::HardwareFrame, 3> frames{};
+                    size_t begin = 0, end = 0;
+                    ~Batch() {
+                        for (size_t i = begin; i < end; ++i) frames[i].slot->pending = false;
+                    }
+                } batch;
+                while (batch.end < batch.frames.size() && active.pop(batch.frames[batch.end], false))
+                    batch.frames[batch.end++].slot->pending = true;
+                while (batch.begin < batch.end && !active.hasSpare()) {
+                    auto& frame = batch.frames[batch.begin];
+                    displayVdec(frame, pool, work, eos);
+                    frame.slot->pending = false;
+                    ++batch.begin;
+                }
+                if (batch.begin < batch.end) {
+                    ++mOverlaps;
+                    return mSubmit->overlap(push, [&] {
+                        for (size_t i = batch.begin; i < batch.end; ++i)
+                            displayVdec(batch.frames[i], pool, work, eos);
+                    });
+                }
+            }
+        }
+        return push();
     }
 
     bool tryVdec(const uint8_t* data, size_t size, uint64_t index, int64_t pts,
                  const std::shared_ptr<C2BlockPool>& pool,
                  const std::unique_ptr<C2Work>& work, bool eos) {
-        if (!CT1105_HAS_HEVC_MN || mKind != CodecKind::Hevc || (mVdecTried && !mVdec)) {
-            return false;
-        }
+        if (mKind == CodecKind::Vp8)
+            return trySession(mVp8Vdec, data, size, index, pts, pool, work, eos);
+        if (mKind == CodecKind::Vp9)
+            return trySession(mVp9Vdec, data, size, index, pts, pool, work, eos);
+        if (mKind == CodecKind::Avc)
+            return trySession(mAvcVdec, data, size, index, pts, pool, work, eos);
+        if (mKind == CodecKind::Hevc)
+            return trySession(mVdec, data, size, index, pts, pool, work, eos);
+        return false;
+    }
+
+    template<class Session>
+    bool trySession(std::unique_ptr<Session>& active, const uint8_t* data, size_t size, uint64_t index, int64_t pts,
+                 const std::shared_ptr<C2BlockPool>& pool,
+                 const std::unique_ptr<C2Work>& work, bool eos) {
+        if (mVdecTried && !active) return false;
+        const bool avc = mKind == CodecKind::Avc;
         // SimpleC2Component finishes pending work immediately, but sends the
         // current work only after process() returns. Release a complete POC
         // batch on the following call so all its indices are pending.
-        if (mVdec) outputVdec(pool, work, eos, false);
+        const bool nextIdr = active && ((avc && ct1105_vdh::AvcSession::beginsIdr(data, size)) ||
+                                        (mKind == CodecKind::Hevc && ct1105_vdh::HevcSession::beginsIdr(data, size)));
+        const bool pipeline = active && mSubmit && !eos && !nextIdr && mPendingCsd.empty();
+        if (active && !pipeline) outputVdec(active, pool, work, eos, nextIdr);
         const bool first = !mVdecTried;
         mVdecTried = true;
-        if (first && (mWidth != 1920 || mHeight != 1080 ||
-                !::android::base::GetBoolProperty("persist.ct1105.c2.hevc_vdec", true))) {
-            return false;
+        constexpr bool web = std::is_same_v<Session, ct1105_vdh::Vp9Session> ||
+                             std::is_same_v<Session, ct1105_vdh::Vp8Session>;
+        if (first) {
+            const char* property = avc ? "persist.ct1105.c2.avc_vdec" :
+                mKind == CodecKind::Vp9 ? "persist.ct1105.c2.vp9_vdec" :
+                mKind == CodecKind::Vp8 ? "persist.ct1105.c2.vp8_vdec" : "persist.ct1105.c2.hevc_vdec";
+            if (mWidth > 1920u || mHeight > 1080u ||
+                ::android::base::GetBoolProperty("debug.ct1105.c2.force_sw", false) ||
+                !::android::base::GetBoolProperty(property, true)) {
+                ALOGI("%s software selected, %ux%u or hardware disabled",
+                      codecKindLabel(mKind),mWidth,mHeight);
+                return false;
+            }
         }
         try {
-            if (first) mVdec = std::make_unique<ct1105_vdh::HevcSession>();
+            // The packet remains unchanged on fallback. In particular a VP8/9
+            // access unit is raw frame data, never an Annex B byte stream.
             std::vector<uint8_t> au;
-            const bool prepend = first && mCtx->extradata_size > 0;
-            const uint8_t* config = prepend ? mCtx->extradata : mPendingCsd.data();
-            size_t configSize = prepend ? mCtx->extradata_size : mPendingCsd.size();
-            if (!hasAnnexBStartCode(data, size) || size > 2*1024*1024 ||
-                    configSize > 2*1024*1024 - size ||
-                    (configSize && !hasAnnexBStartCode(config, configSize))) {
-                throw std::runtime_error("expected Annex B HEVC");
+            if constexpr (web) {
+                if (first && !Session::supports(data,size))
+                    throw std::runtime_error("unsupported VP8/9 keyframe");
+            } else {
+                const bool prepend = first && mCtx->extradata_size > 0;
+                const uint8_t* config = prepend ? mCtx->extradata : mPendingCsd.data();
+                const size_t configSize = prepend ? mCtx->extradata_size : mPendingCsd.size();
+                if (!hasAnnexBStartCode(data, size) || size > kMinInputBufferSize ||
+                    configSize > kMinInputBufferSize - size ||
+                    (configSize && !hasAnnexBStartCode(config, configSize)))
+                    throw std::runtime_error("expected bounded Annex B video");
+                if (configSize) {
+                    au.reserve(size + configSize);
+                    au.insert(au.end(), config, config + configSize);
+                    au.insert(au.end(), data, data + size);
+                    data = au.data();
+                    size = au.size();
+                }
             }
-            if (configSize) {
-                au.reserve(size + configSize);
-                au.insert(au.end(), config, config + configSize);
-                au.insert(au.end(), data, data + size);
-                data = au.data();
-                size = au.size();
+            if (first) {
+                if (!mReservation.acquire()) throw std::runtime_error("VDEC in use");
+                active = std::make_unique<Session>();
+                if constexpr (!web) {
+                    try { mSubmit = std::make_unique<ct1105_vdh::SubmitWorker>(); }
+                    catch (const std::exception&) { ALOGW("Using serial VDEC submission"); }
+                }
             }
-            if (!mVdec->push(data, size, index, pts)) {
+            if (!pushVdec(*active, data, size, index, pts, pool, work, eos, pipeline)) {
                 if (!eos) fillEmptyWork(work);
                 return true;
             }
             mPendingCsd.clear();
         } catch (const std::exception& e) {
-            auto prior = std::move(mVdec);
-            ALOGW("HEVC VDEC -> FFmpeg after %u submissions: %s",
-                  prior ? prior->submitted : 0, e.what());
-            updateSkipLoopFilterPolicy();
-            if (prior && prior->submitted) {
-                // Rebuild CPU references from the last random access point. Only emit
-                // pictures still waiting for display. Completed work must never repeat.
-                auto csd = std::move(mPendingCsd);
-                mPendingCsd.clear();
-                for (const auto& p : prior->history) {
-                    bool send = prior->pendingIndex(p.index);
-                    if (!submitInputPacket(p.data.data(), p.data.size(), p.index, p.pts,
-                                           pool, work, eos, !send) && send)
-                        completeEmptyByIndex(p.index, work, eos);
-                    receiveAvailableFrames(pool, work, eos);
-                }
-                mPendingCsd = std::move(csd);
-            }
+            recoverVdec(active, e, pool, work, eos);
             return false;
         }
-        if (first) ALOGI("HEVC VDEC active, 1920x1080 Main, continuous context");
+        // A VP8/9 push decodes the previous packet, already pending in C2.
+        // Complete it now, before parsing the next input can reuse its DPB slot.
+        if constexpr (web) outputVdec(active, pool, work, eos, false);
+        if (first) ALOGI("%s VDEC active, configured=%ux%u, C03 multires continuous context",
+                         codecKindLabel(mKind), mWidth, mHeight);
         return true;
+    }
+
+    template<class Session>
+    void recoverVdec(std::unique_ptr<Session>& active, const std::exception& e,
+                     const std::shared_ptr<C2BlockPool>& pool,
+                     const std::unique_ptr<C2Work>& work, bool eos) {
+        mSubmit.reset();
+        auto prior = std::move(active);
+        ALOGW("%s VDEC -> FFmpeg after %u submissions: %s", codecKindLabel(mKind),
+              prior ? prior->submitted : 0, e.what());
+        updateSkipLoopFilterPolicy();
+        if (prior && prior->submitted) {
+            // Rebuild CPU references from the last random access point. Only emit
+            // pictures still waiting for display. Completed work must never repeat.
+            auto csd = std::move(mPendingCsd);
+            mPendingCsd.clear();
+            for (const auto& p : prior->history) {
+                bool send = prior->pendingIndex(p.index);
+                if (!submitInputPacket(p.data.data(), p.data.size(), p.index, p.pts,
+                                       pool, work, eos, !send) && send)
+                    completeEmptyByIndex(p.index, work, eos);
+                receiveAvailableFrames(pool, work, eos);
+            }
+            mPendingCsd = std::move(csd);
+        }
+        prior.reset();
+        mReservation.release();
     }
 
     bool submitInputPacket(const uint8_t* data, size_t size,
@@ -1421,14 +1612,15 @@ private:
                         auto& tile = hw->slot->tile;
                         try {
                             tile.sync(DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
-                            copied = ct1105::copyVdec420(tile.data, layout, dstY, dstU, dstV,
-                                                        mWidth, mHeight);
+                            copied = mYuvWorker.runTileCopy(tile.data, layout, dstY, dstU, dstV,
+                                                             mWidth, mHeight,
+                                                             hw->codedWidth, hw->codedHeight);
                             tile.sync(DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
                         } catch (const std::exception& e) {
-                            ALOGE("HEVC VDEC output sync failed: %s", e.what());
+                            ALOGE("%s VDEC output sync failed: %s", codecKindLabel(mKind), e.what());
                             copied = false;
                         }
-                        if (!copied) ALOGE("HEVC VDEC graphic output copy failed");
+                        if (!copied) ALOGE("%s VDEC graphic output copy failed", codecKindLabel(mKind));
                     }
                     break;
                 case AV_PIX_FMT_YUV420P:
@@ -1598,8 +1790,28 @@ private:
             return C2_OMITTED;
         }
 
-        if (mVdec) {
-            outputVdec(pool, currentWork, drainMode == DRAIN_COMPONENT_WITH_EOS, true);
+        // The final packet can fail in parser, entropy, submission or completion.
+        // Recover it with its exact original timestamp and flush software below.
+        if (mVp8Vdec) {
+            try {
+                mVp8Vdec->finish();
+            } catch (const std::exception& e) {
+                recoverVdec(mVp8Vdec, e, pool, currentWork, drainMode == DRAIN_COMPONENT_WITH_EOS);
+            }
+        }
+        if (mVp9Vdec) {
+            try {
+                mVp9Vdec->finish();
+            } catch (const std::exception& e) {
+                recoverVdec(mVp9Vdec, e, pool, currentWork, drainMode == DRAIN_COMPONENT_WITH_EOS);
+            }
+        }
+        if (mVdec || mAvcVdec || mVp9Vdec || mVp8Vdec) {
+            const bool eos = drainMode == DRAIN_COMPONENT_WITH_EOS;
+            if (mAvcVdec) outputVdec(mAvcVdec, pool, currentWork, eos, true);
+            else if (mVp8Vdec) outputVdec(mVp8Vdec, pool, currentWork, eos, true);
+            else if (mVp9Vdec) outputVdec(mVp9Vdec, pool, currentWork, eos, true);
+            else outputVdec(mVdec, pool, currentWork, eos, true);
             resetVdec();
         } else if (mCtx && avcodec_is_open(mCtx)) {
             (void)avcodec_send_packet(mCtx, nullptr);
@@ -1620,7 +1832,13 @@ private:
     AVCodecID mCodecId;
     uint32_t mMaxOutputDelay;
     const AVCodec* mCodec = nullptr;
+    VdecReservation mReservation;
+    std::unique_ptr<ct1105_vdh::Vp8Session> mVp8Vdec;
+    std::unique_ptr<ct1105_vdh::Vp9Session> mVp9Vdec;
     std::unique_ptr<ct1105_vdh::HevcSession> mVdec;
+    std::unique_ptr<ct1105_vdh::AvcSession> mAvcVdec;
+    std::unique_ptr<ct1105_vdh::SubmitWorker> mSubmit;
+    uint32_t mOverlaps = 0;
     bool mVdecTried = false;
     AVCodecContext* mCtx = nullptr;
     AVPacket* mPacket = nullptr;
@@ -1716,7 +1934,8 @@ extern "C" ::C2ComponentFactory* CreateCt1105Vp8Factory(
 extern "C" ::C2ComponentFactory* CreateCt1105Vp9Factory(
     const std::shared_ptr<C2ReflectorHelper>& helper) {
     if (!::android::base::GetBoolProperty("persist.ct1105.c2.ffmpeg", true) ||
-        !::android::base::GetBoolProperty("persist.ct1105.c2.ffmpeg_vp9", false)) {
+        !::android::base::GetBoolProperty("persist.ct1105.c2.ffmpeg_vp9", true) ||
+        !::android::base::GetBoolProperty("persist.ct1105.c2.vp9_vdec", true)) {
         return CreateCt1105LibvpxVp9Factory(helper);
     }
     return new ::android::Ct1105FfmpegDecFactory(

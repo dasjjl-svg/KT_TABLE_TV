@@ -8,10 +8,15 @@ import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
+import java.io.BufferedReader;
+import java.io.FileReader;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * HomePanelApp owns the CT1105-SB QBS Multiband Audio DSP state across reboots.
@@ -30,6 +35,11 @@ final class SoundTuner {
     private static final String KEY_INVERT_R = "qbs_invert_r";
     static final Mode DEFAULT_MODE = Mode.FLAT;
     private static final int MIX = 0;
+    // The QBS and HiPQ helpers start together, often 15–20 s after the launcher.
+    // Stop polling after 70 s so older kernels can stay on the software effects.
+    private static final long[] RESTORE_RETRY_DELAYS_MS = {
+        2000L, 3000L, 3000L, 4000L, 4000L, 4000L, 5000L, 5000L, 10000L, 15000L, 15000L
+    };
 
     // Fallback curves in mB for CT1105 LVM bands: 60, 230, 910, 3600, 14000 Hz.
     enum Mode {
@@ -137,21 +147,47 @@ final class SoundTuner {
         }
     }
 
+    interface StatusReader {
+        String read() throws IOException;
+    }
+
+    private static String readKernelStatus() throws IOException {
+        try (BufferedReader in = new BufferedReader(
+                new FileReader("/sys/bus/platform/devices/snd_ct1105_aiao/qbs"))) {
+            return in.readLine();
+        }
+    }
+
+    // ct1105_aiao qbs_show. TX2_RUNNING is independent of DSP_ACTIVE.
+    private static final Pattern DRIVER_STATUS = Pattern.compile(
+            "mode=([0-9]+) \\([^)]+\\) bass_db_x2=(-?[0-9]+) treble_db_x2=(-?[0-9]+)"
+          + " vocal_db_x2=(-?[0-9]+) drc=([0-9]+) vol=([0-9]+)"
+          + " flags=0x([0-9a-fA-F]+) version=0x([0-9a-fA-F]+)");
+
     private final Context storage;
+    private final StatusReader status;
+    // Worker only. A pre-initialized DSP can be active before qbsd accepts writes.
+    private boolean kernelReadOnly;
     private final Handler worker;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile QbsClient.Transport transport;
     private Equalizer eq;
     private BassBoost bass;
     private LoudnessEnhancer loud;
-    private Result active = new Result(Mode.FLAT, 0, 0, 0, 50, true, false, null);
+    private int restoreGeneration;
+    private volatile Result active = new Result(Mode.FLAT, 0, 0, 0, 50, true, false, null);
 
     SoundTuner(Context storage, Handler worker) {
         this(storage, worker, QbsClient.LOCAL_SOCKET);
     }
 
     SoundTuner(Context storage, Handler worker, QbsClient.Transport transport) {
+        this(storage, worker, transport, SoundTuner::readKernelStatus);
+    }
+
+    SoundTuner(Context storage, Handler worker, QbsClient.Transport transport, StatusReader status) {
         this.storage = storage;
+        this.status = status;
         this.worker = worker;
         this.transport = transport == null ? QbsClient.LOCAL_SOCKET : transport;
     }
@@ -207,40 +243,55 @@ final class SoundTuner {
         ed.apply();
     }
 
+    private boolean helperConnected() {
+        return active.qbsKernelActive && !kernelReadOnly;
+    }
+
     void restore() {
         worker.post(() -> {
-            Config cfg = loadSavedConfig();
-            boolean ok = activate(cfg);
-            if (!active.qbsKernelActive || (!ok && cfg.mode != Mode.FLAT)) {
-                // During direct boot ct1105_qbsd or AudioFlinger effects may still be starting.
-                worker.postDelayed(() -> {
-                    Config latest = loadSavedConfig();
-                    if (!latest.mode.equals(cfg.mode)) return;
-                    if (!active.qbsKernelActive) {
-                        if (tryActivateKernel(latest) == KernelOutcome.APPLIED) return;
-                        if (latest.mode != Mode.FLAT && active.mode == Mode.FLAT) {
-                            activateFallback(latest);
-                        }
-                    }
-                }, 5000);
-            }
+            int generation = ++restoreGeneration;
+            activate(loadSavedConfig());
+            if (!helperConnected()) scheduleRestoreRetry(generation, 0);
         });
     }
+
+    private void scheduleRestoreRetry(int generation, int attempt) {
+        if (attempt >= RESTORE_RETRY_DELAYS_MS.length) return;
+        worker.postDelayed(() -> {
+            if (generation != restoreGeneration || helperConnected()) return;
+            // Changes made on the fallback backend, including custom trims and
+            // polarity, must supersede the values read when boot began.
+            recover(loadSavedConfig());
+            if (!helperConnected()) scheduleRestoreRetry(generation, attempt + 1);
+        }, RESTORE_RETRY_DELAYS_MS[attempt]);
+    }
+
+    void restoreIfDisconnected() {
+        worker.post(() -> {
+            if (!helperConnected()) tryActivateKernel(loadSavedConfig());
+        });
+    }
+
+    // The preview can run on a Binder thread. Never trigger an engine restore on focus.
+    Result previewSnapshot() { return active; }
 
     void current(Consumer<Result> callback) {
         worker.post(() -> {
             Config cfg = loadSavedConfig();
-            if (active.qbsKernelActive) {
-                if (!refreshKernel()) {
-                    activate(cfg);
-                }
-            } else if (tryActivateKernel(cfg) != KernelOutcome.APPLIED) {
-                if (cfg.mode != Mode.FLAT && !enabled(eq)) {
-                    activateFallback(cfg);
-                }
+            if (helperConnected()) {
+                if (!refreshKernel()) activate(cfg);
+            } else {
+                recover(cfg);
             }
             deliver(callback, active);
         });
+    }
+
+    private void recover(Config cfg) {
+        if (tryActivateKernel(cfg) == KernelOutcome.UNAVAILABLE
+                && (kernelReadOnly || (cfg.mode != Mode.FLAT && !enabled(eq)))) {
+            activateFallback(cfg);
+        }
     }
 
     void select(Mode mode, Consumer<Result> callback) {
@@ -284,14 +335,14 @@ final class SoundTuner {
             deliver(callback, active);
         } else {
             Result failure = active;
-            if (hadActive && (!previous.mode.equals(requested.mode) || active.qbsKernelActive)
+            if (hadActive && !kernelReadOnly && (!previous.mode.equals(requested.mode) || active.qbsKernelActive)
                     && activate(previous)) {
                 failure = new Result(active.mode, active.bassDbX2, active.trebleDbX2,
                         active.vocalDbX2, active.drcStrength, active.invertRight,
                         active.qbsKernelActive, "변경하지 못해 이전 모드를 유지합니다.");
                 active = failure;
             }
-            deliver(callback, failure);
+            deliver(callback, kernelReadOnly ? active : failure);
         }
     }
 
@@ -304,6 +355,7 @@ final class SoundTuner {
     private enum KernelOutcome {
         APPLIED,
         REJECTED,
+        READ_ONLY,
         UNAVAILABLE
     }
 
@@ -312,6 +364,7 @@ final class SoundTuner {
             QbsClient.State st = transport.send('?', 0);
             if (st == null || st.status != 0) return false;
             clear();
+            kernelReadOnly = false;
             active = stateToResult(st, null);
             return true;
         } catch (IOException | RuntimeException disconnected) {
@@ -325,10 +378,10 @@ final class SoundTuner {
                 cfg.vocalDbX2, cfg.drcStrength, flags);
         try {
             QbsClient.State st = transport.send('A', packed);
-            if (st == null) {
-                return KernelOutcome.UNAVAILABLE;
-            }
+            if (st == null) return helperUnavailable();
+            kernelReadOnly = false;
             if (st.status != 0) {
+                if ((st.flags & QbsClient.FLAG_DSP_ACTIVE) != 0) clear();
                 Log.w(TAG, "QBS helper rejected command: status=" + st.status);
                 active = stateToResult(st, "QBS 설정을 적용하지 못했습니다.");
                 return KernelOutcome.REJECTED;
@@ -341,11 +394,48 @@ final class SoundTuner {
                     + " treble=" + (active.trebleDbX2 * 0.5f) + "dB"
                     + " vocal=" + (active.vocalDbX2 * 0.5f) + "dB"
                     + " drc=" + active.drcStrength + "%"
-                    + " invR=" + active.invertRight);
+                    + " invR=" + active.invertRight
+                    + " elapsedMs=" + SystemClock.elapsedRealtime());
             return KernelOutcome.APPLIED;
         } catch (IOException | RuntimeException unavailable) {
+            return helperUnavailable();
+        }
+    }
+
+    // Only consult the driver after a failed helper request, on the same worker.
+    // A read-only snapshot is never an acknowledgement of a requested change.
+    private KernelOutcome helperUnavailable() {
+        QbsClient.State st;
+        try {
+            String line = status.read();
+            if (line == null) return KernelOutcome.UNAVAILABLE;
+            Matcher m = DRIVER_STATUS.matcher(line);
+            if (!m.matches()) return KernelOutcome.UNAVAILABLE;
+            st = new QbsClient.State(0, Integer.parseInt(m.group(1)),
+                    Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)),
+                    Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)),
+                    Integer.parseInt(m.group(6)), Integer.parseInt(m.group(7), 16),
+                    Integer.parseInt(m.group(8), 16));
+        } catch (IOException | SecurityException | NumberFormatException unavailable) {
             return KernelOutcome.UNAVAILABLE;
         }
+        if (st.version != QbsClient.STOCK_VERSION
+                || (st.flags & QbsClient.FLAG_DSP_ACTIVE) == 0
+                || st.mode <= Mode.FLAT.code || st.mode > Mode.CUSTOM.code
+                || st.bassDbX2 < QbsClient.TRIM_MIN || st.bassDbX2 > QbsClient.TRIM_MAX
+                || st.trebleDbX2 < QbsClient.TRIM_MIN || st.trebleDbX2 > QbsClient.TRIM_MAX
+                || st.vocalDbX2 < QbsClient.TRIM_MIN || st.vocalDbX2 > QbsClient.TRIM_MAX
+                || st.drcStrength > QbsClient.DRC_MAX || st.qbsVolume > QbsClient.VOL_MAX) {
+            return KernelOutcome.UNAVAILABLE;
+        }
+        clear();
+        active = stateToResult(st, "QBS 서비스에 연결하는 중입니다. 현재 설정을 유지합니다.");
+        if (!kernelReadOnly) {
+            Log.i(TAG, "Kernel QBS READ_ONLY: mode=" + active.mode
+                    + " elapsedMs=" + SystemClock.elapsedRealtime());
+        }
+        kernelReadOnly = true;
+        return KernelOutcome.READ_ONLY;
     }
 
     private static Result stateToResult(QbsClient.State st, String warning) {
@@ -358,7 +448,7 @@ final class SoundTuner {
     private boolean activate(Config cfg) {
         KernelOutcome k = tryActivateKernel(cfg);
         if (k == KernelOutcome.APPLIED) return true;
-        if (k == KernelOutcome.REJECTED) return false;
+        if (k != KernelOutcome.UNAVAILABLE) return false;
         return activateFallback(cfg);
     }
 
@@ -387,6 +477,7 @@ final class SoundTuner {
     }
 
     private boolean activateFallback(Config cfg) {
+        kernelReadOnly = false;
         clear();
         if (cfg.mode == Mode.FLAT) {
             active = new Result(Mode.FLAT, 0, 0, 0, 50, cfg.invertRight, false, null);

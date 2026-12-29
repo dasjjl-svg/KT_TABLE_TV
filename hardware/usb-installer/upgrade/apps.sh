@@ -5,7 +5,7 @@ apply_usb_app() (
     pkg=$1
     file=$2
     case "$pkg" in
-        org.ct1105.homepanel.tv|org.ct1105.tvsettings.diet) stamp=/data/system/ct1105-usb-113-$pkg ;;
+        org.ct1105.homepanel.tv|org.ct1105.remotekeys.tv|com.android.tv.settings|org.ct1105.tvsettings.diet) stamp=/data/system/ct1105-usb-114-$pkg ;;
         *) stamp=/data/system/ct1105-usb-111-$pkg ;;
     esac
     [ -f "$file" ] || exit 1

@@ -1,35 +1,7 @@
 package org.ct1105.remotekeys.tv;
 
 public final class RemotePolicyTest {
-    private static void keyboardCorners() {
-        CornerPolicy c = new CornerPolicy();
-        assert !c.showLower();
-        c.insets(false);
-        assert c.showLower();
-        c.keyboard(true);
-        c.insets(false); // Non-focusable header still reports no IME.
-        assert !c.showLower();
-        c.detach();
-        c.insets(false); // New header in the same keyboard session.
-        assert !c.showLower();
-        c.keyboard(false);
-        assert c.showLower();
-        c.keyboard(true);
-        c.insets(true);
-        c.keyboard(false);
-        assert !c.showLower(); // Wait for the IME exit animation.
-        c.insets(false);
-        assert c.showLower();
-        c.insets(true); // Other keyboards still use framework insets.
-        assert !c.showLower();
-        c.detach();
-        assert !c.showLower();
-        c.insets(false);
-        assert c.showLower();
-    }
-
     public static void main(String[] args) {
-        keyboardCorners();
         quickControls();
         RemotePolicy p = new RemotePolicy();
         String app = "org.smarttube.stable";

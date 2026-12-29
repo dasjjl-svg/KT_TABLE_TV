@@ -12,8 +12,9 @@ esac
 cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/bin/armv7a-linux-androideabi28-clang"
 out=${1:?Specify an output directory}
 mkdir -p "$out"
-for name in ct1105_usb_music ct1105_lcd_clock ct1105_hdmid ct1105_pqd ct1105_qbsd; do
+for name in ct1105_usb_music ct1105_lcd_clock ct1105_hdmid ct1105_pqd ct1105_qbsd ct1105_ird; do
     "$cc" -O2 -std=gnu11 -Wall -Wextra -Werror -Wl,-s -I"$headers" \
         "$here/$name.c" -llog -o "$out/$name"
 done
 cp "$here/start.sh" "$out/start.sh"
+"$cc" -O2 -std=gnu11 -Wall -Wextra -Werror -Wl,-s "$here/ct1105_ir.c" -o "$out/ct1105_ir"

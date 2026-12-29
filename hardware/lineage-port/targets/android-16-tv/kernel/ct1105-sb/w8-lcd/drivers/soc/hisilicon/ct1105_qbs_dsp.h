@@ -44,8 +44,9 @@ typedef uint64_t u64;
 
 #define QBS_ONE_Q27			0x08000000
 #define QBS_MAX_BLOCK_FRAMES		256
-#define QBS_COMP_BUF_LEN		2656
 #define QBS_COMP_DEFAULT_WIN		384
+/* At each call count < window and at most one block is appended. */
+#define QBS_COMP_BUF_LEN		(QBS_COMP_DEFAULT_WIN + QBS_MAX_BLOCK_FRAMES)
 #define QBS_COMP_DEFAULT_REL		10550
 #define QBS_COMP_ACTIVE_MODE		100
 #define QBS_SLEW_ALPHA			259101
@@ -59,6 +60,11 @@ typedef uint64_t u64;
 #define QBS_PREGAIN_TW_STOCK		0x0aab0d49
 #define QBS_RUN_B_INPUT_SCALE		0x00e5ca15
 #define QBS_LATENCY_FRAMES		432
+#define QBS_FADE_FRAMES			156  /* 3.25 ms bypass fade */
+#define QBS_PROBE_FRAMES		300  /* 6.25 ms observation window */
+#define QBS_BASS_FADE_FRAMES		(7 * QBS_PROBE_FRAMES) /* 43.75 ms */
+#define QBS_EQ_FADE_FRAMES		2048 /* Let new filters settle, 42.67 ms */
+#define QBS_WARMUP_FRAMES		(6 * QBS_PROBE_FRAMES) /* 37.5 ms under dry audio */
 
 /* Exact stock coef_qbs_Vol[0..100] @ 0xa0c65ea8 */
 static const s32 ct1105_coef_qbs_vol[101] = {
@@ -232,32 +238,60 @@ struct ct1105_qbs_inst {
 	s32 work_tw_r[QBS_MAX_BLOCK_FRAMES];
 };
 
-struct ct1105_qbs_ctx {
-	bool initialized;
-	s32 sample_rate;
-	s32 muted;
+/* Render state for one speaker path. Never place this on the kernel stack. */
+struct ct1105_qbs_path {
+	struct ct_qbs_state cfg;
 	s32 qbs_vol;
-	s32 saved_vol;
 	s32 genie_offset[2];
 	s32 slew_state[4]; /* [0]=L_WF, [1]=R_WF, [2]=L_TW, [3]=R_TW */
 	s32 pregain_wf_q27;
 	s32 pregain_tw_q27;
 	s32 post_eq2_coefs[20];
+	s32 voice_reduction_q16;
 	s32 latency_idx;
 	s16 latency_l[QBS_LATENCY_FRAMES];
 	s16 latency_r[QBS_LATENCY_FRAMES];
-	struct ct1105_qbs_inst inst[2];
-	struct ct_qbs_state cfg;
+	struct ct1105_qbs_inst inst;
+};
+
+struct ct1105_qbs_blend {
+	s64 xx, xy, yy;
+	s32 from, to, next_from, next_to;
+	s32 last, older, oldest;
+};
+
+struct ct1105_qbs_raw {
+	struct ct1105_qbs_blend band[2];
+	s64 power, changes;
+	bool bass;
+	bool armed;
+	int crossing;
+	int wait;
+	int prev_diff;
+};
+
+struct ct1105_qbs_ctx {
+	struct ct1105_qbs_raw raw;
+	bool initialized;
+	s32 sample_rate;
+	s32 muted;
+	s32 saved_vol;
+	struct ct_qbs_state cfg; /* Most recent request, including during a fade. */
+	struct ct1105_qbs_path live;
+	struct ct1105_qbs_inst hdmi;
+	struct ct1105_qbs_path outgoing;
+	s16 mix_from[QBS_MAX_BLOCK_FRAMES * 2];
+	s16 mix_to[QBS_MAX_BLOCK_FRAMES * 2];
+	int fade_left;
+	bool playing;
+	bool last_nonzero;
+	bool pending;
 };
 
 /* Matches ARMv7: lsr lo, lo, #27 ; orr res, lo, hi, lsl #5 */
 static inline s32 ct1105_qbs_shr27_s64(s64 v)
 {
-	u64 u = (u64)v;
-	u32 lo = (u32)u;
-	u32 hi = (u32)(u >> 32);
-
-	return (s32)((lo >> 27) | (hi << 5));
+	return (s32)((u64)v >> 27);
 }
 
 static inline s32 ct1105_qbs_mul_q27(s32 a, s32 b)
@@ -265,46 +299,48 @@ static inline s32 ct1105_qbs_mul_q27(s32 a, s32 b)
 	return ct1105_qbs_shr27_s64((s64)a * (s64)b);
 }
 
-/* Bit-exact QBS_Biquad @ 0xa0baee4c */
-static inline void ct1105_qbs_biquad(s32 *buf, s32 *state, const s32 *coef,
-				     int frames, int num_stages)
+/*
+ * Bit-exact QBS_Biquad @ 0xa0baee4c. Interleave independent left and
+ * right accumulators so the filter feedback can overlap. Coefficients
+ * are shared, histories and Q27 truncation stay per channel.
+ */
+static inline void ct1105_qbs_biquad_pair(s32 *left, s32 *right,
+					 s32 *ls, s32 *rs,
+					 const s32 *c, int frames, int stages)
 {
-	int s, i;
+	int i;
 
-	if (num_stages <= 0)
-		return;
+	for (; stages > 0; --stages, ls += 4, rs += 4, c += 5) {
+		s32 l1 = ls[0], l2 = ls[1], yl1 = ls[2], yl2 = ls[3];
+		s32 r1 = rs[0], r2 = rs[1], yr1 = rs[2], yr2 = rs[3];
+		s32 b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4];
 
-	for (s = 0; s < num_stages; ++s, state += 4, coef += 5) {
-		s32 x1 = state[0];
-		s32 x2 = state[1];
-		s32 y1 = state[2];
-		s32 y2 = state[3];
-		s32 b0 = coef[0];
-		s32 b1 = coef[1];
-		s32 b2 = coef[2];
-		s32 a1 = coef[3];
-		s32 a2 = coef[4];
+		for (i = 0; i < frames; ++i) {
+			s32 l = left[i], r = right[i];
+			s64 al = (s64)b0 * l + (s64)b1 * l1 + (s64)b2 * l2;
+			s64 ar = (s64)b0 * r + (s64)b1 * r1 + (s64)b2 * r2;
 
-		if (frames > 0) {
-			for (i = 0; i < frames; ++i) {
-				s32 x0 = buf[i];
-				s64 acc = (s64)x0 * (s64)b0;
-
-				acc += (s64)b1 * (s64)x1;
-				acc += (s64)b2 * (s64)x2;
-				acc += (s64)a1 * (s64)y1;
-				acc += (s64)a2 * (s64)y2;
-				y2 = y1;
-				x2 = x1;
-				y1 = ct1105_qbs_shr27_s64(acc);
-				x1 = x0;
-				buf[i] = y1;
-			}
+			al += (s64)a1 * yl1;
+			ar += (s64)a1 * yr1;
+			al += (s64)a2 * yl2;
+			ar += (s64)a2 * yr2;
+			l2 = l1;
+			l1 = l;
+			yl2 = yl1;
+			r2 = r1;
+			r1 = r;
+			yr2 = yr1;
+			left[i] = yl1 = ct1105_qbs_shr27_s64(al);
+			right[i] = yr1 = ct1105_qbs_shr27_s64(ar);
 		}
-		state[0] = x1;
-		state[1] = x2;
-		state[2] = y1;
-		state[3] = y2;
+		ls[0] = l1;
+		ls[1] = l2;
+		ls[2] = yl1;
+		ls[3] = yl2;
+		rs[0] = r1;
+		rs[1] = r2;
+		rs[2] = yr1;
+		rs[3] = yr2;
 	}
 }
 
@@ -351,23 +387,6 @@ static inline void ct1105_qbs_2x1_mixer(s32 *in_out_a, const s32 *in_b,
 
 		in_out_a[i] = ct1105_qbs_shr27_s64(acc);
 	}
-}
-
-/* Bit-exact adiFunc_Xover2 @ 0xa0baf108 */
-static inline void ct1105_qbs_xover2(s32 *wf_buf, s32 *tw_buf,
-				     s32 *lp_state, s32 *hp_state,
-				     const s32 *xover_coef, int frames)
-{
-	s32 gain = xover_coef[0];
-
-	if (frames > 0)
-		memcpy(tw_buf, wf_buf, (size_t)frames * sizeof(s32));
-
-	ct1105_qbs_biquad(wf_buf, lp_state, &xover_coef[1], frames, 2);
-	ct1105_qbs_biquad(tw_buf, hp_state, &xover_coef[11], frames, 2);
-
-	if (frames > 0 && gain != QBS_ONE_Q27)
-		ct1105_qbs_fixed_gain(wf_buf, gain, frames);
 }
 
 /*
@@ -537,7 +556,7 @@ static inline void ct1105_qbs_comp_run(s32 *buf, struct ct1105_qbs_comp *c, int 
 /* Bit-exact QBS_Latency @ 0xa0baf618 (432 stereo frames = 9.0 ms @ 48 kHz) */
 static inline void ct1105_qbs_latency(struct ct1105_qbs_ctx *ctx, s16 *pcm, int frames)
 {
-	s32 idx = ctx->latency_idx;
+	s32 idx = ctx->live.latency_idx;
 	int i;
 
 	if (frames <= 0)
@@ -546,27 +565,27 @@ static inline void ct1105_qbs_latency(struct ct1105_qbs_ctx *ctx, s16 *pcm, int 
 	for (i = 0; i < frames; ++i) {
 		s16 in_l = pcm[2 * i];
 		s16 in_r = pcm[2 * i + 1];
-		s16 out_l = ctx->latency_l[idx];
-		s16 out_r = ctx->latency_r[idx];
+		s16 out_l = ctx->live.latency_l[idx];
+		s16 out_r = ctx->live.latency_r[idx];
 
-		ctx->latency_l[idx] = in_l;
-		ctx->latency_r[idx] = in_r;
+		ctx->live.latency_l[idx] = in_l;
+		ctx->live.latency_r[idx] = in_r;
 		idx++;
 		if (idx > (QBS_LATENCY_FRAMES - 1))
 			idx = 0;
 		pcm[2 * i] = out_l;
 		pcm[2 * i + 1] = out_r;
 	}
-	ctx->latency_idx = idx;
+	ctx->live.latency_idx = idx;
 }
 
 /* Bit-exact QBS_Clear @ 0xa0baf6a4 */
-static inline void ct1105_qbs_clear_instance(struct ct1105_qbs_ctx *ctx, int idx)
+static inline void ct1105_qbs_clear_filters(struct ct1105_qbs_ctx *ctx, int idx)
 {
-	struct ct1105_qbs_inst *in = &ctx->inst[idx & 1];
+	struct ct1105_qbs_inst *in = (idx & 1) ? &ctx->hdmi : &ctx->live.inst;
 	int ch;
 
-	memset(ctx->slew_state, 0, sizeof(ctx->slew_state));
+	memset(ctx->live.slew_state, 0, sizeof(ctx->live.slew_state));
 	memset(in->hpf_state, 0, sizeof(in->hpf_state));
 	memset(in->pre_eq1_state, 0, sizeof(in->pre_eq1_state));
 	memset(in->pre_eq_state, 0, sizeof(in->pre_eq_state));
@@ -578,9 +597,11 @@ static inline void ct1105_qbs_clear_instance(struct ct1105_qbs_ctx *ctx, int idx
 		ct1105_qbs_comp_clear(&in->comp_tw[ch]);
 		ct1105_qbs_comp_clear(&in->comp_post[ch]);
 	}
-	ctx->latency_idx = 0;
-	memset(ctx->latency_l, 0, sizeof(ctx->latency_l));
-	memset(ctx->latency_r, 0, sizeof(ctx->latency_r));
+	if (idx == 0)
+		ctx->live.voice_reduction_q16 = 0;
+	ctx->live.latency_idx = 0;
+	memset(ctx->live.latency_l, 0, sizeof(ctx->live.latency_l));
+	memset(ctx->live.latency_r, 0, sizeof(ctx->live.latency_r));
 }
 
 static inline void ct1105_qbs_set_volume(struct ct1105_qbs_ctx *ctx, s32 vol)
@@ -589,7 +610,7 @@ static inline void ct1105_qbs_set_volume(struct ct1105_qbs_ctx *ctx, s32 vol)
 		vol = 0;
 	else if (vol > 100)
 		vol = 100;
-	ctx->qbs_vol = vol;
+	ctx->live.qbs_vol = vol;
 }
 
 /* Bit-exact QBS_Set_Mute @ 0xa0baf218 */
@@ -600,7 +621,7 @@ static inline void ct1105_qbs_set_mute(struct ct1105_qbs_ctx *ctx, int mute)
 		return;
 	ctx->muted = mute;
 	if (mute) {
-		ctx->saved_vol = ctx->qbs_vol;
+		ctx->saved_vol = ctx->live.qbs_vol;
 		ct1105_qbs_set_volume(ctx, 0);
 	} else {
 		ct1105_qbs_set_volume(ctx, ctx->saved_vol);
@@ -614,11 +635,11 @@ static inline void ct1105_qbs_set_genie_music(struct ct1105_qbs_ctx *ctx, int en
 	s32 band_attack = (enable & 1) ? QBS_ATTACK_GENIE_BAND : QBS_ATTACK_TV;
 	int k, ch;
 
-	ctx->genie_offset[0] = QBS_GENIE_VOL_OFFSET;
-	ctx->genie_offset[1] = QBS_GENIE_VOL_OFFSET;
+	ctx->live.genie_offset[0] = QBS_GENIE_VOL_OFFSET;
+	ctx->live.genie_offset[1] = QBS_GENIE_VOL_OFFSET;
 
 	for (k = 0; k < 2; ++k) {
-		struct ct1105_qbs_inst *in = &ctx->inst[k];
+		struct ct1105_qbs_inst *in = k ? &ctx->hdmi : &ctx->live.inst;
 
 		for (ch = 0; ch < 2; ++ch) {
 			in->comp_wf[ch].threshold = thresh;
@@ -683,8 +704,6 @@ static inline void ct1105_qbs_apply_state(struct ct1105_qbs_ctx *ctx,
 					  const struct ct_qbs_state *req)
 {
 	struct ct_qbs_state s = *req;
-	s32 bass_trim, treble_trim, thresh, band_attack;
-	int enable_mode, k, ch;
 
 	if (s.mode >= CT_QBS_MODE_COUNT)
 		s.mode = CT_QBS_MODE_STOCK_TV;
@@ -707,6 +726,28 @@ static inline void ct1105_qbs_apply_state(struct ct1105_qbs_ctx *ctx,
 		s.flags |= CT_QBS_FLAG_SUB_HPF;
 
 	ctx->cfg = s;
+	ctx->pending = true;
+}
+
+/* All changes take effect between input blocks under the existing PCM lock. */
+static inline void ct1105_qbs_configure(struct ct1105_qbs_ctx *ctx)
+{
+	struct ct_qbs_state s = ctx->cfg;
+	s32 bass_trim, treble_trim, thresh, band_attack;
+	int enable_mode, k, ch;
+
+	ctx->pending = false;
+	if (s.mode == CT_QBS_MODE_BYPASS && ctx->live.cfg.mode != CT_QBS_MODE_BYPASS)
+		ct1105_qbs_clear_filters(ctx, 0);
+	if ((s.flags ^ ctx->live.cfg.flags) & CT_QBS_FLAG_STOCK_LATENCY) {
+		ctx->live.latency_idx = 0;
+		memset(ctx->live.latency_l, 0, sizeof(ctx->live.latency_l));
+		memset(ctx->live.latency_r, 0, sizeof(ctx->live.latency_r));
+	}
+	if (s.mode != CT_QBS_MODE_CLEAR_VOICE)
+		ctx->live.voice_reduction_q16 = 0;
+
+	ctx->live.cfg = s;
 	if (!ctx->muted)
 		ct1105_qbs_set_volume(ctx, (s32)s.qbs_volume);
 	else
@@ -714,45 +755,38 @@ static inline void ct1105_qbs_apply_state(struct ct1105_qbs_ctx *ctx,
 
 	bass_trim = ct1105_qbs_trim_q27[s.bass_db_x2 - CT_QBS_TRIM_MIN];
 	treble_trim = ct1105_qbs_trim_q27[s.treble_db_x2 - CT_QBS_TRIM_MIN];
-	ctx->pregain_wf_q27 = (s.bass_db_x2 == 0) ? QBS_PREGAIN_WF_STOCK :
+	ctx->live.pregain_wf_q27 = (s.bass_db_x2 == 0) ? QBS_PREGAIN_WF_STOCK :
 			      ct1105_qbs_mul_q27(QBS_PREGAIN_WF_STOCK, bass_trim);
-	ctx->pregain_tw_q27 = (s.treble_db_x2 == 0) ? QBS_PREGAIN_TW_STOCK :
+	ctx->live.pregain_tw_q27 = (s.treble_db_x2 == 0) ? QBS_PREGAIN_TW_STOCK :
 			      ct1105_qbs_mul_q27(QBS_PREGAIN_TW_STOCK, treble_trim);
 
-	memcpy(ctx->post_eq2_coefs, ct1105_adicoef_post_eq2, sizeof(ctx->post_eq2_coefs));
-	memcpy(&ctx->post_eq2_coefs[15],
+	memcpy(ctx->live.post_eq2_coefs, ct1105_adicoef_post_eq2, sizeof(ctx->live.post_eq2_coefs));
+	memcpy(&ctx->live.post_eq2_coefs[15],
 	       &ct1105_qbs_vocal_biquad[(s.vocal_db_x2 - CT_QBS_TRIM_MIN) * 5],
 	       5 * sizeof(s32));
 
-	if (s.mode == CT_QBS_MODE_STOCK_TV) {
-		ct1105_qbs_set_genie_music(ctx, 0);
-		for (k = 0; k < 2; ++k)
+	if (s.mode == CT_QBS_MODE_STOCK_TV || s.mode == CT_QBS_MODE_STOCK_MUSIC) {
+		ct1105_qbs_set_genie_music(ctx, s.mode == CT_QBS_MODE_STOCK_MUSIC);
+		for (k = 0; k < 2; ++k) {
+			struct ct1105_qbs_inst *in = k ? &ctx->hdmi : &ctx->live.inst;
+
 			for (ch = 0; ch < 2; ++ch) {
-				ctx->inst[k].comp_wf[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
-				ctx->inst[k].comp_tw[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
-				ctx->inst[k].comp_post[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
+				in->comp_wf[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
+				in->comp_tw[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
+				in->comp_post[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
 			}
-		return;
-	}
-	if (s.mode == CT_QBS_MODE_STOCK_MUSIC) {
-		ct1105_qbs_set_genie_music(ctx, 1);
-		for (k = 0; k < 2; ++k)
-			for (ch = 0; ch < 2; ++ch) {
-				ctx->inst[k].comp_wf[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
-				ctx->inst[k].comp_tw[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
-				ctx->inst[k].comp_post[ch].enable_mode = QBS_COMP_ACTIVE_MODE;
-			}
+		}
 		return;
 	}
 
-	ctx->genie_offset[0] = QBS_GENIE_VOL_OFFSET;
-	ctx->genie_offset[1] = QBS_GENIE_VOL_OFFSET;
+	ctx->live.genie_offset[0] = QBS_GENIE_VOL_OFFSET;
+	ctx->live.genie_offset[1] = QBS_GENIE_VOL_OFFSET;
 	enable_mode = (s.drc_strength == 0) ? 0 : QBS_COMP_ACTIVE_MODE;
 	thresh = ct1105_qbs_drc_thresh_q27[s.drc_strength];
 	band_attack = (s.drc_strength >= 65) ? QBS_ATTACK_GENIE_BAND : QBS_ATTACK_TV;
 
 	for (k = 0; k < 2; ++k) {
-		struct ct1105_qbs_inst *in = &ctx->inst[k];
+		struct ct1105_qbs_inst *in = k ? &ctx->hdmi : &ctx->live.inst;
 
 		for (ch = 0; ch < 2; ++ch) {
 			in->comp_wf[ch].enable_mode = enable_mode;
@@ -765,6 +799,19 @@ static inline void ct1105_qbs_apply_state(struct ct1105_qbs_ctx *ctx,
 			in->comp_tw[ch].attack_coef = band_attack;
 		}
 	}
+}
+
+/* PCM prepare starts a new stream. Do not blend in a previous stream. */
+static inline void ct1105_qbs_clear_instance(struct ct1105_qbs_ctx *ctx, int idx)
+{
+	if (idx == 0) {
+		ctx->playing = false;
+		ctx->last_nonzero = false;
+		ctx->fade_left = 0;
+		if (ctx->pending)
+			ct1105_qbs_configure(ctx);
+	}
+	ct1105_qbs_clear_filters(ctx, idx);
 }
 
 /* Bit-exact ini_QBS @ 0xa0bb00fc */
@@ -781,12 +828,12 @@ static inline void ct1105_qbs_init(struct ct1105_qbs_ctx *ctx)
 	ctx->muted = 0;
 	ct1105_qbs_set_volume(ctx, 100);
 	ctx->saved_vol = 100;
-	ctx->pregain_wf_q27 = QBS_PREGAIN_WF_STOCK;
-	ctx->pregain_tw_q27 = QBS_PREGAIN_TW_STOCK;
-	memcpy(ctx->post_eq2_coefs, ct1105_adicoef_post_eq2, sizeof(ctx->post_eq2_coefs));
+	ctx->live.pregain_wf_q27 = QBS_PREGAIN_WF_STOCK;
+	ctx->live.pregain_tw_q27 = QBS_PREGAIN_TW_STOCK;
+	memcpy(ctx->live.post_eq2_coefs, ct1105_adicoef_post_eq2, sizeof(ctx->live.post_eq2_coefs));
 
 	for (k = 0; k < 2; ++k) {
-		struct ct1105_qbs_inst *in = &ctx->inst[k];
+		struct ct1105_qbs_inst *in = k ? &ctx->hdmi : &ctx->live.inst;
 
 		for (ch = 0; ch < 2; ++ch) {
 			ct1105_qbs_comp_set(&in->comp_wf[ch], QBS_COMP_DEFAULT_WIN,
@@ -807,63 +854,64 @@ static inline void ct1105_qbs_init(struct ct1105_qbs_ctx *ctx)
 	def.flags = CT_QBS_DEFAULT_FLAGS;
 	def.version = CT_QBS_STOCK_VERSION;
 	ctx->cfg = def;
+	ctx->live.cfg = def;
 }
 
-/* Bit-exact QBS_Run @ 0xa0baf950 (frames <= QBS_MAX_BLOCK_FRAMES) */
-static inline void ct1105_qbs_run_core(struct ct1105_qbs_ctx *ctx, int frames, int inst_idx)
+/* The input EQ and crossover are identical for all modes with the same HPF. */
+static inline void ct1105_qbs_split(struct ct1105_qbs_path *ctx,
+				    struct ct1105_qbs_inst *in, int frames)
 {
-	struct ct1105_qbs_inst *in = &ctx->inst[inst_idx & 1];
-	bool use_sub_hpf = (ctx->cfg.flags & CT_QBS_FLAG_SUB_HPF) != 0;
-	s32 *l = in->work_l;
-	s32 *r = in->work_r;
-	s32 *tw_l = in->work_tw_l;
-	s32 *tw_r = in->work_tw_r;
+	s32 *l = in->work_l, *r = in->work_r;
+	s32 *tl = in->work_tw_l, *tr = in->work_tw_r;
 
-	/* Left channel */
-	if (use_sub_hpf)
-		ct1105_qbs_biquad(l, in->hpf_state[0], ct1105_adicoef_pre_hpf, frames, 1);
-	ct1105_qbs_biquad(l, in->pre_eq1_state[0], ct1105_adicoef_pre_eq1, frames, 3);
-	ct1105_qbs_biquad(l, in->pre_eq_state[0], ct1105_adicoef_pre_eq, frames, 9);
-	ct1105_qbs_xover2(l, tw_l, in->xover_lp_state[0], in->xover_hp_state[0],
-			  ct1105_adicoef_crossover, frames);
-	ct1105_qbs_fixed_gain(l, ctx->pregain_wf_q27, frames);
-	ct1105_qbs_fixed_gain(tw_l, ctx->pregain_tw_q27, frames);
-	if (inst_idx == 0) {
-		s32 vol_q27 = ct1105_coef_qbs_vol[ctx->qbs_vol];
+	if (ctx->cfg.flags & CT_QBS_FLAG_SUB_HPF)
+		ct1105_qbs_biquad_pair(l, r, in->hpf_state[0], in->hpf_state[1],
+				       ct1105_adicoef_pre_hpf, frames, 1);
+	ct1105_qbs_biquad_pair(l, r, in->pre_eq1_state[0], in->pre_eq1_state[1],
+			       ct1105_adicoef_pre_eq1, frames, 3);
+	ct1105_qbs_biquad_pair(l, r, in->pre_eq_state[0], in->pre_eq_state[1],
+			       ct1105_adicoef_pre_eq, frames, 9);
 
-		ct1105_qbs_fixed_gain_slew_offset(l, &ctx->slew_state[0],
-						  vol_q27, ctx->genie_offset[0], frames);
-		ct1105_qbs_fixed_gain_slew_offset(tw_l, &ctx->slew_state[2],
-						  vol_q27, ctx->genie_offset[0], frames);
+	/* adiFunc_Xover2 @ 0xa0baf108 */
+	memcpy(tl, l, (size_t)frames * sizeof(s32));
+	memcpy(tr, r, (size_t)frames * sizeof(s32));
+	ct1105_qbs_biquad_pair(l, r, in->xover_lp_state[0], in->xover_lp_state[1],
+			       ct1105_adicoef_crossover + 1, frames, 2);
+	ct1105_qbs_biquad_pair(tl, tr, in->xover_hp_state[0], in->xover_hp_state[1],
+			       ct1105_adicoef_crossover + 11, frames, 2);
+	if (ct1105_adicoef_crossover[0] != QBS_ONE_Q27) {
+		ct1105_qbs_fixed_gain(l, ct1105_adicoef_crossover[0], frames);
+		ct1105_qbs_fixed_gain(r, ct1105_adicoef_crossover[0], frames);
 	}
-	ct1105_qbs_comp_run(l, &in->comp_wf[0], frames);
-	ct1105_qbs_comp_run(tw_l, &in->comp_tw[0], frames);
-	ct1105_qbs_2x1_mixer(l, tw_l, QBS_ONE_Q27, QBS_ONE_Q27, frames);
-	ct1105_qbs_biquad(l, in->post_eq2_state[0], ctx->post_eq2_coefs, frames, 4);
-	ct1105_qbs_comp_run(l, &in->comp_post[0], frames);
+}
 
-	/* Right channel */
-	if (use_sub_hpf)
-		ct1105_qbs_biquad(r, in->hpf_state[1], ct1105_adicoef_pre_hpf, frames, 1);
-	ct1105_qbs_biquad(r, in->pre_eq1_state[1], ct1105_adicoef_pre_eq1, frames, 3);
-	ct1105_qbs_biquad(r, in->pre_eq_state[1], ct1105_adicoef_pre_eq, frames, 9);
-	ct1105_qbs_xover2(r, tw_r, in->xover_lp_state[1], in->xover_hp_state[1],
-			  ct1105_adicoef_crossover, frames);
-	ct1105_qbs_fixed_gain(r, ctx->pregain_wf_q27, frames);
-	ct1105_qbs_fixed_gain(tw_r, ctx->pregain_tw_q27, frames);
-	if (inst_idx == 0) {
-		s32 vol_q27 = ct1105_coef_qbs_vol[ctx->qbs_vol];
+static inline void ct1105_qbs_finish(struct ct1105_qbs_path *ctx,
+				     struct ct1105_qbs_inst *in, int frames)
+{
+	int ch;
 
-		ct1105_qbs_fixed_gain_slew_offset(r, &ctx->slew_state[1],
-						  vol_q27, ctx->genie_offset[1], frames);
-		ct1105_qbs_fixed_gain_slew_offset(tw_r, &ctx->slew_state[3],
-						  vol_q27, ctx->genie_offset[1], frames);
+	for (ch = 0; ch < 2; ++ch) {
+		s32 *lo = ch ? in->work_r : in->work_l;
+		s32 *hi = ch ? in->work_tw_r : in->work_tw_l;
+
+		ct1105_qbs_fixed_gain(lo, ctx->pregain_wf_q27, frames);
+		ct1105_qbs_fixed_gain(hi, ctx->pregain_tw_q27, frames);
+		if (in == &ctx->inst) {
+			s32 vol_q27 = ct1105_coef_qbs_vol[ctx->qbs_vol];
+
+			ct1105_qbs_fixed_gain_slew_offset(lo, &ctx->slew_state[ch],
+							  vol_q27, ctx->genie_offset[ch], frames);
+			ct1105_qbs_fixed_gain_slew_offset(hi, &ctx->slew_state[ch + 2],
+							  vol_q27, ctx->genie_offset[ch], frames);
+		}
+		ct1105_qbs_comp_run(lo, &in->comp_wf[ch], frames);
+		ct1105_qbs_comp_run(hi, &in->comp_tw[ch], frames);
+		ct1105_qbs_2x1_mixer(lo, hi, QBS_ONE_Q27, QBS_ONE_Q27, frames);
 	}
-	ct1105_qbs_comp_run(r, &in->comp_wf[1], frames);
-	ct1105_qbs_comp_run(tw_r, &in->comp_tw[1], frames);
-	ct1105_qbs_2x1_mixer(r, tw_r, QBS_ONE_Q27, QBS_ONE_Q27, frames);
-	ct1105_qbs_biquad(r, in->post_eq2_state[1], ctx->post_eq2_coefs, frames, 4);
-	ct1105_qbs_comp_run(r, &in->comp_post[1], frames);
+	ct1105_qbs_biquad_pair(in->work_l, in->work_r, in->post_eq2_state[0],
+			       in->post_eq2_state[1], ctx->post_eq2_coefs, frames, 4);
+	for (ch = 0; ch < 2; ++ch)
+		ct1105_qbs_comp_run(ch ? in->work_r : in->work_l, &in->comp_post[ch], frames);
 }
 
 static inline s16 ct1105_qbs_sat_s16(s32 v)
@@ -876,79 +924,574 @@ static inline s16 ct1105_qbs_sat_s16(s32 v)
 }
 
 /*
- * Bit-exact QBS_run_A @ 0xa0bb02e0 (ADAC / Built-in Speaker path), chunked
- * safely into <= 256-frame blocks for arbitrary ALSA DMA period sizes.
- * Supports distinct src_pcm / dst_pcm (or in-place src_pcm == dst_pcm) so
- * callers writing into non-cacheable DMA rings never read back from dst_pcm.
+ * The extra speech EQ can overshoot before the stock compressor attacks.
+ * Above 30000, map the stereo peak through a soft knee approaching 32500.
+ * Both channels share one immediate gain reduction. Release by 1/1024
+ * per frame (~21 ms at 48 kHz), rounding up so unity is reached exactly.
+ * Inputs here are s32 >> 12, so absolute values and limit << 16 fit s32.
  */
-static inline void ct1105_qbs_process_s16_to(struct ct1105_qbs_ctx *ctx,
-					     const s16 *src_pcm, s16 *dst_pcm,
-					     int total_frames)
+static inline void ct1105_qbs_limit_voice(struct ct1105_qbs_path *ctx,
+					  s32 *left, s32 *right)
 {
-	struct ct1105_qbs_inst *in;
-	bool invert_r, use_latency;
+	const s32 knee = 30000, room = 2500;
+	const s32 unity = 1 << 16;
+	s32 l = *left < 0 ? -*left : *left;
+	s32 r = *right < 0 ? -*right : *right;
+	s32 peak = l > r ? l : r;
+	s32 reduction = ctx->voice_reduction_q16;
 
-	if (!ctx->initialized)
-		ct1105_qbs_init(ctx);
-	if (total_frames <= 0)
-		return;
-	if (ctx->cfg.mode == CT_QBS_MODE_BYPASS) {
-		if (dst_pcm != src_pcm)
-			memcpy(dst_pcm, src_pcm,
-			       (size_t)total_frames * 2U * sizeof(s16));
-		return;
+	reduction -= (reduction + 1023) >> 10;
+	if (peak > knee) {
+		s32 limit = knee + room - (room * room) / (room + peak - knee);
+		s32 needed = unity - (limit << 16) / peak;
+
+		if (needed > reduction)
+			reduction = needed;
+	}
+	ctx->voice_reduction_q16 = reduction;
+	if (reduction) {
+		s32 gain = unity - reduction;
+
+		*left = (s32)(((s64)*left * gain) / unity);
+		*right = (s32)(((s64)*right * gain) / unity);
+	}
+}
+
+static inline void ct1105_qbs_load_bands(struct ct1105_qbs_path *ctx, const s16 *src, int n)
+{
+	struct ct1105_qbs_inst *in = &ctx->inst;
+	int i;
+
+	for (i = 0; i < n; ++i) {
+		in->work_l[i] = (s32)src[2 * i] * 4096;
+		in->work_r[i] = (s32)src[2 * i + 1] * 4096;
+	}
+	ct1105_qbs_split(ctx, in, n);
+}
+
+static inline void ct1105_qbs_output(struct ct1105_qbs_path *ctx, s16 *dst_pcm, int n)
+{
+	struct ct1105_qbs_inst *in = &ctx->inst;
+	bool invert_r = (ctx->cfg.flags & CT_QBS_FLAG_INVERT_R) != 0;
+	bool use_latency = (ctx->cfg.flags & CT_QBS_FLAG_STOCK_LATENCY) != 0;
+	s32 idx = ctx->latency_idx;
+	int i;
+
+	ct1105_qbs_finish(ctx, in, n);
+	for (i = 0; i < n; ++i) {
+		s32 raw_l = in->work_l[i] >> 12;
+		s32 raw_r = in->work_r[i] >> 12;
+		s16 out_l, out_r;
+
+		if (invert_r)
+			raw_r = -raw_r;
+		if (ctx->cfg.mode == CT_QBS_MODE_CLEAR_VOICE)
+			ct1105_qbs_limit_voice(ctx, &raw_l, &raw_r);
+		out_l = ct1105_qbs_sat_s16(raw_l);
+		out_r = ct1105_qbs_sat_s16(raw_r);
+
+		if (use_latency) {
+			s16 del_l = ctx->latency_l[idx];
+			s16 del_r = ctx->latency_r[idx];
+
+			ctx->latency_l[idx] = out_l;
+			ctx->latency_r[idx] = out_r;
+			idx++;
+			if (idx > (QBS_LATENCY_FRAMES - 1))
+				idx = 0;
+			out_l = del_l;
+			out_r = del_r;
+		}
+		dst_pcm[2 * i] = out_l;
+		dst_pcm[2 * i + 1] = out_r;
 	}
 
-	in = &ctx->inst[0];
-	invert_r = (ctx->cfg.flags & CT_QBS_FLAG_INVERT_R) != 0;
-	use_latency = (ctx->cfg.flags & CT_QBS_FLAG_STOCK_LATENCY) != 0;
+	if (use_latency)
+		ctx->latency_idx = idx;
+}
 
+/* QBS_run_A accepts distinct or in-place buffers and never reads DMA output. */
+static inline void ct1105_qbs_render(struct ct1105_qbs_path *ctx,
+				     const s16 *src_pcm, s16 *dst_pcm,
+				     int total_frames)
+{
+	if (ctx->cfg.mode == CT_QBS_MODE_BYPASS) {
+		if (dst_pcm != src_pcm)
+			memcpy(dst_pcm, src_pcm, (size_t)total_frames * 2U * sizeof(s16));
+		return;
+	}
 	while (total_frames > 0) {
 		int n = (total_frames > QBS_MAX_BLOCK_FRAMES) ?
 			QBS_MAX_BLOCK_FRAMES : total_frames;
-		s32 idx = ctx->latency_idx;
-		int i;
 
-		for (i = 0; i < n; ++i) {
-			in->work_l[i] = (s32)src_pcm[2 * i] << 12;
-			in->work_r[i] = (s32)src_pcm[2 * i + 1] << 12;
-		}
-
-		ct1105_qbs_run_core(ctx, n, 0);
-
-		for (i = 0; i < n; ++i) {
-			s32 raw_l = in->work_l[i] >> 12;
-			s32 raw_r = in->work_r[i] >> 12;
-			s16 out_l, out_r;
-
-			if (invert_r)
-				raw_r = -raw_r;
-			out_l = ct1105_qbs_sat_s16(raw_l);
-			out_r = ct1105_qbs_sat_s16(raw_r);
-
-			if (use_latency) {
-				s16 del_l = ctx->latency_l[idx];
-				s16 del_r = ctx->latency_r[idx];
-
-				ctx->latency_l[idx] = out_l;
-				ctx->latency_r[idx] = out_r;
-				idx++;
-				if (idx > (QBS_LATENCY_FRAMES - 1))
-					idx = 0;
-				out_l = del_l;
-				out_r = del_r;
-			}
-			dst_pcm[2 * i] = out_l;
-			dst_pcm[2 * i + 1] = out_r;
-		}
-
-		if (use_latency)
-			ctx->latency_idx = idx;
-
+		ct1105_qbs_load_bands(ctx, src_pcm, n);
+		ct1105_qbs_output(ctx, dst_pcm, n);
 		src_pcm += 2 * n;
 		dst_pcm += 2 * n;
 		total_frames -= n;
 	}
+}
+
+/* The two paths start from the same snapshot. Keep only the live front
+ * end advancing until this fade ends. Changes cannot interrupt a fade.
+ */
+static inline void ct1105_qbs_render_pair(struct ct1105_qbs_ctx *ctx, const s16 *src, int n)
+{
+	struct ct1105_qbs_inst *to = &ctx->live.inst;
+	struct ct1105_qbs_inst *from = &ctx->outgoing.inst;
+	size_t len = (size_t)n * sizeof(s32);
+
+	if (ctx->live.cfg.mode == CT_QBS_MODE_BYPASS ||
+	    ctx->outgoing.cfg.mode == CT_QBS_MODE_BYPASS ||
+	    ((ctx->live.cfg.flags ^ ctx->outgoing.cfg.flags) & CT_QBS_FLAG_SUB_HPF)) {
+		ct1105_qbs_render(&ctx->outgoing, src, ctx->mix_from, n);
+		ct1105_qbs_render(&ctx->live, src, ctx->mix_to, n);
+		return;
+	}
+
+	ct1105_qbs_load_bands(&ctx->live, src, n);
+	memcpy(from->work_l, to->work_l, len);
+	memcpy(from->work_r, to->work_r, len);
+	memcpy(from->work_tw_l, to->work_tw_l, len);
+	memcpy(from->work_tw_r, to->work_tw_r, len);
+	ct1105_qbs_output(&ctx->outgoing, ctx->mix_from, n);
+	ct1105_qbs_output(&ctx->live, ctx->mix_to, n);
+}
+
+/*
+ * When moving to stronger compression the band compressors need one
+ * window to settle. Dropping the final threshold at the same instant
+ * would measure the old peaks twice and keep both stages attenuated
+ * long after the fade. Ramp down only the incoming final threshold.
+ */
+static inline void ct1105_qbs_fade_block(struct ct1105_qbs_ctx *ctx,
+					 const s16 *src, int n)
+{
+	struct ct1105_qbs_comp *post = ctx->live.inst.comp_post;
+	s32 target = post[0].threshold;
+	s32 old = ctx->outgoing.inst.comp_post[0].threshold;
+	int left = ctx->fade_left;
+
+	if (ctx->live.cfg.flags & CT_QBS_FLAG_STOCK_LATENCY)
+		left -= QBS_LATENCY_FRAMES;
+	if (ctx->outgoing.cfg.mode != CT_QBS_MODE_BYPASS &&
+	    ctx->live.cfg.mode != CT_QBS_MODE_BYPASS && old > target &&
+	    left > QBS_EQ_FADE_FRAMES / 4 && post[0].enable_mode > 1) {
+		int remaining = left - QBS_EQ_FADE_FRAMES / 4;
+
+		if (remaining > QBS_EQ_FADE_FRAMES / 2)
+			remaining = QBS_EQ_FADE_FRAMES / 2;
+		post[0].threshold = target + (s64)(old - target) * remaining /
+					     (QBS_EQ_FADE_FRAMES / 2);
+		post[1].threshold = post[0].threshold;
+	}
+	ct1105_qbs_render_pair(ctx, src, n);
+	post[0].threshold = target;
+	post[1].threshold = target;
+}
+
+/*
+ * Short bypass fade, t = frame / 156. Keep the endpoints flat but
+ * spend less time near equal weights where opposite phases cancel.
+ * Blend cubic and quintic smoothstep before rounding once to Q16.
+ * The quintic weight 15/16 + t*(1-t)*(1-2*t)^2 stays in [15/16, 1].
+ * It keeps a small cubic contribution at the ends and midpoint.
+ * The final unity sample is handled by the unmixed path.
+ */
+static const u16 ct1105_qbs_raw_weight[QBS_FADE_FRAMES] = {
+	    0,     1,     3,     8,    15,    27,    43,    64,    91,   125,
+	  167,   216,   275,   342,   420,   509,   609,   720,   844,   980,
+	 1130,  1294,  1471,  1663,  1870,  2091,  2328,  2580,  2848,  3131,
+	 3431,  3746,  4077,  4424,  4787,  5166,  5560,  5971,  6397,  6838,
+	 7295,  7766,  8253,  8754,  9270,  9800, 10343, 10900, 11471, 12054,
+	12649, 13257, 13877, 14508, 15150, 15803, 16466, 17138, 17821, 18512,
+	19212, 19920, 20635, 21358, 22088, 22824, 23566, 24314, 25066, 25823,
+	26584, 27349, 28117, 28888, 29662, 30437, 31213, 31990, 32768, 33546,
+	34323, 35099, 35874, 36648, 37419, 38187, 38952, 39713, 40470, 41222,
+	41970, 42712, 43448, 44178, 44901, 45616, 46324, 47024, 47715, 48398,
+	49070, 49733, 50386, 51028, 51659, 52279, 52887, 53482, 54065, 54636,
+	55193, 55736, 56266, 56782, 57283, 57770, 58241, 58698, 59139, 59565,
+	59976, 60370, 60749, 61112, 61459, 61790, 62105, 62405, 62688, 62956,
+	63208, 63445, 63666, 63873, 64065, 64242, 64406, 64556, 64692, 64816,
+	64927, 65027, 65116, 65194, 65261, 65320, 65369, 65411, 65445, 65472,
+	65493, 65509, 65521, 65528, 65533, 65535,
+};
+
+/* Preset-to-preset changes retain the original cubic smoothstep. */
+static inline s32 ct1105_qbs_weight(int left, bool raw)
+{
+	int n = QBS_EQ_FADE_FRAMES;
+	int t = n - left;
+	s64 cube = (s64)n * n * n;
+
+	if (raw) {
+		if (left <= 0)
+			return 65536;
+		return left >= QBS_FADE_FRAMES ? 0 : ct1105_qbs_raw_weight[QBS_FADE_FRAMES - left];
+	}
+	if (t <= 0)
+		return 0;
+	return ((s64)t * t * (3 * n - 2 * t) * 65536 + cube / 2) / cube;
+}
+
+static inline s16 ct1105_qbs_mix(s16 from, s16 to, s32 weight)
+{
+	return (s16)(from + (((s64)(to - from) * weight + 32768) >> 16));
+}
+
+/* Floor square root for positive, bounded sums of 300 squared S16 samples.
+ * Only used at segment boundaries. No floating point in the audio path.
+ */
+static inline s32 ct1105_qbs_root(u64 value)
+{
+	u64 bit = 1ULL << 38;
+	u64 root = 0;
+
+	for (; bit; bit >>= 2) {
+		if (value >= root + bit) {
+			value -= root + bit;
+			root = (root >> 1) + bit;
+		} else {
+			root >>= 1;
+		}
+	}
+	return (s32)root;
+}
+
+#define QBS_BLEND_ONE 16384
+
+/*
+ * Q14 progress and headroom at the eight boundaries of the bass fade.
+ * Tune progress and attenuation together for phase cancellation. The
+ * incoming filter needs more early headroom while its state settles.
+ * Both channels share the schedule, independent of preset and input.
+ */
+struct ct1105_qbs_knot {
+	u16 progress;
+	u16 margin;
+};
+
+static const struct ct1105_qbs_knot ct1105_qbs_arc_knots[2][8] = {
+	{ /* QBS to bypass */
+		{ 0, 0 }, { 2712, 624 }, { 4896, 336 }, { 7064, 352 },
+		{ 9112, 392 }, { 11400, 304 }, { 13480, 472 }, { QBS_BLEND_ONE, 0 },
+	},
+	/* Bypass to QBS. Reserve extra headroom at the second boundary. */
+	{
+		{ 0, 0 }, { 2194, 495 }, { 4130, 1162 }, { 6345, 367 },
+		{ 8712, 698 }, { 10779, 383 }, { 12480, 650 }, { QBS_BLEND_ONE, 0 },
+	},
+};
+
+/*
+ * A line between two out-of-phase signals can run close to zero. For
+ * slowly varying PCM, take a circular arc between unit-energy signals
+ * instead. Evaluate its rational quadratic Bezier weights once per
+ * segment, using only the completed segment's norms and dot product.
+ * Each side uses its own level. Limit extrapolation near silence and
+ * opposite polarity. Keep a small margin at the middle of the arc.
+ */
+static inline void ct1105_qbs_arc(struct ct1105_qbs_blend *b, int end, bool entering)
+{
+	const struct ct1105_qbs_knot *knot = &ct1105_qbs_arc_knots[entering][end / QBS_PROBE_FRAMES];
+	const s32 one = QBS_BLEND_ONE;
+	s32 a = ct1105_qbs_root(b->xx);
+	s32 d = ct1105_qbs_root(b->yy);
+	s32 v = knot->progress;
+	s32 u = one - v;
+	s32 uv = u * v >> 14;
+	s32 c2, c, common, norm, level;
+	s32 x, y;
+
+	b->from = b->next_from;
+	b->to = b->next_to;
+	if (end == QBS_BASS_FADE_FRAMES || a < 128 || d < 128) {
+		x = u;
+		y = v;
+	} else {
+		/* cos(angle / 2)^2 = (1 + correlation) / 2. */
+		c2 = one / 2 + b->xy * (one / 2) / ((s64)a * d);
+		c = ct1105_qbs_root(ct1105_qbs_clamp_s32(c2, one / 8, one) * one);
+		common = uv * one / c;
+		norm = one - ((2 * uv * (one - c)) >> 14);
+		level = (one - knot->margin) * one / norm;
+		x = (((u * u >> 14) + common) * level) >> 14;
+		y = (((v * v >> 14) + common) * level) >> 14;
+		x = (s64)x * (u + (s64)v * d / a) >> 14;
+		y = (s64)y * (v + (s64)u * a / d) >> 14;
+	}
+	b->next_from = ct1105_qbs_clamp_s32(x, 0, 3 * one);
+	b->next_to = ct1105_qbs_clamp_s32(y, 0, 3 * one);
+	b->xx = b->xy = b->yy = 0;
+}
+
+/* Interpolate endpoint gains. Smooth rounding noise in the compensated
+ * section with a four-sample mean. Taper it out at both edges over 4 ms.
+ */
+static inline s16 ct1105_qbs_bass_sample(struct ct1105_qbs_blend *b,
+					 s32 x, s32 y, int pos, int left)
+{
+	const int n = QBS_PROBE_FRAMES;
+	int k = pos % n;
+	int edge = pos < left ? pos : left;
+	int ramp = 120 - edge;
+	/* Ease the first and last 2.5 ms with a zero endpoint slope.
+	 * Keep six fractional bits in the time offset and eight in the PCM.
+	 */
+	int bias = ramp > 0 ? 64 * edge * ramp * ramp / (120 * 120) : 0;
+	int dk = left < pos ? bias : -bias;
+	s32 g = b->from * (n - k) + b->next_from * k + (b->next_from - b->from) * dk / 64;
+	s32 h = b->to * (n - k) + b->next_to * k + (b->next_to - b->to) * dk / 64;
+	s32 z = ((s64)g * x + (s64)h * y) / (n * (QBS_BLEND_ONE / 256));
+	s32 filtered, peak;
+
+	if (!pos)
+		b->last = b->older = b->oldest = x * 256;
+	if (edge > 192)
+		edge = 192;
+	filtered = (z + (s64)(b->oldest + b->older + b->last - 3 * z) * edge / 768 + 128) >> 8;
+	b->oldest = b->older;
+	b->older = b->last;
+	b->last = z;
+
+	/* An unexpected loud transient may invalidate the previous power
+	 * estimate. Keep a soft knee above the larger endpoint sample.
+	 */
+	peak = filtered < 0 ? -filtered : filtered;
+	if (peak > 30000) {
+		s32 limit = ct1105_qbs_clamp_s32(x < 0 ? -x : x, 30000, 32767);
+		s32 room;
+
+		limit = ct1105_qbs_clamp_s32(y < 0 ? -y : y, limit, 32767);
+		if (peak > limit) {
+			room = 32767 - limit;
+			peak = limit + room * (peak - limit) / (room + peak - limit);
+			filtered = filtered < 0 ? -peak : peak;
+		}
+	}
+	return ct1105_qbs_sat_s16(filtered);
+}
+
+/* Use the last 6.25 ms of filter warmup (or the start of the outgoing
+ * path) to measure PCM roughness, with identical timing on both channels.
+ * Continue on the short fade for ordinary content.
+ */
+static inline void ct1105_qbs_raw_frame(struct ct1105_qbs_ctx *ctx,
+					const s16 *x, const s16 *y, s16 *dst)
+{
+	struct ct1105_qbs_raw *r = &ctx->raw;
+	bool entering = ctx->live.cfg.mode != CT_QBS_MODE_BYPASS;
+	int left = ctx->fade_left;
+	int pos = QBS_BASS_FADE_FRAMES - left;
+	int probe = left - QBS_FADE_FRAMES;
+	bool collect = !r->bass && probe > 0 && probe <= QBS_PROBE_FRAMES;
+	int ch;
+
+	/* Near opposite polarity there is no stable short arc. Start a
+	 * short fade as the paths converge. Require a fresh approach,
+	 * and bound the wait to one probe without reading ahead.
+	 */
+	if (r->wait) {
+		int c = r->crossing;
+		int d = (int)x[c] - y[c];
+		int delta = d - r->prev_diff;
+		bool approaching = (s64)d * delta < 0 &&
+			(d < 0 ? -d : d) <= 125 * (delta < 0 ? -delta : delta);
+
+		r->prev_diff = d;
+		if (!approaching)
+			r->armed = true;
+		if (r->armed && approaching)
+			r->wait = 0;
+		else {
+			--r->wait;
+			dst[0] = x[0];
+			dst[1] = x[1];
+			return;
+		}
+	}
+	for (ch = 0; ch < 2; ++ch) {
+		struct ct1105_qbs_blend *b = &r->band[ch];
+		s32 a = x[ch], d = y[ch];
+
+		if (collect || r->bass) {
+			b->xx += a * a;
+			b->yy += d * d;
+			b->xy += a * d;
+		}
+		if (collect) {
+			s32 sample = entering ? a : d;
+			s32 delta = sample - b->last;
+
+			if (probe < QBS_PROBE_FRAMES)
+				r->changes += (s64)delta * delta;
+			r->power += sample * sample;
+			b->last = sample;
+		}
+		if (r->bass)
+			dst[ch] = ct1105_qbs_bass_sample(b, a, d, pos, left);
+		else if (probe > 0)
+			dst[ch] = a;
+		else
+			dst[ch] = ct1105_qbs_mix(a, d, ct1105_qbs_weight(left, true));
+	}
+	--ctx->fade_left;
+	if (collect && probe == 1 && r->changes * 1024 < r->power) {
+		for (ch = 0; ch < 2; ++ch) {
+			struct ct1105_qbs_blend *b = &r->band[ch];
+			s64 norm = (s64)ct1105_qbs_root(b->xx) * ct1105_qbs_root(b->yy);
+
+			if (b->xy * 8 < -7 * norm) {
+				r->wait = QBS_PROBE_FRAMES;
+				r->crossing = ch;
+				r->prev_diff = (int)x[ch] - y[ch];
+				return;
+			}
+		}
+		r->bass = true;
+		ctx->fade_left = QBS_BASS_FADE_FRAMES;
+		for (ch = 0; ch < 2; ++ch)
+			r->band[ch].next_from = QBS_BLEND_ONE;
+	}
+	if (r->bass && ctx->fade_left && ctx->fade_left % QBS_PROBE_FRAMES == 0) {
+		int end = QBS_BASS_FADE_FRAMES - ctx->fade_left + QBS_PROBE_FRAMES;
+
+		for (ch = 0; ch < 2; ++ch)
+			ct1105_qbs_arc(&r->band[ch], end, entering);
+	}
+}
+
+/*
+ * Both paths consume the same new PCM. Only the outgoing path can see
+ * pre-bypass filter history. Coalesce requests until the fade completes
+ * so at most two paths run, even when the user cycles modes rapidly.
+ */
+static inline void ct1105_qbs_begin_change(struct ct1105_qbs_ctx *ctx,
+					   bool silent)
+{
+	if (!memcmp(&ctx->cfg, &ctx->live.cfg, sizeof(ctx->cfg))) {
+		ctx->pending = false;
+		return;
+	}
+	if (ctx->playing && !silent &&
+	    (ctx->live.cfg.mode != CT_QBS_MODE_BYPASS ||
+	     ctx->cfg.mode != CT_QBS_MODE_BYPASS)) {
+		if (ctx->live.cfg.mode == CT_QBS_MODE_BYPASS)
+			ctx->outgoing.cfg = ctx->live.cfg;
+		else
+			ctx->outgoing = ctx->live;
+		if (ctx->cfg.mode == CT_QBS_MODE_BYPASS ||
+		    ctx->live.cfg.mode == CT_QBS_MODE_BYPASS)
+			memset(&ctx->raw, 0, sizeof(ctx->raw));
+		if (ctx->cfg.mode == CT_QBS_MODE_BYPASS)
+			ctx->fade_left = QBS_PROBE_FRAMES + QBS_FADE_FRAMES;
+		else {
+			ctx->fade_left = ctx->live.cfg.mode == CT_QBS_MODE_BYPASS ?
+				QBS_WARMUP_FRAMES + QBS_FADE_FRAMES : QBS_EQ_FADE_FRAMES;
+			if (ctx->cfg.flags & CT_QBS_FLAG_STOCK_LATENCY)
+				ctx->fade_left += QBS_LATENCY_FRAMES;
+		}
+	}
+	ct1105_qbs_configure(ctx);
+	if (ctx->fade_left && ctx->outgoing.cfg.mode == CT_QBS_MODE_BYPASS) {
+		/*
+		 * An already running stream needs no cold-start attenuation.
+		 * Begin at unity gain, with fresh filters and delay lines.
+		 * Keep the normal gain slew and compressor attack active.
+		 */
+		int ch;
+
+		for (ch = 0; ch < 2; ++ch) {
+			ctx->live.inst.comp_wf[ch].env_gain = QBS_ONE_Q27;
+			ctx->live.inst.comp_tw[ch].env_gain = QBS_ONE_Q27;
+			ctx->live.inst.comp_post[ch].env_gain = QBS_ONE_Q27;
+		}
+	}
+}
+
+static inline void ct1105_qbs_process_frames(struct ct1105_qbs_ctx *ctx,
+					     const s16 *src, s16 *dst, int frames,
+					     const s16 *next_frame)
+{
+	bool audible, last;
+
+	if (!ctx->initialized)
+		ct1105_qbs_init(ctx);
+	if (frames <= 0)
+		return;
+
+	/* Capture the tail before rendering, since src and dst can alias. */
+	last = src[2 * frames - 2] || src[2 * frames - 1];
+	audible = last;
+	if (frames > 1)
+		audible |= src[2 * frames - 4] || src[2 * frames - 3];
+	else
+		audible |= ctx->last_nonzero;
+
+	if (!ctx->playing && !ctx->pending && !ctx->fade_left)
+		ctx->live.cfg = ctx->cfg;
+	while (frames > 0) {
+		int n = frames > QBS_MAX_BLOCK_FRAMES ? QBS_MAX_BLOCK_FRAMES : frames;
+		int i, count;
+
+		if (ctx->pending || ctx->fade_left) {
+			/*
+			 * A ring split can leave one frame in this chunk. Check
+			 * the next committed frame to distinguish a zero crossing
+			 * from digital silence. Never read past the ALSA producer.
+			 */
+			const s16 *next = n >= 2 ? src + 2 : next_frame;
+			bool silent = !(src[0] | src[1]) &&
+				(next ? !(next[0] | next[1]) : !ctx->last_nonzero);
+
+			if (silent && ctx->fade_left &&
+			    (ctx->cfg.mode == CT_QBS_MODE_BYPASS ||
+			     ctx->live.cfg.mode == CT_QBS_MODE_BYPASS ||
+			     ctx->outgoing.cfg.mode == CT_QBS_MODE_BYPASS))
+				ctx->fade_left = 0;
+			if (ctx->pending && !ctx->fade_left)
+				ct1105_qbs_begin_change(ctx, silent);
+		}
+		if (!ctx->fade_left) {
+			ct1105_qbs_render(&ctx->live, src, dst, frames);
+			break;
+		}
+
+		ct1105_qbs_fade_block(ctx, src, n);
+		if (ctx->live.cfg.mode == CT_QBS_MODE_BYPASS ||
+		    ctx->outgoing.cfg.mode == CT_QBS_MODE_BYPASS) {
+			for (count = 0; count < n && ctx->fade_left; ++count) {
+				int j = count * 2;
+
+				ct1105_qbs_raw_frame(ctx, ctx->mix_from + j,
+						      ctx->mix_to + j, dst + j);
+			}
+		} else {
+			count = n < ctx->fade_left ? n : ctx->fade_left;
+			for (i = 0; i < count; ++i) {
+				s32 w = ct1105_qbs_weight(ctx->fade_left - i, false);
+				int j = 2 * i;
+
+				dst[j] = ct1105_qbs_mix(ctx->mix_from[j], ctx->mix_to[j], w);
+				dst[j + 1] = ct1105_qbs_mix(ctx->mix_from[j + 1], ctx->mix_to[j + 1], w);
+			}
+			ctx->fade_left -= count;
+		}
+		if (n > count)
+			memcpy(dst + 2 * count, ctx->mix_to + 2 * count,
+			       (size_t)(n - count) * 2 * sizeof(*dst));
+		src += 2 * n;
+		dst += 2 * n;
+		frames -= n;
+	}
+	ctx->playing = audible;
+	ctx->last_nonzero = last;
+}
+
+static inline void ct1105_qbs_process_s16_to(struct ct1105_qbs_ctx *ctx,
+					     const s16 *src, s16 *dst, int frames)
+{
+	ct1105_qbs_process_frames(ctx, src, dst, frames, NULL);
 }
 
 static inline void ct1105_qbs_process_s16(struct ct1105_qbs_ctx *ctx,
@@ -968,7 +1511,9 @@ static inline void ct1105_qbs_process_run_b_s16(struct ct1105_qbs_ctx *ctx,
 	if (total_frames <= 0)
 		return;
 
-	in = &ctx->inst[1];
+	if (ctx->pending && !ctx->fade_left && !ctx->playing)
+		ct1105_qbs_configure(ctx);
+	in = &ctx->hdmi;
 	while (total_frames > 0) {
 		int n = (total_frames > QBS_MAX_BLOCK_FRAMES) ?
 			QBS_MAX_BLOCK_FRAMES : total_frames;
@@ -981,7 +1526,8 @@ static inline void ct1105_qbs_process_run_b_s16(struct ct1105_qbs_ctx *ctx,
 							   QBS_RUN_B_INPUT_SCALE);
 		}
 
-		ct1105_qbs_run_core(ctx, n, 1);
+		ct1105_qbs_split(&ctx->live, in, n);
+		ct1105_qbs_finish(&ctx->live, in, n);
 
 		for (i = 0; i < n; ++i) {
 			pcm[2 * i] = ct1105_qbs_sat_s16(in->work_l[i] >> 12);

@@ -173,6 +173,8 @@
 #define CT1105_VDEC_AUX_UPMSG		6U
 
 #define CT1105_VDEC_FEATURE_VP8_LIVE 8U
+#define CT1105_VDEC_FEATURE_MULTIRES 16U
+#define CT1105_VDEC_FEATURE_C03_STREAMS 32U
 #define CT1105_VDEC_VP8_MAX_PACKET  (2U * 1024U * 1024U)
 #define CT1105_VDEC_VP8_FRAME_BYTES (4U * 1024U * 1024U)
 struct ct1105_vdec_vp8_req {
@@ -188,6 +190,19 @@ struct ct1105_vdec_vp8_req {
     __u32 up[4];
 };
 #define CT1105_VDEC_IOC_SUBMIT_VP8 _IOWR('V', 0x08, struct ct1105_vdec_vp8_req)
+struct ct1105_vdec_vp8_v2_req {
+	__u64 packet_ptr;
+	__u32 bytes;
+	__s32 dst_fd;
+	__s32 ref_fds[3];
+	__u32 pic[25];
+	__u32 tokens[32]; /* up to 8 token partitions * 4 words stride (pic[64..95]) */
+	__u8 probs[2752];
+	__u32 out_vdh_state;
+	__u32 out_decoded_slices;
+	__u32 up[4];
+};
+#define CT1105_VDEC_IOC_SUBMIT_VP8_V2 _IOWR('V', 0x09, struct ct1105_vdec_vp8_v2_req)
 
 struct ct1105_vdec_caps {
 	__u32 hw_version;
@@ -290,18 +305,9 @@ static const u8 ct1105_row_map_uv[2][4][8] = {
 	},
 };
 
-struct ct1105_vdec_dev {
-	struct device *dev;
-	void __iomem *base;
-	void __iomem *crg;
-	int irq;
-	struct mutex hw_lock;
-	struct completion irq_done;
-	u32 last_int_state;
-	u32 last_vdh_state;
-	unsigned int active_contexts;
-	struct miscdevice misc;
-};
+#define VP8_GUARD 4096U
+#define VP8_INLINE (HALMEM_OFF_SAO_LEFT - HALMEM_OFF_SAO_TOP)
+#define VP8_LARGE (CT1105_VDEC_VP8_MAX_PACKET + VP8_GUARD)
 
 struct ct1105_pinned_dmabuf {
 	struct dma_buf *dmabuf;
@@ -312,6 +318,32 @@ struct ct1105_pinned_dmabuf {
 	bool borrowed;
 };
 
+/* One hardware slot: 12 owned cache entries + 16 references + 4 frame pins.
+ * A VP8 job instead uses at most four pins. No allocation on timeout.
+ */
+struct ct1105_vdec_stall {
+	struct ct1105_pinned_dmabuf pins[32];
+	enum dma_data_direction dir[32];
+	unsigned int count;
+	void *halmem, *large;
+	dma_addr_t halphys, large_phys;
+};
+
+struct ct1105_vdec_dev {
+	struct device *dev;
+	void __iomem *base;
+	void __iomem *crg;
+	int irq;
+	struct mutex hw_lock;
+	struct completion irq_done;
+	u32 last_int_state;
+	u32 last_vdh_state;
+	unsigned int active_contexts;
+	bool needs_reset;
+	struct ct1105_vdec_stall stall;
+	struct miscdevice misc;
+};
+
 struct ct1105_vdec_ctx {
 	struct ct1105_vdec_dev *vdec;
 	struct mutex ctx_lock;
@@ -319,6 +351,7 @@ struct ct1105_vdec_ctx {
 	dma_addr_t halmem_phys;
 	bool hw_acquired;
 	bool non_vp8, vp8_active, vp8_valid;
+	u32 vp8_w, vp8_h;
 	void *vp8_large;
 	dma_addr_t vp8_phys;
 
@@ -426,6 +459,11 @@ static int ct1105_vdec_glb_reset_locked(struct ct1105_vdec_dev *vdec)
 		udelay(30);
 	}
 
+	/* The caller gates the engine on failure. Keep reset asserted and
+	 * do not program the decoder until the controller acknowledges. */
+	if (i == 1000U)
+		return -ETIMEDOUT;
+
 	crg30 &= ~CRG30_VDH_ALL_SRST_REQ;
 	writel(crg30, vdec->crg + PERI_CRG30);
 
@@ -440,52 +478,159 @@ static int ct1105_vdec_glb_reset_locked(struct ct1105_vdec_dev *vdec)
 	writel(0xffffffffU, vdec->base + VDH_SMMU_INTCLR_NS);
 	writel(SCD_EMAR_ID_INIT_VAL, vdec->base + SCD_REG_EMAR_ID);
 
-	return (i < 1000U) ? 0 : -ETIMEDOUT;
+	return 0;
 }
 
-static int ct1105_vdec_power_on_locked(struct ct1105_vdec_dev *vdec)
+/*
+ * The decoder has a single command slot, shared across all contexts.
+ * hw_lock serializes this state. The dedicated IRQ is disabled and drained
+ * except while awaiting a submitted frame. Never issue VDH accesses off-clock.
+ */
+static void ct1105_vdec_unpin_dmabuf(struct ct1105_pinned_dmabuf *pin,
+				     enum dma_data_direction dir);
+
+static void ct1105_vdec_hold_pin(struct ct1105_vdec_stall *stall,
+				struct ct1105_pinned_dmabuf *pin,
+				enum dma_data_direction dir)
+{
+	if (!pin->dmabuf || pin->borrowed)
+		return;
+	stall->dir[stall->count] = dir;
+	stall->pins[stall->count++] = *pin;
+	memset(pin, 0, sizeof(*pin));
+}
+
+static void ct1105_vdec_hold_ctx(struct ct1105_vdec_ctx *ctx)
+{
+	struct ct1105_vdec_stall *stall = &ctx->vdec->stall;
+
+	/* Borrowed mappings are owned by the context's surface cache. */
+	while (ctx->surface_count)
+		ct1105_vdec_hold_pin(stall, &ctx->surfaces[--ctx->surface_count],
+				     DMA_BIDIRECTIONAL);
+	stall->halmem = ctx->halmem_virt;
+	stall->halphys = ctx->halmem_phys;
+	stall->large = ctx->vp8_large;
+	stall->large_phys = ctx->vp8_phys;
+	/* Retain hw_acquired for release() but require a new decoder context. */
+	ctx->halmem_virt = NULL;
+	ctx->vp8_large = NULL;
+	ctx->vp8_valid = false;
+}
+
+static void ct1105_vdec_reclaim_locked(struct ct1105_vdec_dev *vdec)
+{
+	struct ct1105_vdec_stall *stall = &vdec->stall;
+
+	if (!stall->halmem)
+		return;
+	while (stall->count) {
+		unsigned int i = --stall->count;
+
+		ct1105_vdec_unpin_dmabuf(&stall->pins[i], stall->dir[i]);
+	}
+	if (stall->large)
+		dma_free_coherent(vdec->dev, VP8_LARGE, stall->large, stall->large_phys);
+	dma_free_coherent(vdec->dev, HALMEM_TOTAL_BYTES, stall->halmem, stall->halphys);
+	memset(stall, 0, sizeof(*stall));
+}
+
+static void ct1105_vdec_gate_locked(struct ct1105_vdec_dev *vdec)
+{
+	u32 crg30 = readl(vdec->crg + PERI_CRG30);
+	u32 resets = CRG30_VDH_ALL_SRST_REQ | CRG30_VDH_SCD_SRST_REQ |
+		     CRG30_VDH_MFD_SRST_REQ;
+	u32 clocks = CRG30_VDH_CKEN | CRG30_VDHDSP_CKEN;
+
+	vdec->needs_reset = true;
+	writel((crg30 & ~clocks) | resets, vdec->crg + PERI_CRG30);
+	udelay(30);
+	if ((readl(vdec->crg + PERI_CRG30) & (clocks | resets)) != resets)
+		dev_err_ratelimited(vdec->dev, "VDH clock gate unconfirmed\n");
+}
+
+static int ct1105_vdec_start_locked(struct ct1105_vdec_dev *vdec)
 {
 	u32 crg30;
 	int ret;
 
-	if (vdec->active_contexts > 0U) {
-		vdec->active_contexts++;
+	if (vdec->active_contexts && !vdec->needs_reset)
 		return 0;
-	}
 
 	crg30 = readl(vdec->crg + PERI_CRG30);
 	crg30 = (crg30 & ~CRG30_OPEN_CLEAR_MASK) | CRG30_VDH_CKEN;
 	writel(crg30, vdec->crg + PERI_CRG30);
 	udelay(30);
-
 	ret = ct1105_vdec_glb_reset_locked(vdec);
 	if (ret) {
-		crg30 = readl(vdec->crg + PERI_CRG30) & ~CRG30_VDH_CKEN;
-		writel(crg30, vdec->crg + PERI_CRG30);
+		ct1105_vdec_gate_locked(vdec);
+		dev_err_ratelimited(vdec->dev, "VDH cold reset failed: %d\n", ret);
 		return ret;
 	}
-
-	vdec->active_contexts = 1U;
+	/* No new command or DMA release until ALL_RST_OK has been observed. */
+	ct1105_vdec_reclaim_locked(vdec);
+	vdec->needs_reset = false;
 	return 0;
+}
+
+static int ct1105_vdec_power_on_locked(struct ct1105_vdec_dev *vdec)
+{
+	int ret = ct1105_vdec_start_locked(vdec);
+
+	if (!ret)
+		vdec->active_contexts++;
+	return ret;
 }
 
 static void ct1105_vdec_power_off_locked(struct ct1105_vdec_dev *vdec)
 {
-	u32 crg30;
+	int ret;
 
-	if (vdec->active_contexts == 0U)
-		return;
-	vdec->active_contexts--;
-	if (vdec->active_contexts > 0U)
+	if (!vdec->active_contexts || --vdec->active_contexts)
 		return;
 
-	ct1105_vdec_glb_reset_locked(vdec);
-	crg30 = readl(vdec->crg + PERI_CRG30);
-	crg30 = (crg30 & ~(CRG30_VDH_CKEN | CRG30_VDHDSP_CKEN)) |
-		CRG30_VDH_ALL_SRST_REQ | CRG30_VDH_SCD_SRST_REQ |
-		CRG30_VDH_MFD_SRST_REQ;
-	writel(crg30, vdec->crg + PERI_CRG30);
-	udelay(30);
+	/* If the last session leaves a stalled frame, try once to release it.
+	 * A persistent fault retains at most one frame until a healthy open. */
+	if (vdec->needs_reset) {
+		if (!vdec->stall.halmem || ct1105_vdec_start_locked(vdec))
+			return;
+	} else {
+		ret = ct1105_vdec_glb_reset_locked(vdec);
+		if (ret)
+			dev_warn_ratelimited(vdec->dev, "VDH shutdown reset failed: %d\n", ret);
+	}
+	ct1105_vdec_gate_locked(vdec);
+}
+
+/* Called after disable_irq() has drained any in-flight handler. */
+static int ct1105_vdec_timeout_locked(struct ct1105_vdec_ctx *ctx)
+{
+	struct ct1105_vdec_dev *vdec = ctx->vdec;
+	int ret = ct1105_vdec_glb_reset_locked(vdec);
+
+	if (!ret)
+		return -ETIMEDOUT;
+	dev_err_ratelimited(vdec->dev, "VDH frame timed out, reset failed: %d\n", ret);
+	ct1105_vdec_gate_locked(vdec);
+	if (!ct1105_vdec_start_locked(vdec))
+		return -ETIMEDOUT;
+	/* Both reset attempts failed. The caller transfers all transient pins
+	 * before dropping hw_lock. No allocation is needed in the error path. */
+	ct1105_vdec_hold_ctx(ctx);
+	return -EIO;
+}
+
+static unsigned long ct1105_vdec_wait_locked(struct ct1105_vdec_dev *vdec)
+{
+	unsigned long rem;
+
+	enable_irq(vdec->irq);
+	rem = wait_for_completion_timeout(&vdec->irq_done,
+					  msecs_to_jiffies(VDEC_TIMEOUT_MS));
+	/* The handler takes no mutex. Wait for it to finish before resetting,
+	 * gating clocks, or reinitializing the completion for another frame. */
+	disable_irq(vdec->irq);
+	return rem;
 }
 
 static irqreturn_t ct1105_vdec_isr(int irq, void *data)
@@ -497,6 +642,11 @@ static irqreturn_t ct1105_vdec_isr(int irq, void *data)
 	if (!int_sta)
 		return IRQ_NONE;
 
+	/* Only the unmasked frame-done source can satisfy a wait. */
+	if (!(int_sta & BIT(0))) {
+		writel(int_sta, vdec->base + VDH_INT_STATE);
+		return IRQ_HANDLED;
+	}
 	vdec->last_int_state = int_sta;
 	vdec->last_vdh_state = readl_relaxed(vdec->base + VDH_STATE);
 	writel_relaxed(0xffffffffU, vdec->base + VDH_INT_MASK);
@@ -714,7 +864,12 @@ static void ct1105_vdec_patch_msgs(const struct ct1105_vdec_ctx *ctx,
 		}
 		break;
 
-	case CT1105_VDEC_STD_VP9:
+	case CT1105_VDEC_STD_VP9: {
+		u32 tstride = ALIGN(req->width, 256U);
+		u32 ah = ALIGN(req->height, 64U);
+		u32 sb_rows = DIV_ROUND_UP(req->height, 64U);
+		u32 head_inf = ALIGN(tstride, 512U) * sb_rows;
+
 		/* VP9 uses a dedicated 8 MiB current motion + workspace DMA-BUF.
 		 * Reserve 2 MiB motion, four 1 MiB top edges, 256 KiB left,
 		 * 64 KiB line storage, 512 KiB segmentation, 256 KiB sideband.
@@ -736,10 +891,10 @@ static void ct1105_vdec_patch_msgs(const struct ct1105_vdec_ctx *ctx,
 		pic_msg[43] = curr_pmv_phys + 0x600000;
 		/* Reference geometry derives from the same dimensions as dst. */
 		for (i = 0; i < 3; i++) {
-			pic_msg[50 + i] = 1920U | (1080U << 16);
-			pic_msg[54 + 3 * i] = 2048U * 16;
-			pic_msg[55 + 3 * i] = 2048U * 1088;
-			pic_msg[56 + 3 * i] = 4U * 17 * 512;
+			pic_msg[50 + i] = req->width | (req->height << 16);
+			pic_msg[54 + 3 * i] = tstride * 16U;
+			pic_msg[55 + 3 * i] = tstride * ah;
+			pic_msg[56 + 3 * i] = head_inf;
 		}
 		pic_msg[63] = first_slice;
 		for (i = 0; i < req->num_slices; i++) {
@@ -749,6 +904,7 @@ static void ct1105_vdec_patch_msgs(const struct ct1105_vdec_ctx *ctx,
 				   (first_slice + (i + 1U) * VDEC_VP9_TILE_BYTES) : 0U;
 		}
 		break;
+	}
 	}
 }
 
@@ -761,28 +917,38 @@ static int ct1105_vdec_alloc_ctx(struct ct1105_vdec_ctx *ctx)
 
 	if (ctx->halmem_virt)
 		return 0;
+	if (ctx->hw_acquired)
+		return -EIO; /* abandoned context, reopen after reset */
 
-	virt = dma_alloc_coherent(vdec->dev, HALMEM_TOTAL_BYTES, &phys, GFP_KERNEL);
-	if (!virt)
-		return -ENOMEM;
-
-	if ((u64)phys + HALMEM_TOTAL_BYTES > VDEC_MAX_CMA_PHYS) {
-		dma_free_coherent(vdec->dev, HALMEM_TOTAL_BYTES, virt, phys);
-		return -ERANGE;
-	}
-
+	/* Reclaim a previously stalled frame before requesting more CMA.
+	 * Otherwise a full pool can prevent even a healthy reset on reopen. */
 	mutex_lock(&vdec->hw_lock);
 	ret = ct1105_vdec_power_on_locked(vdec);
 	mutex_unlock(&vdec->hw_lock);
-	if (ret) {
-		dma_free_coherent(vdec->dev, HALMEM_TOTAL_BYTES, virt, phys);
+	if (ret)
 		return ret;
+
+	virt = dma_alloc_coherent(vdec->dev, HALMEM_TOTAL_BYTES, &phys, GFP_KERNEL);
+	if (!virt) {
+		ret = -ENOMEM;
+		goto out_power;
+	}
+	if ((u64)phys + HALMEM_TOTAL_BYTES > VDEC_MAX_CMA_PHYS) {
+		dma_free_coherent(vdec->dev, HALMEM_TOTAL_BYTES, virt, phys);
+		ret = -ERANGE;
+		goto out_power;
 	}
 
 	ctx->halmem_virt = virt;
 	ctx->halmem_phys = phys;
 	ctx->hw_acquired = true;
 	return 0;
+
+out_power:
+	mutex_lock(&vdec->hw_lock);
+	ct1105_vdec_power_off_locked(vdec);
+	mutex_unlock(&vdec->hw_lock);
+	return ret;
 }
 
 static int ct1105_vdec_detile_ioctl(struct ct1105_vdec_dev *vdec,
@@ -865,7 +1031,7 @@ err_put_src:
 	return ret;
 }
 
-/* First VP9 target: 1920x1080 profile 0, one tile row, 1/2/4 columns.
+/* VP9 profile 0, even dimensions 64x64..1920x1080, one tile row, 1/2/4 columns.
  * Restrict bitstream offsets, including 128 lookahead bits, to the mapped
  * DMA-BUF. No second data range, reference scaling, or 10-bit side planes.
  */
@@ -873,30 +1039,46 @@ static bool ct1105_vp9_layout(const struct ct1105_vdec_frame_req *r,
 			      const u32 *tiles, size_t bytes)
 {
 	const u32 *p = r->pic_msg_words;
+	u32 mi_cols, mi_rows, sb_cols, sb_rows;
 	u32 i, next = 0;
 
-	if (r->width != 1920 || r->height != 1080 || r->mb_or_ctb_minus1 != 509 ||
+	if (r->width < 64U || r->width > 1920U || (r->width & 1U) ||
+	    r->height < 64U || r->height > 1080U || (r->height & 1U))
+		return false;
+	mi_cols = DIV_ROUND_UP(r->width, 8U);
+	mi_rows = DIV_ROUND_UP(r->height, 8U);
+	sb_cols = DIV_ROUND_UP(r->width, 64U);
+	sb_rows = DIV_ROUND_UP(r->height, 64U);
+	if (r->mb_or_ctb_minus1 != sb_cols * sb_rows - 1U ||
 	    r->load_qmatrix || r->max_slcgrp_num != 3 || r->ref_pic_type ||
 	    r->ff_apt_en != 2 || r->curr_pmv_fd < 0 || r->curr_pmv_offset ||
 	    r->stream_offset || r->dst_y_offset ||
-	    r->col_pmv_fd >= 0 || p[2] != 0x008600ef || p[21] ||
+	    r->col_pmv_fd >= 0 ||
+	    p[2] != (((mi_rows - 1U) << 16) | (mi_cols - 1U)) ||
+	    (p[21] & ~0xfU) ||
+	    (p[23] & 0xf8000000U) || (p[24] & 0xf8000000U) ||
+	    (p[25] & 0xfffc0000U) || (p[28] & 0xff000000U) ||
 	    (p[0] & ~0x7fffU) || (p[0] & 0x60U) != 0x60U ||
-	    (r->num_slices != 1 && r->num_slices != 2 && r->num_slices != 4))
+	    (r->num_slices != 1 && r->num_slices != 2 && r->num_slices != 4) ||
+	    r->num_slices > sb_cols)
 		return false;
 	for (i = 0; i < r->num_slices; i++) {
 		const u32 *t = tiles + 320 * i;
-		u32 lo = 30 * i / r->num_slices;
-		u32 hi = 30 * (i + 1) / r->num_slices;
+		u32 lo = sb_cols * i / r->num_slices;
+		u32 hi = sb_cols * (i + 1) / r->num_slices;
 		u64 start = (u64)t[0] + t[1] / 8;
 		/* VP9 TILE_INFO.bit_len_0 is in bits. Charge the last partial
 		 * byte in full against both DMA size and tile separation. */
 		u64 end = start + DIV_ROUND_UP_ULL((u64)t[2], 8);
 
-		if ((t[0] & 15) || t[1] >= 128 || (t[1] & 7) ||
-		    t[2] <= 128 || t[3] || t[4] || t[5] ||
-		    (start & 255) || start < next || end + 1024 > bytes || t[6] != 16 ||
-		    t[7] != ((lo << 16) | (hi - 1)) || t[8] != 480 + hi - 1 ||
-		    t[9] != hi * 17 - 1 || t[10] != lo || t[11] != lo * 17)
+		if (hi <= lo || (t[0] & 15) || t[1] >= 128 || (t[1] & 7) ||
+		    !t[2] || t[3] || t[4] || t[5] ||
+		    (start & 255) || start < next || end + 1024 > bytes ||
+		    t[6] != sb_rows - 1U ||
+		    t[7] != ((lo << 16) | (hi - 1U)) ||
+		    t[8] != (sb_rows - 1U) * sb_cols + hi - 1U ||
+		    t[9] != hi * sb_rows - 1U || t[10] != lo ||
+		    t[11] != lo * sb_rows)
 			return false;
 		next = end + 256;
 	}
@@ -923,41 +1105,72 @@ static bool vp8_endpoint(u32 descriptor, u32 base, u32 first, u32 end,
 	return unused <= 8 && !(packet[end - 1] & ((1U << unused) - 1U));
 }
 
-static bool vp8_valid_syntax(const struct ct1105_vdec_vp8_req *r, const u8 *d)
+static bool vp8_valid_syntax_ext(const struct ct1105_vdec_vp8_v2_req *r, const u8 *d,
+				 u32 *w_io, u32 *h_io, bool v2)
 {
 	const u32 *p = r->pic;
-	u32 inter, first, split, i, start, extra, prefix = 0;
+	u32 inter, first, split, i, k, start, extra, prefix = 0;
+	u32 w, h, mb_cols, mb_rows, num_part, tbl_bytes, cursor;
 
-	if (r->bytes < 5 || r->bytes > CT1105_VDEC_VP8_MAX_PACKET)
+	if (!w_io || !h_io || r->bytes < 5 || r->bytes > CT1105_VDEC_VP8_MAX_PACKET)
 		return false;
 	inter = d[0] & 1U;
 	first = inter ? 3U : 10U;
 	if ((d[0] & 0x1e) != 0x10 || first + 2 > r->bytes || r->dst_fd < 0)
 		return false;
-	if (!inter && (d[3] != 0x9d || d[4] != 1 || d[5] != 0x2a ||
-		       d[6] != 0x80 || d[7] != 7 || d[8] != 0x38 || d[9] != 4))
+	if (!inter) {
+		if (d[3] != 0x9d || d[4] != 1 || d[5] != 0x2a ||
+		    (d[7] & 0xc0U) || (d[9] & 0xc0U))
+			return false;
+		w = (u32)d[6] | (((u32)d[7] & 0x3fU) << 8);
+		h = (u32)d[8] | (((u32)d[9] & 0x3fU) << 8);
+	} else {
+		w = *w_io;
+		h = *h_io;
+	}
+	if (w < 64U || w > 1920U || (w & 1U) ||
+	    h < 64U || h > 1080U || (h & 1U))
 		return false;
+	mb_cols = DIV_ROUND_UP(w, 16U);
+	mb_rows = DIV_ROUND_UP(h, 16U);
 	for (i = 0; i < 3; ++i) {
 		if (inter ? (r->ref_fds[i] < 0 || r->ref_fds[i] == r->dst_fd) :
 			    r->ref_fds[i] != -1)
 			return false;
 	}
-	/* Displayed version 0, 120 x 68 macroblocks. No scaling, segmentation,
-	 * extra partitions, or address-bearing extension words. */
 	if ((p[0] & ~7U) || (p[0] & 1U) != inter ||
-	    p[1] != 1 || p[2] != 0x00430077 || (p[3] & ~0x1ffU) ||
+	    p[1] != 1 || p[2] != (((mb_rows - 1U) << 16) | (mb_cols - 1U)) ||
 	    (p[3] & 255U) != r->probs[0] ||
-	    p[4] != 8 || (p[5] & ~0x1ffU) || p[6] || p[7] > 127 ||
-	    p[8] > 0xffffff || (p[9] & ~0x000f00ffU) || !(p[9] & 128U) ||
-	    (p[8] >> 16) >= (p[9] & 255U) || p[24])
+	    p[7] > 127 || p[8] > 0xffffff || (p[9] & ~0x000f00ffU) ||
+	    !(p[9] & 128U) || (p[8] >> 16) >= (p[9] & 255U))
 		return false;
+	if (!v2) {
+		if ((p[3] & ~0x1ffU) || p[4] != 8 || (p[5] & ~0x1ffU) ||
+		    p[6] || p[20] || p[21] || p[24])
+			return false;
+		num_part = 1U;
+	} else {
+		if ((p[3] & ~0x7ffU) || (p[4] & ~0xfU) ||
+		    (!(p[4] & 1U) && (p[4] & 2U)) ||
+		    (p[5] & ~0x7fffU) || (p[6] & ~0x01ffffffU) ||
+		    (p[24] & ~0x01010101U))
+			return false;
+		num_part = 1U << ((p[3] >> 9) & 3U);
+		if (num_part > mb_rows)
+			return false;
+		for (i = 0; i < 4; ++i) {
+			u32 qd = (p[20] >> (8 * i)) & 255U;
+			u32 lfd = (p[21] >> (8 * i)) & 255U;
+
+			if (qd == 128U || (lfd > 63U && lfd < 193U))
+				return false;
+		}
+	}
 	for (i = 10; i <= 15; ++i)
 		if (p[i])
 			return false;
-	for (i = 18; i <= 21; ++i)
-		if (p[i])
-			return false;
-	/* Signed 6-bit magnitude loop-filter deltas in four signed octets. */
+	if (p[18] || p[19])
+		return false;
 	for (i = 0; i < 8; ++i) {
 		u32 delta = (p[22 + i / 4] >> (8 * (i % 4))) & 255U;
 
@@ -965,12 +1178,33 @@ static bool vp8_valid_syntax(const struct ct1105_vdec_vp8_req *r, const u8 *d)
 			return false;
 	}
 	split = first + ((d[0] | (u32)d[1] << 8 | (u32)d[2] << 16) >> 5);
-	if (split <= first || split >= r->bytes ||
-	    !vp8_endpoint(p[16], p[17], first, split, d, false) ||
-	    !vp8_endpoint(r->tokens[0], r->tokens[1], split, r->bytes, d, true))
+	tbl_bytes = 3U * (num_part - 1U);
+	if (split <= first || split + tbl_bytes >= r->bytes ||
+	    !vp8_endpoint(p[16], p[17], first, split, d, false))
 		return false;
-	/* Rebuild the V400 Boolean coder's partial 16-bit prefetched word
-	 * from the snapshot. vp8_endpoint() already bounded the start. */
+	cursor = split + tbl_bytes;
+	for (k = 0; k < num_part; ++k) {
+		u32 part_end;
+
+		if (k + 1U < num_part) {
+			const u8 *t = d + split + 3U * k;
+			u32 sz = (u32)t[0] | ((u32)t[1] << 8) | ((u32)t[2] << 16);
+
+			if (!sz || sz >= r->bytes - cursor)
+				return false;
+			part_end = cursor + sz;
+		} else {
+			part_end = r->bytes;
+		}
+		if (!vp8_endpoint(r->tokens[4U * k], r->tokens[4U * k + 1U],
+				  cursor, part_end, d, true) ||
+		    r->tokens[4U * k + 2U] || r->tokens[4U * k + 3U])
+			return false;
+		cursor = part_end;
+	}
+	for (k = 4U * num_part; k < ARRAY_SIZE(r->tokens); ++k)
+		if (r->tokens[k])
+			return false;
 	start = p[17] * 8 + (p[16] >> 25) - 128;
 	extra = ((inter ? 0U : 8U) - start) & 15U;
 	if ((p[9] >> 16) != extra || start + extra > split * 8)
@@ -979,9 +1213,9 @@ static bool vp8_valid_syntax(const struct ct1105_vdec_vp8_req *r, const u8 *d)
 		prefix = (prefix << 1) | ((d[i / 8] >> (7 - (i & 7))) & 1);
 	if ((p[8] & 0xffffU) != (prefix << (16 - extra)))
 		return false;
-	/* Only defined probability fields can be populated. */
 	for (i = 0; i < sizeof(r->probs); ++i) {
-		if (i == 0 || (i >= 4 && i < 7) || (i >= 16 && i < 23) ||
+		if (i == 0 || (v2 && i <= 3U) ||
+		    (i >= 4 && i < 7) || (i >= 16 && i < 23) ||
 		    (i >= 704 && i < 768 && ((i % 32) < 9 ||
 					     ((i % 32) >= 16 && (i % 32) < 27))) ||
 		    (i >= 768 && i < 2304 && (i % 16) < 11))
@@ -989,19 +1223,20 @@ static bool vp8_valid_syntax(const struct ct1105_vdec_vp8_req *r, const u8 *d)
 		if (r->probs[i])
 			return false;
 	}
-	return r->probs[704] == r->probs[720] && r->probs[736] == r->probs[752];
+	if (r->probs[704] != r->probs[720] || r->probs[736] != r->probs[752])
+		return false;
+	*w_io = w;
+	*h_io = h;
+	return true;
 }
 
 /* Fast path reuses the otherwise idle VP8 SAO region. Bigger packets get
  * one private coherent stream per context, allocated on first use only. */
-#define VP8_GUARD 4096U
-#define VP8_INLINE (HALMEM_OFF_SAO_LEFT - HALMEM_OFF_SAO_TOP)
-#define VP8_LARGE (CT1105_VDEC_VP8_MAX_PACKET + VP8_GUARD)
-
-static int vp8_snapshot(struct ct1105_vdec_ctx *ctx, const struct ct1105_vdec_vp8_req *r,
-			u32 *stream_phys, bool *inter)
+static int vp8_snapshot(struct ct1105_vdec_ctx *ctx, const struct ct1105_vdec_vp8_v2_req *r,
+			bool v2, u32 *stream_phys, bool *inter, u32 *w_out, u32 *h_out)
 {
 	u8 *stream;
+	u32 w = ctx->vp8_w, h = ctx->vp8_h;
 
 	if (!r->packet_ptr || r->bytes < 5 || r->bytes > CT1105_VDEC_VP8_MAX_PACKET)
 		return -EINVAL;
@@ -1029,11 +1264,13 @@ static int vp8_snapshot(struct ct1105_vdec_ctx *ctx, const struct ct1105_vdec_vp
 	if (copy_from_user(stream + 16, u64_to_user_ptr(r->packet_ptr), r->bytes))
 		return -EFAULT;
 	memset(stream + 16 + r->bytes, 0, VP8_GUARD - 16U);
-	if (!vp8_valid_syntax(r, stream + 16))
-		return -EINVAL;
 	*inter = stream[16] & 1U;
 	if (*inter && !ctx->vp8_valid)
 		return -EINVAL;
+	if (!vp8_valid_syntax_ext(r, stream + 16, &w, &h, v2))
+		return -EINVAL;
+	*w_out = w;
+	*h_out = h;
 	return 0;
 }
 
@@ -1044,31 +1281,43 @@ static bool vp8_overlap(u64 a, u64 n, u64 b, u64 m)
 
 /* DMA buffers stay pinned until IRQ or reset. Ref aliases are permitted,
  * while dst, stream, and HALMem must be disjoint from every other buffer. */
-static int ct1105_vdec_submit_vp8(struct ct1105_vdec_ctx *ctx,
-				  struct ct1105_vdec_vp8_req *req)
+static int ct1105_vdec_submit_vp8_ext(struct ct1105_vdec_ctx *ctx,
+				      struct ct1105_vdec_vp8_v2_req *req, bool v2)
 {
 	struct ct1105_vdec_dev *vdec = ctx->vdec;
 	struct ct1105_pinned_dmabuf pin[4] = {};
 	u8 *base = ctx->halmem_virt;
 	u32 hal = (u32)ctx->halmem_phys;
 	u32 *pic, dst_phys, stream_phys, refs[3];
-	const u32 ystride_1d = 32768, uvoffset_1d = 2048 * 1088;
-	const u32 cfg0 = 8159, cfg1 = 0xc00c;
+	u32 w = 0, h = 0, mb_cols, mb_rows, last_mb, tstride, ah;
+	u32 ystride_1d, uvoffset_1d, cfg0;
+	size_t min_dst_bytes;
+	const u32 cfg1 = 0xc00c;
 	bool inter;
 	unsigned long rem;
 	unsigned int i, j;
 	int ret;
 
-	BUILD_BUG_ON(sizeof(*req) != 2912);
+	BUILD_BUG_ON(sizeof(struct ct1105_vdec_vp8_req) != 2912);
+	BUILD_BUG_ON(sizeof(*req) != 3032);
 	BUILD_BUG_ON(HALMEM_OFF_SEG_ID + 256 * 1024 > HALMEM_TOTAL_BYTES);
 	BUILD_BUG_ON(HALMEM_OFF_VP9_PROB_TAB + sizeof(req->probs) > HALMEM_OFF_VP9_PROB_CNT);
 	if (!base || !ctx->hw_acquired)
 		return -ENXIO;
 	if (ctx->non_vp8 || !IS_ALIGNED(hal, 256U))
 		return -EINVAL;
-	ret = vp8_snapshot(ctx, req, &stream_phys, &inter);
+	ret = vp8_snapshot(ctx, req, v2, &stream_phys, &inter, &w, &h);
 	if (ret)
 		return ret;
+	mb_cols = DIV_ROUND_UP(w, 16U);
+	mb_rows = DIV_ROUND_UP(h, 16U);
+	last_mb = mb_cols * mb_rows - 1U;
+	tstride = ALIGN(w, 256U);
+	ah = ALIGN(h, 64U);
+	ystride_1d = tstride * 16U;
+	uvoffset_1d = tstride * ah;
+	min_dst_bytes = (size_t)uvoffset_1d + ((size_t)uvoffset_1d / 2U);
+	cfg0 = last_mb;
 	for (i = 0; i < (inter ? 4U : 1U); ++i) {
 		int fd = i ? req->ref_fds[i - 1] : req->dst_fd;
 		u64 phys, len;
@@ -1079,7 +1328,8 @@ static int ct1105_vdec_submit_vp8(struct ct1105_vdec_ctx *ctx,
 		ret = -ERANGE;
 		phys = pin[i].phys;
 		len = pin[i].size;
-		if (len != CT1105_VDEC_VP8_FRAME_BYTES || pin[i].dmabuf->size != len ||
+		if (len < min_dst_bytes || len > CT1105_VDEC_VP8_FRAME_BYTES ||
+		    pin[i].dmabuf->size != len ||
 		    !IS_ALIGNED(phys, 256U) || phys < 0x20000000ULL ||
 		    phys + len > VDEC_MAX_CMA_PHYS ||
 		    vp8_overlap(phys, len, hal, HALMEM_TOTAL_BYTES) ||
@@ -1124,12 +1374,17 @@ static int ct1105_vdec_submit_vp8(struct ct1105_vdec_ctx *ctx,
 		ret = -EBUSY;
 		goto out_unlock;
 	}
+	ret = ct1105_vdec_start_locked(vdec);
+	if (ret)
+		goto out_unlock;
 	ctx->vp8_valid = false;
 	/* Per-picture global reset is necessary for correct VP8 inter prediction. */
 	if (ctx->vp8_active) {
 		ret = ct1105_vdec_glb_reset_locked(vdec);
-		if (ret)
+		if (ret) {
+			ct1105_vdec_gate_locked(vdec);
 			goto out_unlock;
+		}
 	}
 	ctx->vp8_active = true;
 	reinit_completion(&vdec->irq_done);
@@ -1176,12 +1431,17 @@ static int ct1105_vdec_submit_vp8(struct ct1105_vdec_ctx *ctx,
 	writel(1U, vdec->base + VDH_START);
 	writel(0U, vdec->base + VDH_START);
 
-	rem = wait_for_completion_timeout(&vdec->irq_done,
-					  msecs_to_jiffies(VDEC_TIMEOUT_MS));
+	rem = ct1105_vdec_wait_locked(vdec);
 	if (!rem) {
 		req->out_vdh_state = readl(vdec->base + VDH_STATE);
-		ct1105_vdec_glb_reset_locked(vdec);
-		ret = -ETIMEDOUT;
+		ret = ct1105_vdec_timeout_locked(ctx);
+		if (ret == -EIO) {
+			BUILD_BUG_ON(ARRAY_SIZE(pin) + ARRAY_SIZE(ctx->surfaces) >
+				     ARRAY_SIZE(vdec->stall.pins));
+			for (i = 0; i < ARRAY_SIZE(pin); i++)
+				ct1105_vdec_hold_pin(&vdec->stall, &pin[i],
+						      DMA_BIDIRECTIONAL);
+		}
 		goto out_unlock;
 	}
 	req->out_vdh_state = vdec->last_vdh_state;
@@ -1190,7 +1450,11 @@ static int ct1105_vdec_submit_vp8(struct ct1105_vdec_ctx *ctx,
 	memcpy(req->up, base + HALMEM_OFF_UPMSG, sizeof(req->up));
 	ctx->vp8_valid = req->out_vdh_state == 0x20001 && req->out_decoded_slices == 1 &&
 			 req->up[0] == 0x20000 && !req->up[1] &&
-			 req->up[2] == 8159 && req->up[3] == 8159;
+			 req->up[2] == last_mb && req->up[3] == last_mb;
+	if (ctx->vp8_valid) {
+		ctx->vp8_w = w;
+		ctx->vp8_h = h;
+	}
 	ret = ctx->vp8_valid ? 0 : -EIO;
 out_unlock:
 	mutex_unlock(&vdec->hw_lock);
@@ -1206,7 +1470,9 @@ static int ct1105_vdec_submit_frame(struct ct1105_vdec_ctx *ctx,
 	struct ct1105_vdec_dev *vdec = ctx->vdec;
 	struct ct1105_vdec_ctx *cache =
 		req->video_standard == CT1105_VDEC_STD_H264 &&
-		req->width == 1920 && req->height == 1088 && req->num_slices == 1 ? ctx : NULL;
+		req->width >= 64U && req->width <= 1920U &&
+		req->height >= 64U && req->height <= 1088U &&
+		req->num_slices >= 1U && req->num_slices <= VDEC_MAX_SLICE_SLOTS ? ctx : NULL;
 	struct ct1105_pinned_dmabuf stream_pin = {}, dst_pin = {};
 	struct ct1105_pinned_dmabuf curr_pmv_pin = {}, col_pmv_pin = {};
 	struct ct1105_pinned_dmabuf ref_pins[16] = {};
@@ -1359,6 +1625,11 @@ static int ct1105_vdec_submit_frame(struct ct1105_vdec_ctx *ctx,
 	cfg1 &= ~(BASIC_CFG1_DBLK_1D_EN | BASIC_CFG1_COMPRESS_EN | BASIC_CFG1_PPFD_EN);
 
 	mutex_lock(&vdec->hw_lock);
+	ret = ct1105_vdec_start_locked(vdec);
+	if (ret) {
+		mutex_unlock(&vdec->hw_lock);
+		goto out_unpin;
+	}
 	reinit_completion(&vdec->irq_done);
 	vdec->last_int_state = 0;
 	vdec->last_vdh_state = 0;
@@ -1418,8 +1689,7 @@ static int ct1105_vdec_submit_frame(struct ct1105_vdec_ctx *ctx,
 	writel(1U, vdec->base + VDH_START);
 	writel(0U, vdec->base + VDH_START);
 
-	rem = wait_for_completion_timeout(&vdec->irq_done,
-					  msecs_to_jiffies(VDEC_TIMEOUT_MS));
+	rem = ct1105_vdec_wait_locked(vdec);
 	if (!rem) {
 		if (req->video_standard == CT1105_VDEC_STD_VP9) {
 			req->out_vdh_state = readl(vdec->base + VDH_STATE);
@@ -1436,9 +1706,20 @@ static int ct1105_vdec_submit_frame(struct ct1105_vdec_ctx *ctx,
 				readl(vdec->base + SCD_REG_VDH_SELRST),
 				readl(vdec->base + SCD_REG_VDH_CK_GT));
 		}
-		ct1105_vdec_glb_reset_locked(vdec);
+		ret = ct1105_vdec_timeout_locked(ctx);
+		if (ret == -EIO) {
+			struct ct1105_vdec_stall *stall = &vdec->stall;
+
+			BUILD_BUG_ON(ARRAY_SIZE(ref_pins) + ARRAY_SIZE(ctx->surfaces) + 4 >
+				     ARRAY_SIZE(stall->pins));
+			ct1105_vdec_hold_pin(stall, &stream_pin, DMA_TO_DEVICE);
+			ct1105_vdec_hold_pin(stall, &dst_pin, DMA_BIDIRECTIONAL);
+			ct1105_vdec_hold_pin(stall, &curr_pmv_pin, DMA_BIDIRECTIONAL);
+			ct1105_vdec_hold_pin(stall, &col_pmv_pin, DMA_TO_DEVICE);
+			for (i = 0; i < ARRAY_SIZE(ref_pins); i++)
+				ct1105_vdec_hold_pin(stall, &ref_pins[i], DMA_TO_DEVICE);
+		}
 		mutex_unlock(&vdec->hw_lock);
-		ret = -ETIMEDOUT;
 		goto out_unpin;
 	}
 
@@ -1514,7 +1795,9 @@ static long ct1105_vdec_ioctl(struct file *filp, unsigned int cmd, unsigned long
 		return put_user(CT1105_VDEC_FEATURE_HEVC_CONTINUOUS |
 				CT1105_VDEC_FEATURE_AVC_CONTINUOUS |
 				CT1105_VDEC_FEATURE_VP9_PROFILE0 |
-				CT1105_VDEC_FEATURE_VP8_LIVE, (__u32 __user *)uarg);
+				CT1105_VDEC_FEATURE_VP8_LIVE |
+				CT1105_VDEC_FEATURE_MULTIRES |
+				CT1105_VDEC_FEATURE_C03_STREAMS, (__u32 __user *)uarg);
 	case CT1105_VDEC_IOC_GET_CAPS: {
 		struct ct1105_vdec_caps caps = {
 			.hw_version = VDEC_HW_VERSION,
@@ -1587,20 +1870,52 @@ static long ct1105_vdec_ioctl(struct file *filp, unsigned int cmd, unsigned long
 	}
 
 	case CT1105_VDEC_IOC_SUBMIT_VP8: {
-		struct ct1105_vdec_vp8_req *r;
+		struct ct1105_vdec_vp8_req *r1;
+		struct ct1105_vdec_vp8_v2_req *r2;
 
-		r = memdup_user(uarg, sizeof(*r));
-		if (IS_ERR(r))
-			return PTR_ERR(r);
-		r->out_vdh_state = 0;
-		r->out_decoded_slices = 0;
-		memset(r->up, 0, sizeof(r->up));
+		r1 = memdup_user(uarg, sizeof(*r1));
+		if (IS_ERR(r1))
+			return PTR_ERR(r1);
+		r2 = kzalloc(sizeof(*r2), GFP_KERNEL);
+		if (!r2) {
+			kfree(r1);
+			return -ENOMEM;
+		}
+		r2->packet_ptr = r1->packet_ptr;
+		r2->bytes = r1->bytes;
+		r2->dst_fd = r1->dst_fd;
+		memcpy(r2->ref_fds, r1->ref_fds, sizeof(r1->ref_fds));
+		memcpy(r2->pic, r1->pic, sizeof(r1->pic));
+		memcpy(r2->tokens, r1->tokens, sizeof(r1->tokens));
+		memcpy(r2->probs, r1->probs, sizeof(r1->probs));
 		mutex_lock(&ctx->ctx_lock);
-		ret = ct1105_vdec_submit_vp8(ctx, r);
+		ret = ct1105_vdec_submit_vp8_ext(ctx, r2, false);
 		mutex_unlock(&ctx->ctx_lock);
-		if (copy_to_user(uarg, r, sizeof(*r)) && !ret)
+		r1->out_vdh_state = r2->out_vdh_state;
+		r1->out_decoded_slices = r2->out_decoded_slices;
+		memcpy(r1->up, r2->up, sizeof(r1->up));
+		if (copy_to_user(uarg, r1, sizeof(*r1)) && !ret)
 			ret = -EFAULT;
-		kfree(r);
+		kfree(r2);
+		kfree(r1);
+		return ret;
+	}
+
+	case CT1105_VDEC_IOC_SUBMIT_VP8_V2: {
+		struct ct1105_vdec_vp8_v2_req *r2;
+
+		r2 = memdup_user(uarg, sizeof(*r2));
+		if (IS_ERR(r2))
+			return PTR_ERR(r2);
+		r2->out_vdh_state = 0;
+		r2->out_decoded_slices = 0;
+		memset(r2->up, 0, sizeof(r2->up));
+		mutex_lock(&ctx->ctx_lock);
+		ret = ct1105_vdec_submit_vp8_ext(ctx, r2, true);
+		mutex_unlock(&ctx->ctx_lock);
+		if (copy_to_user(uarg, r2, sizeof(*r2)) && !ret)
+			ret = -EFAULT;
+		kfree(r2);
 		return ret;
 	}
 
@@ -1674,7 +1989,7 @@ static int ct1105_vdec_probe(struct platform_device *pdev)
 	if (ret && ret != -ENODEV)
 		dev_warn(dev, "reserved-memory attach returned %d\n", ret);
 
-	ret = devm_request_irq(dev, vdec->irq, ct1105_vdec_isr, 0,
+	ret = devm_request_irq(dev, vdec->irq, ct1105_vdec_isr, IRQF_NO_AUTOEN,
 			       DRIVER_NAME, vdec);
 	if (ret)
 		return ret;

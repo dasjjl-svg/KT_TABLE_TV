@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.ct1105.remotekeys.tv" android:versionCode="30" android:versionName="1.29">
+    package="org.ct1105.remotekeys.tv" android:versionCode="31" android:versionName="1.30">
     <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.REAL_GET_TASKS" />
     <!-- Restore the window of a home-launched media app when it starts a separate task. -->

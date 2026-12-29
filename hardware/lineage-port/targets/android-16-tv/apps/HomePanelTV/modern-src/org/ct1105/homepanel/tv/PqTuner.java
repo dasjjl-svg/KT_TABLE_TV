@@ -83,7 +83,7 @@ final class PqTuner {
     private final Handler worker;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile PqClient.Transport transport;
-    private Result active = new Result(Preset.STANDARD, EyeCare.OFF, false, null);
+    private volatile Result active = new Result(Preset.STANDARD, EyeCare.OFF, false, null);
 
     PqTuner(Context storage, Handler worker) {
         this(storage, worker, PqClient.LOCAL_SOCKET);
@@ -151,6 +151,9 @@ final class PqTuner {
             }
         }, RESTORE_RETRY_DELAYS_MS[attempt]);
     }
+
+    // The preview can run on a Binder thread. Never trigger an engine restore on focus.
+    Result previewSnapshot() { return active; }
 
     void current(Consumer<Result> callback) {
         worker.post(() -> {

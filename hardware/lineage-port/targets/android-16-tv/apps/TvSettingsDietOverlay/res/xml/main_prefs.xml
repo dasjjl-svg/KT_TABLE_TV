@@ -15,7 +15,7 @@
             android:icon="@drawable/ic_home"
             android:key="ct1105_home_settings"
             android:title="홈설정"
-            android:summary="패널 주소, 연결 상태, 데이터 새로고침"
+            android:summary="패널 주소, 연결 상태, 가전 IR 리모컨"
             android:fragment="com.android.tv.settings.vendor.ChannelsAndInputFragment" />
         <Preference
             android:icon="@drawable/ic_policy"

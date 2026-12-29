@@ -26,6 +26,8 @@ abstract class HomePlatform extends Activity {
     final void hdmiListen(Runnable standby, Runnable wake) {}
     final void hdmiStop() {}
     final void hdmiShortcut(ImageView gear) {}
+    final boolean hasIrRemote() { return false; }
+    final void openIrRemote(PanelActivity host) {}
 
     // Stock Android 5.1 has no CT1105 Display & Sound integration.
     static final boolean BRIGHTNESS_IN_HOME_MENU = true;

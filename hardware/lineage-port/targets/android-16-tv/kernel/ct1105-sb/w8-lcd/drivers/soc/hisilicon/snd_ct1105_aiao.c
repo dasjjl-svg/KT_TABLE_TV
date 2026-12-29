@@ -706,11 +706,19 @@ static void ct1105_feed_hw_ring_locked(struct ct1105_aiao_chip *chip,
 				}
 			}
 		}
-		if (chip->qbs && chip->qbs->cfg.mode != CT_QBS_MODE_BYPASS && qbs_frames > 0) {
+		/* Bypass also goes through the mixer until its fade is done. */
+		if (chip->qbs && qbs_frames > 0) {
 			u32 qbs_bytes = qbs_frames * CT1105_FRAME_BYTES;
+			const s16 *next = NULL;
 
-			ct1105_qbs_process_s16_to(chip->qbs, (const s16 *)src_p,
-						  (s16 *)dst, (int)qbs_frames);
+			if (unlikely(qbs_frames == 1 &&
+				     frames_to_bytes(runtime, committed) > bytes - left + qbs_bytes)) {
+				u32 off = src + qbs_bytes;
+
+				next = (const s16 *)(runtime->dma_area + (off == alsa_bytes ? 0 : off));
+			}
+			ct1105_qbs_process_frames(chip->qbs, (const s16 *)src_p,
+						   (s16 *)dst, (int)qbs_frames, next);
 			if (unlikely(chunk > qbs_bytes))
 				memcpy(dst + qbs_bytes, src_p + qbs_bytes, chunk - qbs_bytes);
 		} else {

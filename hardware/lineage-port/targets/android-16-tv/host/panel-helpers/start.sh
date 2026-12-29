@@ -14,7 +14,7 @@ case "$home_uid" in
 esac
 # Deployed W4, W5, W5-HiPQ and W5-QBS kernels share the same ABI. Future built-in
 # drivers take precedence. An optional module failure must not stop FAT,
-# the clock, HDMI, HiPQ or QBS.
+# the clock, HDMI, HiPQ, QBS or UEI IR.
 module="$dir/ntfs3.ko"
 digest=a4e62ef94e0bfe222ec698d7142e547e5126be4a5eab249619c3c065ad8070bf
 if ! grep -qw ntfs3 /proc/filesystems && [ -f "$module" ] && [ ! -L "$module" ] &&
@@ -23,7 +23,7 @@ if ! grep -qw ntfs3 /proc/filesystems && [ -f "$module" ] && [ ! -L "$module" ] 
     insmod "$module" || log -t CtUsbMusic "NTFS3 unavailable" || true
 fi
 # The USB lock and the abstract UNIX sockets prevent duplicate instances.
-for helper in ct1105_usb_music ct1105_lcd_clock ct1105_hdmid ct1105_pqd ct1105_qbsd; do
+for helper in ct1105_usb_music ct1105_lcd_clock ct1105_hdmid ct1105_pqd ct1105_qbsd ct1105_ird; do
     if [ "$helper" = ct1105_hdmid ]; then
         [ -c /dev/ct1105-hdmi ] && [ -x "$dir/$helper" ] || continue
     fi
@@ -32,6 +32,9 @@ for helper in ct1105_usb_music ct1105_lcd_clock ct1105_hdmid ct1105_pqd ct1105_q
     fi
     if [ "$helper" = ct1105_qbsd ]; then
         [ -c /dev/ct1105-qbs ] && [ -x "$dir/$helper" ] || continue
+    fi
+    if [ "$helper" = ct1105_ird ]; then
+        [ -c /dev/ttyAMA2 ] && [ -x "$dir/$helper" ] || continue
     fi
     [ -f "$dir/$helper" ] && [ "$(stat -c %u:%a "$dir/$helper")" = 0:755 ] || continue
     setsid "$dir/$helper" "$home_uid" </dev/null >/dev/null 2>&1 &

@@ -14,8 +14,10 @@ HASHES = {
     'ct1105_usb_music': '67bc10346ea426548a0a483aec52b3821b7c34ced0a3682df449df115b56f803',
     'ct1105_pqd': 'da48c5debd46343e475d1ee4268550efccbbffe6245ac200fe6b3bf11117c875',
     'ct1105_qbsd': 'ca054a44cd4a10526a9b23ee1483346559f77bf4945db0e203df8bac85ed7dbc',
+    'ct1105_ir': '88954435dc724edac0e2e574a87b678a77fae1c7b5f890de592f1c61a8681142',
+    'ct1105_ird': '27e6a9c3f62c9a1dcc69786dd75d95f535796fa1a73c69da32b33dda1abd7090',
     'ntfs3.ko': 'a4e62ef94e0bfe222ec698d7142e547e5126be4a5eab249619c3c065ad8070bf',
-    'start.sh': '4ab6e937b59bcdf64abc6829cdbd0c709aefd1d4c022a536c0cc190f6cd94d44',
+    'start.sh': 'fd96b95adb70f885acff540f62c1d73aa397f6550084efbf53eef0c034cdd4dd',
 }
 
 MOCK = r"""

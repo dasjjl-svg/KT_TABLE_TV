@@ -30,4 +30,12 @@
             android:targetPackage="org.ct1105.homepanel.tv"
             android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
     </Preference>
+    <Preference
+        android:key="ir_remote"
+        android:title="가전 IR 리모컨">
+        <intent
+            android:action="org.ct1105.homepanel.tv.action.IR_REMOTE"
+            android:targetPackage="org.ct1105.homepanel.tv"
+            android:targetClass="org.ct1105.homepanel.tv.HomeSettingsActivity" />
+    </Preference>
 </PreferenceScreen>

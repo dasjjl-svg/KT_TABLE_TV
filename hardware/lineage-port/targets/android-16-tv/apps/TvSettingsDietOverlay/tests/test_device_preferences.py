@@ -19,6 +19,7 @@ HOME_ACTIONS = (
     ("패널 주소 설정", "PANEL_ADDRESS"),
     ("연결 상태 확인", "CONNECTION_STATUS"),
     ("실시간 데이터 새로고침", "REFRESH_PANEL"),
+    ("가전 IR 리모컨", "IR_REMOTE"),
 )
 
 
@@ -123,16 +124,22 @@ class DevicePreferencesTest(unittest.TestCase):
                           if item.get(ANDROID + "fragment") == HOME_FRAGMENT]
                 self.assertEqual(owners, ["ct1105_home_settings"])
 
-    def check_home_intent(self, item, title, suffix):
+    def check_home_intent(self, item, title, suffix, preview=False):
         manifest = ElementTree.parse(APP.parent / "HomePanelTV/AndroidManifest.xml").getroot()
         package = manifest.get("package")
         activity = manifest.find(f"application/activity[@{ANDROID}name='.HomeSettingsActivity']")
         self.assertIsNotNone(activity)
         self.assertEqual(activity.get(ANDROID + "exported"), "true")
         actions = {item.get(ANDROID + "name") for item in activity.findall("intent-filter/action")}
-        self.assertEqual(item.tag, "Preference")
         self.assertEqual(item.get(ANDROID + "title"), title)
-        self.assertIsNone(item.get(ANDROID + "fragment"))
+        if preview:
+            self.assertEqual(item.tag, panel_layouts.WIDGETS + "PanelPreviewPreference")
+            self.assertEqual(item.get(ANDROID + "fragment"), panel_layouts.WIDGETS + "PanelPreviewFragment")
+            extras = {e.get(ANDROID + "name"): e.get(ANDROID + "value") for e in item.findall("extra")}
+            self.assertEqual(extras, {"ct1105_preview": suffix, "ct1105_title": title})
+        else:
+            self.assertEqual(item.tag, "Preference")
+            self.assertIsNone(item.get(ANDROID + "fragment"))
         self.assertEqual(len(item.findall("intent")), 1)
         intent = item.find("intent")
         self.assertEqual(intent.get(ANDROID + "targetPackage"), package)
@@ -149,14 +156,14 @@ class DevicePreferencesTest(unittest.TestCase):
             with self.subTest(title=title):
                 self.check_home_intent(item, title, suffix)
 
-    def check_sound_mode(self, display):
+    def check_sound_mode(self, display, preview=False):
         category = panel_layouts.row(display, "sound_category")
         mode = panel_layouts.row(display, "ct1105_sound_mode")
         system_sound = panel_layouts.row(display, "sound_effects")
         start = list(display).index(category)
         self.assertEqual(display[start:start + 3], [category, mode, system_sound])
         self.assertEqual(system_sound.tag, panel_layouts.SWITCH)
-        self.check_home_intent(mode, "음향 모드", "SOUND_MODE")
+        self.check_home_intent(mode, "음향 모드", "SOUND_MODE", preview)
 
     def check_pq_modes(self, display):
         hdmi = panel_layouts.row(display, "ct1105_hdmi")
@@ -181,6 +188,10 @@ class DevicePreferencesTest(unittest.TestCase):
             self.check_layouts(dest)
 
     def check_layouts(self, dest):
+        home = ElementTree.parse(dest / "xml" / "channels_and_inputs_vendor.xml").getroot()
+        self.assertEqual(len(home), len(HOME_ACTIONS))
+        for item, (title, action) in zip(home, HOME_ACTIONS):
+            self.check_home_intent(item, title, action, preview=True)
         for values in ("values", "values-ko"):
             strings = ElementTree.parse(dest / values / "strings.xml")
             self.assertEqual(strings.findtext("string[@name='device_daydreams_none']"), "사용 안 함")
@@ -211,7 +222,11 @@ class DevicePreferencesTest(unittest.TestCase):
                 self.assertEqual([item.get(ANDROID + "title") for item in display], [
                     "화면", "화면 밝기 조절", "화면 출력 및 HDMI", "화질 모드", "시력 보호", "화면 보호기", "텍스트 크기 조정", "텍스트 굵게 표시", "색상 보정",
                     "고대비 텍스트", "소리", "음향 모드", "시스템 사운드", "오디오 설명", "자막"])
-                self.check_sound_mode(display)
+                self.check_sound_mode(display, preview=True)
+                for i, (title, action) in enumerate((("화면 출력 및 HDMI", "HDMI"),
+                                                       ("화질 모드", "PICTURE_MODE"),
+                                                       ("시력 보호", "EYE_CARE")), 2):
+                    self.check_home_intent(display[i], title, action, preview=True)
                 self.assertEqual(display[1].get(ANDROID + "fragment"),
                                  panel_layouts.WIDGETS + "BrightnessInfoFragment")
                 self.assertIsNone(display[1].find("intent"))
@@ -241,7 +256,7 @@ class DevicePreferencesTest(unittest.TestCase):
                 self.assertIs(network[1], bluetooth)
                 self.assertEqual(bluetooth.tag, panel_layouts.WIDGETS + "InlineBluetoothPreference")
                 self.assertEqual(bluetooth.get(ANDROID + "title"), "@string/remotes_and_accessories_category_title")
-                self.assertIsNone(bluetooth.get(ANDROID + "fragment"))
+                self.assertEqual(bluetooth.get(ANDROID + "fragment"), panel_layouts.WIDGETS + "PanelPreviewFragment")
                 self.assertIsNone(bluetooth.find("intent"))
                 remote = panel_layouts.row(network, "ct1105_remote_service")
                 self.assertIs(network[2], remote)

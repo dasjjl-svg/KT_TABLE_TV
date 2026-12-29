@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 SOURCE = Path(__file__).with_name('wifi.sh')
-KERNEL = '#35-bt2-w8-lcd-pq-qbs SMP PREEMPT'
+KERNEL = '#35-lcd-c03-qbs7-r7 SMP PREEMPT'
 ORIGINAL = '9c42a3cbf224e5c4436c2b20a92c334899273ecaeaf3f91238b80a9baf05cf93'
 ACTIVE = '7c56dcd14d94af52c9c6eef3c8fe77b390ea6153478c66c569900533d5511fc5'
 FACTORY = '9b050026b603eccf8eb24dbef068c7b7a47e43d545c72621666925a279715f12'
@@ -100,8 +100,11 @@ class WifiStaging(unittest.TestCase):
         self.stage(0, [LIST, CREATE, WRITE, COMMIT], '42', SERVICE=old)
         self.stage(0, [], '42', SERVICE=old)
 
+    def test_v113_kernel_also_accepted(self):
+        self.stage(0, [LIST, CREATE, WRITE, COMMIT], '42', KERNEL='#35-bt2-w8-lcd-pq-qbs SMP PREEMPT')
+
     def test_unknown_or_damaged_input(self):
-        for name, value in [('KERNEL', KERNEL.replace('w8', 'w4')),
+        for name, value in [('KERNEL', '#35-bt2-hdmi-w4-60p-zme SMP PREEMPT'),
                             ('SERVICE', '0' * 64), ('SERVICE', ''),
                             ('FACTORY', '0' * 64), ('FACTORY', ''),
                             ('UPDATE', '0' * 64), ('UPDATE', ''),

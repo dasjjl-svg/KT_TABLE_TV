@@ -16,6 +16,8 @@ struct HardwareFrame {
     int64_t pts = 0;
     int32_t poc = 0;
     ct_hevc_color color{};
+    uint32_t width = 1920, height = 1080;
+    uint32_t codedWidth = 1920, codedHeight = 1088;
 };
 
 struct SavedPacket {
@@ -27,18 +29,20 @@ struct SavedPacket {
 class HevcSession {
     // Declare the decoder first, so a missing feature fails before CMA use.
     struct Context : Decoder {
+        unsigned tileCols = 0, tileRows = 0;
         Context() {
-#if CT1105_HAS_HEVC_MN
-            static_assert(sizeof(cabac_mn) == 1024);
             init();
-            uint16_t tile[1024]{};
-            tile[0x402 / 2] = 29;
-            tile[0x452 / 2] = 16;
             aux(true, CT1105_VDEC_AUX_HEVC_MN, const_cast<uint8_t*>(cabac_mn), sizeof(cabac_mn));
+            setTileGrid(30u, 17u);
+        }
+        void setTileGrid(unsigned cols, unsigned rows) {
+            if (tileCols == cols && tileRows == rows) return;
+            uint16_t tile[1024]{};
+            tile[0x402 / 2] = static_cast<uint16_t>(cols - 1u);
+            tile[0x452 / 2] = static_cast<uint16_t>(rows - 1u);
             aux(true, CT1105_VDEC_AUX_HEVC_TILE, tile, sizeof(tile));
-#else
-            fail("HEVC hardware input not configured");
-#endif
+            tileCols = cols;
+            tileRows = rows;
         }
     } device;
     std::unique_ptr<ct_hevc_stream, decltype(&ct_hevc_stream_free)> parser{ct_hevc_stream_new(),
@@ -50,6 +54,7 @@ class HevcSession {
     HardwareFrame incoming{};
     bool randomAccess = false;
     size_t historyBytes = 0;
+    uint32_t activeCw = 0, activeCh = 0, activeLog2Ctb = 0;
 
     static int decode(void* opaque, const ct_hevc_frame* f, const uint8_t* rbsp,
                       size_t length) noexcept {
@@ -74,9 +79,22 @@ class HevcSession {
         for (const auto& x : queue) demand(!x.slot || x.poc != f.poc, "duplicate POC");
         demand(length && length <= stream.n - 4096, "invalid HEVC payload");
         demand(!ct_hevc_stream_color(parser.get(), &incoming.color), "missing color info");
+        const uint32_t cw = f.sps.pic_width_in_luma_samples;
+        const uint32_t ch = f.sps.pic_height_in_luma_samples;
+        const uint32_t log2Ctb = f.sps.log2_min_luma_coding_block_size_minus3 + 3u +
+                                 f.sps.log2_diff_max_min_luma_coding_block_size;
+        if (!submitted || idr) {
+            activeCw = cw;
+            activeCh = ch;
+            activeLog2Ctb = log2Ctb;
+        }
+        demand(cw == activeCw && ch == activeCh && log2Ctb == activeLog2Ctb,
+               "HEVC mid-GOP resolution change");
         ct1105_vdec_frame_req req{};
         uint32_t sl[320]{};
         auto& dst = dpb.prepare(f, req, sl);
+        const uint32_t ctbSize = 1u << log2Ctb;
+        device.setTileGrid((cw + ctbSize - 1u) >> log2Ctb, (ch + ctbSize - 1u) >> log2Ctb);
         while (length && !rbsp[length - 1]) --length;
         demand(length, "empty CABAC payload");
         sl[2] = length * 8 - __builtin_ctz(unsigned(rbsp[length - 1]));
@@ -90,14 +108,32 @@ class HevcSession {
                "invalid VDH completion");
         uint32_t up[4]{};
         device.aux(false, CT1105_VDEC_AUX_UPMSG, up, sizeof(up));
-        demand(!(up[1] & 65535) && (up[2] & 65535) == 509, "incomplete CTB range");
+        demand(!(up[1] & 65535u) && (up[2] & 65535u) == req.mb_or_ctb_minus1, "incomplete CTB range");
         incoming.poc = f.poc;
         incoming.slot = &dst;
+        incoming.codedWidth = cw;
+        incoming.codedHeight = ch;
+        incoming.width = cw - f.sps.crop_right;
+        incoming.height = ch - f.sps.crop_bottom;
     }
 
    public:
     uint32_t submitted = 0;
+    static bool beginsIdr(const uint8_t* data, size_t size) {
+        if (!data || size > 2 * 1024 * 1024) return false;
+        for (size_t i = 2; i + 2 < size; ++i) {
+            if (data[i] != 1 || data[i - 1] || data[i - 2]) continue;
+            unsigned type = (data[i + 1] >> 1) & 63u;
+            if (type <= 31u) return type == 19u || type == 20u;
+        }
+        return false;
+    }
     std::deque<SavedPacket> history;
+    bool hasSpare() const {
+        for (const auto& slot : dpb.pool)
+            if (!slot.pending && slot.poc < 0) return true;
+        return false;
+    }
     bool pending() const {
         for (const auto& q : queue)
             if (q.slot) return true;

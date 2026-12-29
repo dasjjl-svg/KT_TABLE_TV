@@ -84,7 +84,7 @@ def build_app(build, output, stock):
         # and its shared policies. No system integration classes enter the DEX.
         sources = [common / (name + ".java") for name in (
             "HomeActivity", "PanelBackdrop", "HomeLayoutEditor", "LivingAirView", "PanelActivity", "StandbyClockView", "HomeRemotePolicy", "PanelApiClient", "PanelUrlPolicy", "GenieCommandPolicy",
-            "QuickSlots", "VolumePolicy", "VolumePersistence")]
+            "SettingsPane", "QuickSlots", "VolumePolicy", "VolumePersistence")]
     else:
         sources = sorted((APP / "src").rglob("*.java"))
     sources += sorted((APP / ("stock-src" if stock else "modern-src")).rglob("*.java"))

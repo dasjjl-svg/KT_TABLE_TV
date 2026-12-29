@@ -56,6 +56,8 @@ abstract class HomePlatform extends Activity {
             return true;
         });
     }
+    final boolean hasIrRemote() { return true; }
+    final void openIrRemote(PanelActivity host) { new IrSettings(host).show(); }
 
     static final boolean BRIGHTNESS_IN_HOME_MENU = false;
 
@@ -164,6 +166,8 @@ abstract class HomePlatform extends Activity {
             if (getApplication() instanceof HomePanelApp) {
                 PqTuner pq = ((HomePanelApp) getApplication()).pqTuner();
                 if (pq != null) pq.restoreIfDisconnected();
+                SoundTuner sound = ((HomePanelApp) getApplication()).soundTuner();
+                if (sound != null) sound.restoreIfDisconnected();
             }
         }
     }

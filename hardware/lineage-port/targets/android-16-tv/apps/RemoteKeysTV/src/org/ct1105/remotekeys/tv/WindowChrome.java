@@ -2,7 +2,7 @@ package org.ct1105.remotekeys.tv;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
+import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -11,24 +11,19 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.ArrayList;
-
-/** Three narrow windows leave the player surface and its input focus alone. */
+/** Only the header has a window. The video surface and all four corners stay unobstructed. */
 final class WindowChrome {
-    private static final int BACKGROUND = 0xff090b10;
     private final RemoteKeysService service;
     private final WindowManager windows;
-    private final ArrayList<View> attached = new ArrayList<>(3);
+    private View header;
     private final Runnable expand, close;
-    private View expandButton, closeButton, lowerCorners;
-    private final CornerPolicy cornersPolicy = new CornerPolicy();
+    private View expandButton, closeButton;
 
     WindowChrome(RemoteKeysService service, Runnable expand, Runnable close) {
         this.service = service;
@@ -46,12 +41,11 @@ final class WindowChrome {
         if (appBounds == null || appBounds.isEmpty() || headerTop < 0 || TextUtils.isEmpty(title)
                 || !windows.getMaximumWindowMetrics().getBounds().contains(appBounds)) return;
         int height = Math.min(dp(28), appBounds.top - headerTop);
-        int radius = dp(18);
-        if (height < dp(18) || appBounds.width() < dp(120) || appBounds.height() < 2 * radius) return;
+        if (height < dp(18) || appBounds.width() < dp(120) || appBounds.height() < dp(36)) return;
 
         LinearLayout bar = new LinearLayout(service);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(BACKGROUND);
+        bar.setBackgroundColor(Color.TRANSPARENT);
         if (icon != null) {
             ImageView logo = new ImageView(service);
             logo.setImageDrawable(icon);
@@ -61,6 +55,7 @@ final class WindowChrome {
         label.setSingleLine();
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setTextColor(0xfff6f8ff);
+        label.setShadowLayer(dp(2), 0, dp(1), 0xcd000000);
         label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         label.setPadding(icon == null ? 0 : dp(6), 0, dp(8), 0);
@@ -70,63 +65,22 @@ final class WindowChrome {
         closeButton = button(true, close);
         bar.addView(expandButton, dp(30), height);
         bar.addView(closeButton, dp(30), height);
-        // Accessibility windows sit above the input method. Keep the header attached
-        // as an insets observer even while the lower mask is invisible, so closing
-        // the keyboard restores the corners without a task switch.
-        lowerCorners = corners(true);
-        View current = lowerCorners;
-        updateLowerCorners();
-        bar.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (current == lowerCorners) {
-                cornersPolicy.insets(insets.isVisible(WindowInsets.Type.ime()));
-                updateLowerCorners();
-            }
-            return insets;
-        });
+        LayoutParams params = new LayoutParams(appBounds.width(), height,
+                LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.setFitInsetsTypes(0);
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.x = appBounds.left;
+        params.y = appBounds.top - height;
+        params.setTitle("RemoteKeysWindowBar");
         try {
-            add(bar, appBounds, appBounds.top - height, height, true);
-            add(corners(false), appBounds, appBounds.top, radius, false);
-            add(lowerCorners, appBounds, appBounds.bottom - radius, radius, false);
+            windows.addView(bar, params);
+            header = bar;
         } catch (RuntimeException failure) {
             hide();
             throw failure;
         }
-    }
-
-    private void add(View view, Rect bounds, int y, int height, boolean interactive) {
-        LayoutParams params = new LayoutParams(bounds.width(), height, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | (interactive ? 0 : LayoutParams.FLAG_NOT_TOUCHABLE), PixelFormat.TRANSLUCENT);
-        params.setFitInsetsTypes(0);
-        params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = bounds.left;
-        params.y = y;
-        params.setTitle(interactive ? "RemoteKeysWindowBar" : "RemoteKeysWindowCorners");
-        windows.addView(view, params);
-        attached.add(view);
-    }
-
-    private View corners(boolean bottom) {
-        return new View(service) {
-            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Path mask = new Path();
-
-            @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-                paint.setColor(BACKGROUND);
-                mask.reset();
-                mask.moveTo(0, 0);
-                mask.lineTo(0, h);
-                mask.arcTo(0, 0, 2 * h, 2 * h, 180, 90, false);
-                mask.close();
-            }
-
-            @Override protected void onDraw(Canvas canvas) {
-                if (bottom) canvas.scale(1, -1, 0, getHeight() / 2f);
-                canvas.drawPath(mask, paint);
-                canvas.scale(-1, 1, getWidth() / 2f, 0);
-                canvas.drawPath(mask, paint);
-            }
-        };
     }
 
     private View button(boolean close, Runnable action) {
@@ -137,8 +91,12 @@ final class WindowChrome {
                 boolean active = isSelected() || isPressed() || isHovered();
                 float r = getHeight() * 0.42f, a = r * 0.45f;
                 canvas.translate(getWidth() / 2f, getHeight() / 2f);
-                paint.setColor(active ? 0xfff6f8ff : 0xff2d323e);
-                canvas.drawCircle(0, 0, r, paint);
+                if (active) {
+                    paint.setColor(0xfff6f8ff);
+                    canvas.drawCircle(0, 0, r, paint);
+                } else {
+                    paint.setShadowLayer(dp(2), 0, dp(1), 0xcd000000);
+                }
                 paint.setColor(active ? 0xff102444 : 0xfff6f8ff);
                 paint.setStrokeCap(Paint.Cap.ROUND);
                 paint.setStrokeWidth(r * 0.14f);
@@ -152,6 +110,7 @@ final class WindowChrome {
                         canvas.rotate(90);
                     }
                 }
+                paint.clearShadowLayer();
             }
         };
         button.setContentDescription(close ? "닫기" : "전체 화면으로 확대");
@@ -171,28 +130,15 @@ final class WindowChrome {
         button.animate().scaleX(scale).scaleY(scale).setDuration(125).start();
     }
 
-    void keyboardVisible(boolean visible) {
-        cornersPolicy.keyboard(visible);
-        updateLowerCorners();
-    }
-
-    private void updateLowerCorners() {
-        if (lowerCorners != null) {
-            lowerCorners.setVisibility(cornersPolicy.showLower() ? View.VISIBLE : View.INVISIBLE);
-        }
-    }
-
     void hide() {
-        lowerCorners = null;
-        cornersPolicy.detach();
-        for (View view : attached) {
+        if (header != null) {
             try {
-                windows.removeViewImmediate(view);
+                windows.removeViewImmediate(header);
             } catch (IllegalArgumentException alreadyDetached) {
-                // Unbinding can remove the accessibility windows first.
+                // Unbinding can remove the accessibility window first.
             }
+            header = null;
         }
-        attached.clear();
         expandButton = closeButton = null;
     }
 }

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="74" android:versionName="0.74">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="77" android:versionName="0.77">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -40,10 +40,13 @@
             android:screenOrientation="landscape" android:label="앱 목록" />
         <activity android:name=".UsbMediaActivity" android:exported="false"
             android:screenOrientation="landscape" android:label="USB 미디어" />
-        <!-- Keep the caller's Settings task underneath each panel dialog. -->
+        <provider android:name=".SettingsPreviewProvider"
+            android:authorities="org.ct1105.homepanel.tv.settingspreview"
+            android:exported="true" android:permission="android.permission.WRITE_SECURE_SETTINGS" />
+        <!-- Keep the settings list visible behind the right column. -->
         <activity android:name=".HomeSettingsActivity" android:exported="true"
             android:permission="android.permission.WRITE_SECURE_SETTINGS"
-            android:label="홈설정" android:theme="@style/HomeSettingsDialogHost">
+            android:label="홈설정" android:theme="@style/SettingsPaneHost">
             <intent-filter>
                 <action android:name="org.ct1105.homepanel.tv.action.PANEL_ADDRESS" />
                 <action android:name="org.ct1105.homepanel.tv.action.BRIGHTNESS" />
@@ -51,12 +54,13 @@
                 <action android:name="org.ct1105.homepanel.tv.action.PICTURE_MODE" />
                 <action android:name="org.ct1105.homepanel.tv.action.EYE_CARE" />
                 <action android:name="org.ct1105.homepanel.tv.action.SOUND_MODE" />
+                <action android:name="org.ct1105.homepanel.tv.action.IR_REMOTE" />
                 <action android:name="org.ct1105.homepanel.tv.action.CONNECTION_STATUS" />
                 <action android:name="org.ct1105.homepanel.tv.action.REFRESH_PANEL" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <activity android:name=".SystemNoticeActivity" android:exported="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar">
+        <activity android:name=".SystemNoticeActivity" android:exported="true" android:excludeFromRecents="true" android:theme="@style/SettingsPaneHost">
             <intent-filter><action android:name="com.google.android.gms.settings.ADS_PRIVACY" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
             <intent-filter><action android:name="com.google.android.settings.USAGE_AND_DIAGNOSTICS_SETTING" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
         </activity>

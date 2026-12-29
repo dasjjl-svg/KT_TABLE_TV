@@ -1,6 +1,5 @@
 package org.ct1105.homepanel.tv;
 
-import android.app.AlertDialog;
 import android.animation.ObjectAnimator;
 import android.animation.StateListAnimator;
 import android.content.res.ColorStateList;
@@ -28,10 +27,8 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -40,12 +37,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 
-/** Shared panel store and dialogs for the launcher shortcuts and TV Settings. */
+/** Shared panel store and right-hand controls for the launcher shortcuts and TV Settings. */
 abstract class PanelActivity extends HomePlatform {
     private static final long BRIGHTNESS_WRITE_DEBOUNCE_MS = 60L;
     final Handler handler = new Handler(Looper.getMainLooper());
     long lastConsumedEnterDownTime = -1L;
-    private AlertDialog homeDialog;
+    private SettingsPane pane;
     private Toast actionStatusToast;
 
     final SharedPreferences panelPrefs() {
@@ -156,44 +153,46 @@ abstract class PanelActivity extends HomePlatform {
         return states;
     }
 
-    final void showHomeDialog(AlertDialog dialog) {
-        showHomeDialog(dialog, null);
+    final SettingsPane activePane() { return pane; }
+
+    final void showSettingsPane(SettingsPane next) {
+        if (isFinishing() || isDestroyed()) return;
+        removeSettingsPane();
+        pane = next;
+        next.attach();
     }
 
-    final void showHomeDialog(AlertDialog dialog, Runnable onDismiss) {
-        dismissHomeDialog();
-        final long openDownTime = lastConsumedEnterDownTime;
-        dialog.setOnKeyListener((d, keyCode, event) -> {
-            // A dialog owns a separate window and bypasses Activity.dispatchKeyEvent.
+    final void removeSettingsPane() {
+        SettingsPane old = pane;
+        pane = null;
+        if (old != null) old.detach();
+    }
+
+    final void closeSettingsPane(SettingsPane current) {
+        if (pane != current) return;
+        removeSettingsPane();
+        onPaneClosed();
+    }
+
+    void onPaneClosed() {}
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (pane != null) {
             if (handleRemoteShortcut(event)) return true;
-            if (openDownTime > 0 && event.getDownTime() == openDownTime) {
-                if (event.getAction() == KeyEvent.ACTION_UP) {
-                    lastConsumedEnterDownTime = -1L;
-                }
+            if (lastConsumedEnterDownTime > 0 && event.getDownTime() == lastConsumedEnterDownTime) {
+                if (event.getAction() == KeyEvent.ACTION_UP) lastConsumedEnterDownTime = -1L;
                 return true;
             }
-            return false;
-        });
-        homeDialog = dialog;
-        dialog.setOnDismissListener(ignored -> {
-            if (onDismiss != null) onDismiss.run();
-            // Replacing a dialog (e.g. status -> address) must keep the host open.
-            if (homeDialog == dialog) {
-                homeDialog = null;
-                onLastDialogClosed();
-            }
-        });
-        dialog.show();
-    }
-
-    final void dismissHomeDialog() {
-        if (homeDialog != null) {
-            homeDialog.dismiss();
-            homeDialog = null;
         }
+        return super.dispatchKeyEvent(event);
     }
 
-    void onLastDialogClosed() {}
+    final void showNotice(String title, String message) {
+        SettingsPane page = new SettingsPane(this, title);
+        page.detail.setText(message);
+        page.action("확인", page::dismiss);
+        page.show();
+    }
 
     final boolean handleRemoteShortcut(KeyEvent event) {
         int code = event.getKeyCode();
@@ -218,7 +217,7 @@ abstract class PanelActivity extends HomePlatform {
 
     @Override
     protected void onDestroy() {
-        dismissHomeDialog();
+        removeSettingsPane();
         super.onDestroy();
     }
 
@@ -243,18 +242,19 @@ abstract class PanelActivity extends HomePlatform {
 
     private void showWriteSettingsPermissionNotice() {
         final Intent manageIntent = buildManageWriteSettingsIntent();
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("화면 밝기 권한 안내")
-                .setMessage("시스템 설정 변경 권한(WRITE_SETTINGS)이 아직 허용되지 않아 화면 밝기를 조절할 수 없어요.\n"
-                        + "시스템 설정에서 '시스템 설정 변경' 권한을 허용해 주세요.")
-                .setPositiveButton("확인", null);
+        SettingsPane page = new SettingsPane(this, "화면 밝기 권한");
+        page.detail.setText("화면 밝기를 조절하려면 시스템 설정 변경 권한을 허용해 주세요.");
         if (manageIntent != null) {
-            builder.setNeutralButton("권한 설정 열기", (d, w) -> openIntent(manageIntent));
+            page.action("권한 설정 열기", () -> {
+                page.dismiss();
+                openIntent(manageIntent);
+            });
         }
-        showHomeDialog(builder.create());
+        page.action("닫기", page::dismiss);
+        page.show();
     }
 
-    final void openBrightnessDialog() {
+    final void openBrightnessPane() {
         if (!canWriteSystemSettings()) {
             showWriteSettingsPermissionNotice();
             return;
@@ -267,9 +267,8 @@ abstract class PanelActivity extends HomePlatform {
         final boolean[] confirmed = new boolean[]{false};
         final boolean[] manualModeSet = new boolean[]{false};
 
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(22), dp(14), dp(22), dp(10));
+        SettingsPane page = new SettingsPane(this, "화면 밝기 조절");
+        page.detail.setText("좌우로 밝기를 조절하고 확인을 눌러 저장하세요.");
 
         LinearLayout sliderCard = new LinearLayout(this);
         sliderCard.setId(View.generateViewId());
@@ -314,8 +313,7 @@ abstract class PanelActivity extends HomePlatform {
         guideView.setGravity(Gravity.CENTER);
         sliderCard.addView(guideView);
 
-        container.addView(sliderCard, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addRow(sliderCard);
 
         Runnable refreshBrightnessUi = () -> {
             int pct = currentPct[0];
@@ -329,14 +327,8 @@ abstract class PanelActivity extends HomePlatform {
         };
         refreshBrightnessUi.run();
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("화면 밝기 조절")
-                .setView(container)
-                .setNegativeButton("취소", null)
-                .setPositiveButton("확인", null)
-                .create();
         final Runnable applyPreviewBrightness = () -> {
-            if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+            if (isFinishing() || isDestroyed() || !page.isShowing()) return;
             int pwm = GenieCommandPolicy.brightnessPercentToPwm(currentPct[0]);
             if (writeSystemBrightnessPwm(pwm, !manualModeSet[0])) {
                 manualModeSet[0] = true;
@@ -350,7 +342,7 @@ abstract class PanelActivity extends HomePlatform {
             int pwm = GenieCommandPolicy.brightnessPercentToPwm(currentPct[0]);
             confirmed[0] = writeSystemBrightnessPwm(pwm, !manualModeSet[0]);
             if (confirmed[0]) {
-                dialog.dismiss();
+                page.dismiss();
                 showActionToast("화면 밝기를 " + currentPct[0] + "%로 설정했어요.");
             } else {
                 showWriteSettingsPermissionNotice();
@@ -398,21 +390,12 @@ abstract class PanelActivity extends HomePlatform {
             return false;
         });
 
-        dialog.setOnShowListener(d -> {
-            Button pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            Button neg = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-            if (pos != null) {
-                pos.setNextFocusUpId(sliderCard.getId());
-                pos.setOnClickListener(v -> sliderCard.performClick());
-            }
-            if (neg != null) neg.setNextFocusUpId(sliderCard.getId());
-            if (neg != null) sliderCard.setNextFocusDownId(neg.getId());
-            else if (pos != null) sliderCard.setNextFocusDownId(pos.getId());
-            sliderCard.setNextFocusUpId(sliderCard.getId());
-            sliderCard.requestFocus();
-        });
-
-        showHomeDialog(dialog, () -> {
+        TextView apply = page.action("확인", sliderCard::performClick);
+        TextView cancel = page.action("취소", page::dismiss);
+        sliderCard.setNextFocusDownId(apply.getId());
+        apply.setNextFocusUpId(sliderCard.getId());
+        cancel.setNextFocusUpId(apply.getId());
+        page.show(() -> {
             handler.removeCallbacks(applyPreviewBrightness);
             if (!confirmed[0] && manualModeSet[0]) {
                 writeSystemBrightnessPwm(originalPwm, false);
@@ -425,6 +408,7 @@ abstract class PanelActivity extends HomePlatform {
                 }
             }
         });
+        sliderCard.requestFocus();
     }
 
     final Drawable defaultTileIcon(int index, int sizePx) {
@@ -499,15 +483,13 @@ abstract class PanelActivity extends HomePlatform {
                 + " (" + status + ")";
     }
 
-    final AlertDialog showConnectionStatusDialog(String status) {
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("연결 상태 확인")
-                .setMessage(connectionReport(status))
-                .setPositiveButton("확인", null)
-                .setNeutralButton("패널 주소 설정", (d, w) -> configurePanel())
-                .create();
-        showHomeDialog(dialog);
-        return dialog;
+    final SettingsPane showConnectionStatus(String status) {
+        SettingsPane page = new SettingsPane(this, "연결 상태 확인");
+        page.detail.setText(connectionReport(status));
+        page.action("패널 주소 설정", this::configurePanel);
+        page.action("닫기", page::dismiss);
+        page.show();
+        return page;
     }
 
     private void configureRemoteEditText(EditText editText, final Callable<View> upTarget,
@@ -554,19 +536,13 @@ abstract class PanelActivity extends HomePlatform {
     }
 
     final void configurePanel() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(12), dp(20), dp(8));
-        scroll.addView(form, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
+        SettingsPane page = new SettingsPane(this, "패널 주소 설정");
+        page.detail.setText("주소를 비우고 저장하면 기본 설정으로 돌아갑니다.");
+        LinearLayout form = page.rows;
         PanelApiClient.Config active = activePanelConfig();
 
         TextView addrLabel = new TextView(this);
-        addrLabel.setText("홈패널 서버 주소 (비우고 저장 시 기기 기본값 사용)");
+        addrLabel.setText("홈패널 서버 주소");
         addrLabel.setTextColor(0xFFCBD5E1);
         addrLabel.setTextSize(13f);
         addrLabel.setTypeface(Typeface.DEFAULT_BOLD);
@@ -583,7 +559,7 @@ abstract class PanelActivity extends HomePlatform {
         address.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         address.setPadding(dp(12), dp(9), dp(12), dp(9));
         address.setBackground(focusableSurface(CARD, 0xFF1B2C52, KEY, 16));
-        address.setHint("예: http://192.168.x.x:4181 또는 https://패널주소");
+        address.setHint("192.168.x.x:4181 또는 HTTPS 주소");
         address.setText(active != null ? active.origin : "");
         form.addView(address);
 
@@ -608,6 +584,7 @@ abstract class PanelActivity extends HomePlatform {
         tokenInput.setBackground(focusableSurface(CARD, 0xFF1B2C52, KEY, 16));
         tokenInput.setHint("16~256자 토큰 (일반 사용 시 비워 둠)");
         final String savedToken = panelPrefs().getString("panel_token", "");
+        tokenInput.setSaveEnabled(false);
         tokenInput.setText(savedToken);
         form.addView(tokenInput);
 
@@ -629,103 +606,76 @@ abstract class PanelActivity extends HomePlatform {
         address.setNextFocusDownId(tokenInput.getId());
         tokenInput.setNextFocusUpId(address.getId());
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("패널 주소 설정")
-                .setView(scroll)
-                .setNegativeButton("취소", null)
-                .setNeutralButton("기본 설정 복원", (d, w) -> {
-                    panelPrefs().edit()
-                            .remove("panel_url")
-                            .remove("panel_token")
-                            .apply();
-                    onPanelConfigChanged();
-                    showActionToast("기본 홈패널 설정으로 복원했어요.");
-                })
-                .setPositiveButton("저장", null)
-                .create();
-
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                            | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
-
-        configureRemoteEditText(address, () -> address, () -> tokenInput);
-        configureRemoteEditText(tokenInput, () -> address,
-                () -> dialog.getButton(AlertDialog.BUTTON_POSITIVE));
-
-        dialog.setOnShowListener(v -> {
-            if (dialog.getWindow() != null) {
-                dialog.getWindow().setSoftInputMode(
-                        WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            }
-            Button posBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            Button negBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-            Button neuBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-            if (posBtn != null) {
-                tokenInput.setNextFocusDownId(posBtn.getId());
-                posBtn.setNextFocusUpId(tokenInput.getId());
-            }
-            if (negBtn != null) negBtn.setNextFocusUpId(tokenInput.getId());
-            if (neuBtn != null) neuBtn.setNextFocusUpId(tokenInput.getId());
-            address.requestFocus();
-
-            Runnable saveAction = () -> {
-                String raw = address.getText().toString().trim();
-                String tok = tokenInput.getText().toString().trim();
-                if (raw.isEmpty()) {
-                    panelPrefs().edit()
-                            .remove("panel_url")
-                            .remove("panel_token")
-                            .apply();
-                    onPanelConfigChanged();
-                    dialog.dismiss();
-                    showActionToast("기본 홈패널 설정을 적용했어요.");
-                    return;
-                }
-                String normalized = PanelUrlPolicy.normalizeUserInput(raw);
-                if (normalized == null) {
-                    errorHint.setText("사설 IPv4 주소(예: 192.168.x.x:4181) 또는 HTTPS 도메인을 입력해 주세요.");
-                    errorHint.setVisibility(View.VISIBLE);
-                    return;
-                }
-                if (!PanelUrlPolicy.isValidOptionalDeviceToken(tok)) {
-                    errorHint.setText("기기 토큰은 비워 두거나 공백 없는 16~256자 영문·숫자 형식이어야 합니다.");
-                    errorHint.setVisibility(View.VISIBLE);
-                    return;
-                }
-                String origin = PanelApiClient.stripTrailingSlash(normalized);
-                if (!tok.isEmpty() && tok.equals(savedToken) && active != null && !origin.equals(active.origin)) {
-                    errorHint.setText("주소를 바꿀 때는 기존 토큰을 지우거나 새 토큰을 입력해 주세요.");
-                    errorHint.setVisibility(View.VISIBLE);
-                    tokenInput.requestFocus();
-                    return;
-                }
-                SharedPreferences.Editor ed = panelPrefs().edit().putString("panel_url", origin);
-                if (tok.isEmpty()) ed.remove("panel_token");
-                else ed.putString("panel_token", tok);
-                ed.apply();
+        Runnable saveAction = () -> {
+            String raw = address.getText().toString().trim();
+            String tok = tokenInput.getText().toString().trim();
+            if (raw.isEmpty()) {
+                panelPrefs().edit()
+                        .remove("panel_url")
+                        .remove("panel_token")
+                        .apply();
                 onPanelConfigChanged();
-                dialog.dismiss();
-                showActionToast("패널 주소를 저장했어요.");
-            };
-            if (posBtn != null) posBtn.setOnClickListener(w -> saveAction.run());
-            address.setOnEditorActionListener((tv, actionId, ev) -> {
-                if (actionId == EditorInfo.IME_ACTION_NEXT) {
-                    tokenInput.requestFocus();
-                    return true;
-                }
-                return false;
-            });
-            tokenInput.setOnEditorActionListener((tv, actionId, ev) -> {
-                if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    saveAction.run();
-                    return true;
-                }
-                return false;
-            });
+                page.dismiss();
+                showActionToast("기본 홈패널 설정을 적용했어요.");
+                return;
+            }
+            String normalized = PanelUrlPolicy.normalizeUserInput(raw);
+            if (normalized == null) {
+                errorHint.setText("사설 IPv4 주소(예: 192.168.x.x:4181) 또는 HTTPS 도메인을 입력해 주세요.");
+                errorHint.setVisibility(View.VISIBLE);
+                errorHint.post(() -> errorHint.requestRectangleOnScreen(
+                        new android.graphics.Rect(0, 0, errorHint.getWidth(), errorHint.getHeight())));
+                return;
+            }
+            if (!PanelUrlPolicy.isValidOptionalDeviceToken(tok)) {
+                errorHint.setText("기기 토큰은 비워 두거나 공백 없는 16~256자 영문·숫자 형식이어야 합니다.");
+                errorHint.setVisibility(View.VISIBLE);
+                errorHint.post(() -> errorHint.requestRectangleOnScreen(
+                        new android.graphics.Rect(0, 0, errorHint.getWidth(), errorHint.getHeight())));
+                return;
+            }
+            String origin = PanelApiClient.stripTrailingSlash(normalized);
+            if (!tok.isEmpty() && tok.equals(savedToken) && active != null && !origin.equals(active.origin)) {
+                errorHint.setText("주소를 바꿀 때는 기존 토큰을 지우거나 새 토큰을 입력해 주세요.");
+                errorHint.setVisibility(View.VISIBLE);
+                errorHint.post(() -> errorHint.requestRectangleOnScreen(
+                        new android.graphics.Rect(0, 0, errorHint.getWidth(), errorHint.getHeight())));
+                tokenInput.requestFocus();
+                return;
+            }
+            SharedPreferences.Editor ed = panelPrefs().edit().putString("panel_url", origin);
+            if (tok.isEmpty()) ed.remove("panel_token");
+            else ed.putString("panel_token", tok);
+            ed.apply();
+            onPanelConfigChanged();
+            page.dismiss();
+            showActionToast("패널 주소를 저장했어요.");
+        };
+        TextView save = page.action("저장", saveAction);
+        page.action("취소", page::dismiss);
+        page.action("기본 설정 복원", () -> {
+            panelPrefs().edit().remove("panel_url").remove("panel_token").apply();
+            onPanelConfigChanged();
+            page.dismiss();
+            showActionToast("기본 홈패널 설정으로 복원했어요.");
         });
-        showHomeDialog(dialog);
+        tokenInput.setNextFocusDownId(save.getId());
+        save.setNextFocusUpId(tokenInput.getId());
+        configureRemoteEditText(address, () -> address, () -> tokenInput);
+        configureRemoteEditText(tokenInput, () -> address, () -> save);
+        address.setOnEditorActionListener((tv, actionId, ev) -> {
+            if (actionId != EditorInfo.IME_ACTION_NEXT) return false;
+            tokenInput.requestFocus();
+            return true;
+        });
+        tokenInput.setOnEditorActionListener((tv, actionId, ev) -> {
+            if (actionId != EditorInfo.IME_ACTION_DONE) return false;
+            saveAction.run();
+            return true;
+        });
+        page.show();
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        address.requestFocus();
     }
 }

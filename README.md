@@ -6,17 +6,17 @@
 | --- | --- | --- |
 | **60%** · 12 / 20개 | **약 76%** · 1,525 / 2,000점 | **8개** · 부분 구현 포함 |
 
-> **[USB 설치 v1.1.3](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3)** · **[설치 매뉴얼](docs/USB_INSTALL_KO.md)** · [변경 내역과 앱별 지원 범위](docs/TV_UPDATE_1.1.3_KO.md) · [W8 커널과 화면 수정](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
+> **[USB 설치 v1.1.4](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4)** · **[설치 매뉴얼](docs/USB_INSTALL_KO.md)** · [변경 내역과 앱별 지원 범위](docs/TV_UPDATE_1.1.4_KO.md) · [통합 커널과 코덱·음향 소스](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
 >
-> **v1.1.3**에는 HiPQ 화질·시력 보호, QBS 음향 설정, W6 Wi-Fi 서비스가 포함됩니다.
+> **v1.1.4**에는 **540p·720p·1080p 하드웨어 영상 가속 확대(C01·C03: VP9 슈퍼프레임·세그멘테이션, H.264 Baseline·CAVLC·다중 슬라이스, VP8 다중 파티션)**, **QBS fix7 및 부팅 1.4초 조기 복원**, **R6·R7 화면·디코더 복구**, **설정 우측 미리보기(설정 2.7)·가전 IR 리모컨 메뉴(홈패널 0.77)·투명 상단바(리모컨 1.30)** 및 HiPQ·W6 Wi-Fi가 포함됩니다.
 >
-> **v1.1.1의 설치 파일과 기존에 만든 v1.1.1 USB는 사용하지 마세요.** KT 로고 뒤 내장 화면이 검게 남을 수 있어 v1.1.2에서 LCD 타이밍을 강제로 바꾸던 코드를 제거했습니다.
+> **v1.1.1의 설치 파일과 기존에 만든 v1.1.1 USB는 사용하지 마세요.** KT 로고 뒤 내장 화면이 검게 남을 수 있어 v1.1.2부터 LCD 타이밍 강제 변경 코드를 제거했습니다.
 >
 > **CT1105-SB 전용입니다.** 순정에서 설치하면 계정·앱·설정이 모두 지워집니다. 순정 복구에는 본체를 열고 UART를 연결해야 합니다. 기존 LineageOS에서도 업데이트 전 중요한 데이터를 따로 백업하세요.
 >
-> **v1.1.3 전체 묶음의 실기 설치는 아직 검증하지 않았습니다.** 기존 USB 설치 방식은 CT1105-SB 한 대에서 단계별로 확인했습니다. [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)을 먼저 읽어 주세요.
+> **각 기능은 개발기에서 실측 검증했으나, 새로 패키징한 v1.1.4 전체 USB 묶음의 처음부터 끝까지 설치는 아직 별도로 실행하지 않았습니다.** [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)을 먼저 읽어 주세요.
 >
-> 이전 배포본 · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증)
+> 이전 배포본 · [v1.1.3 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3) · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증)
 
 KT 기가지니 테이블TV **CT1105-SB**에 64비트 LineageOS 23.2를 이식하는 프로젝트입니다. 내장 11.6인치 FHD 화면과 하만카돈 스피커, 기존 리모컨으로 스트리밍 앱과 USB 미디어를 이용할 수 있습니다. 홈패널은 Home Assistant와 연결할 수 있습니다.
 
@@ -69,10 +69,10 @@ KT 기가지니 테이블TV **CT1105-SB**에 64비트 LineageOS 23.2를 이식�
 
 가입형 IPTV와 KT 서버 기능은 평가에서 제외했습니다. TWRP와 코덱 확대 등은 아래 이식·확장 18건에서 별도로 관리합니다. 두 목록에 공통 항목이 있어 합산하지 않습니다.
 
-**개발판 성능**　동일한 720p VP9 영상을 재생할 때 Codec2 CPU 시간은 2,130 → 1,500 ms로 **29.6% 감소**했고, 첫 화면은 150 ms 늦었습니다. C01과 C03을 각 1회 측정했습니다. [측정 조건과 그래프](docs/port-status/benchmarks.md)
+**실기 성능 (`v1.1.4` 반영)**　720p VP9 슈퍼프레임 영상의 소프트웨어 폴백을 해소해 Codec2 CPU 시간이 2,130 → **1,520 ms(28.6% 감소, 1차 1,500 ms · 29.6% 감소)** 로 줄었고, **1080p60 변종 스트림(VP9 슈퍼프레임·세그멘테이션, H.264 CAVLC·다중 슬라이스, VP8 다중 파티션)에서는 동일 파일 소프트웨어 디코딩 대비 Codec2 CPU 시간이 43.8~74.9% 감소**했습니다. [측정 조건과 그래프](docs/port-status/benchmarks.md)
 
 <details>
-<summary><strong>순정과 포팅판 비교 · v1.1.3 및 개발판 지원 범위</strong></summary>
+<summary><strong>순정과 포팅판 비교 · v1.1.4 및 개발판 지원 범위</strong></summary>
 
 ## 어디까지 이식했나
 
@@ -90,38 +90,42 @@ KT 기가지니 테이블TV **CT1105-SB**에 64비트 LineageOS 23.2를 이식�
 
 | 구분 | 포함하거나 확인한 기능 |
 | --- | --- |
-| **v1.1.3 배포판** | 홈패널 0.74, 설정 2.5, 리모컨 1.29, W8 커널과 W6 Wi-Fi 서비스. HiPQ 화질 4종, 시력 보호 4단계, QBS 음향 7종, NTFS 읽기 전용 |
-| **개발판 C01 · 2번 완료** | 기존 1080p60 가속에서 H.264·HEVC 8비트·VP8·VP9의 540p·720p 지원 입력으로 확대 |
-| **개발판 C03 · 3번 완료** | **VP9 슈퍼프레임·세그멘테이션** 및 **H.264 Baseline·CAVLC·다중 슬라이스** 지원. 15개 시험에서 5,400장 전부 하드웨어에 제출, 5,397장 출력 |
-| **개발판 홈·음향** | 가전 IR 메뉴에서 삼성 AX85 풍량 올림 명령 송신 완료 확인. QBS 저장 모드 조기 복원과 재부팅 후 적용 확인 |
+| **v1.1.4 배포판 (통합)** | 홈패널 **0.77**, 설정 **2.7**(우측 실시간 미리보기·가전 IR 메뉴), 리모컨 **1.30**(투명 상단바), `#35-lcd-c03-qbs7-r7` 커널과 W6 Wi-Fi. HiPQ 화질 4종, 시력 보호 4단계, QBS fix7 음향 7종(부팅 1.4초 조기 복원), R6·R7 화면·디코더 복구, NTFS 읽기 전용 |
+| **C01 · 2번 완료 (`v1.1.4` 포함)** | 기존 1080p60 단일 가속에서 H.264·HEVC 8비트(CTB 16/32/64)·VP8·VP9의 **480p·540p·720p·1080p** 다중 해상도 하드웨어 가속으로 확대 |
+| **C03 · 3번 완료 (`v1.1.4` 포함)** | **VP9 슈퍼프레임·Alt-Ref·`show_existing`·세그멘테이션·`frame_parallel=0`**, **H.264 Baseline·CAVLC·다중 슬라이스·커스텀 양자화 행렬**, **VP8 `1/2/4/8` 다중 토큰 파티션(`VP8_V2`)** 하드웨어 가속. 실기 39개 시험(`12,150`프레임) 연속 통과 |
+| **홈·가전 IR·음향** | 설정 우측 미리보기 및 가전 IR 파형 송신 도우미(`ct1105_ird`) 통합. 개발기에서 삼성 AX85 풍량 올림 송신 완료와 부팅 1.4초 QBS 조기 복원 확인 |
 
-AV1은 64비트 dav1d로 CPU에서 처리합니다. 3번의 완료 범위는 표에 적은 형식까지입니다. VP8 다중 파티션과 HEVC의 다른 변형은 별도 호환성 확인 대상으로 남겼습니다.
+AV1은 64비트 dav1d로 CPU에서 처리합니다. 10비트 스트림(HEVC Main10, H.264 Hi10P)과 미지원 프로필은 자동으로 FFmpeg 소프트웨어 경로로 폴백합니다.
 
 모바일 넷플릭스는 별도 설치한 앱에서 960×540 영상을 내장 FHD 화면에 확대해 재생했습니다. TV판과 원본 1080p 스트리밍은 지원 범위에서 제외합니다. 이후 개발기에서 시험용 Google 앱 등을 정리한 뒤에는 모바일판 프로필 진입까지 다시 확인했습니다. 현재 개발기에는 Play 스토어와 Google Play 서비스가 없습니다.
 
 </details>
 
 <details>
-<summary><strong>실기 성능 비교 · 디코딩 그래프, Wi-Fi, QBS</strong></summary>
+<summary><strong>실기 성능 비교 · C01·C03 하드웨어 디코딩, Wi-Fi, QBS</strong></summary>
 
 ## 얼마나 달라졌나
 
-같은 720p VP9 파일에서 **Codec2 CPU 시간이 29.6% 줄었습니다.** 첫 화면까지는 150 ms 더 걸렸습니다. 아래 수치는 개발 TV 한 대의 빌드별 비교입니다. KT 순정과 동일 조건에서 측정한 속도 자료는 없습니다.
+기존에 12프레임 뒤 슈퍼프레임 때문에 소프트웨어로 전환되던 720p VP9 파일이 끝까지 하드웨어로 재생되면서 **Codec2 CPU 시간이 28.6~29.6% 줄었고**, 유튜브·OTT·생방송에서 자주 쓰이는 **1080p60 변종 스트림(다중 슬라이스·CAVLC·슈퍼프레임·다중 파티션)에서는 동일 파일 소프트웨어 디코딩 대비 Codec2 CPU 시간이 43.8~74.9% 감소**했습니다. 아래 수치는 개발 TV(`CT1105-SB`) 한 대의 실측 비교이며, KT 순정과 동일 조건에서 측정한 속도 자료는 없습니다.
 
-| 측정 항목 | 이전 | 이후 | 조건과 해석 |
+| 측정 항목 | 이전 / SW 경로 | **이후 / HW 경로** | 조건과 해석 |
 | --- | ---: | ---: | --- |
-| VP9 디코더 CPU 시간 | 2,130 ms | **1,500 ms** | C01 → C03, 각 1회. 두 버전 모두 90장 출력 |
-| 같은 VP9 첫 화면 | 486 ms | 636 ms | 150 ms 증가 |
-| Wi-Fi 재연결 | 2.36초 | **1.34초** | 공유기 일시 거절 후 중앙값. W7 4회, W8 2회 |
-| Wi-Fi 켜기 → IP 확보 | 1.57초 | 1.58초 | 전체 각 24회 중앙값. 두 버전 모두 24회 성공 |
-| Wi-Fi 종료 시간 초과 | 2/24회 | **0/24회** | W7 → W8, 같은 2.4 GHz 공유기 |
-| QBS 저장 모드 활성 확인 | 약 101.37초 | **1.411초** | 조기 복원 전후 각 1회. 전체 부팅 시간은 약 87초로 비슷함 |
+| **720p VP9 슈퍼프레임 CPU** (`vp9-720.webm`) | 2,130 ms | **1,520 ms** | C01(SW 폴백) → C03 최종(`90/90` 전부 HW 완주, **28.6% 감소**, 드롭 `0` · 1차 `1,500 ms`) |
+| 같은 720p VP9 첫 화면 | 486 ms | 587 ms | 101 ms 증가 (1차 `636 ms` 대비 49 ms 단축) |
+| **1080p60 H.264 High · CABAC · 4슬라이스** | 12,390 ms | **3,110 ms** | 동일 파일 360장 SW vs HW · **CPU 74.9% 감소**, 4코어 점유 `61.1% → 31.9%`, 드롭 `0 → 0` |
+| **1080p60 H.264 Baseline · CAVLC · 4슬라이스** | 8,120 ms | **2,810 ms** | 동일 파일 360장 SW vs HW · **CPU 65.4% 감소**, 4코어 점유 `47.9% → 31.1%`, 드롭 `0 → 0` |
+| **1080p60 VP8 V2 · 4토큰 파티션 · 샤프니스 3** | 9,730 ms | **4,670 ms** | 동일 파일 360장 SW vs HW · **CPU 52.0% 감소**, 4코어 점유 `52.8% → 28.3%`, 드롭 `0 → 0` |
+| **1080p60 VP9 슈퍼프레임 · 세그멘테이션** | 9,500 ms | **5,340 ms** | 동일 파일 360장 SW vs HW · **CPU 43.8% 감소**, 4코어 점유 `51.9% → 38.3%`, 드롭 `2 → 2` |
+| **540p60 · 720p60 4대 코덱 가속 (C01)** | 3,540~9,720 ms | **1,670~4,030 ms** | 6초 360장 SW vs HW · 540p60 **23.7~67.7% 감소**, 720p60 **34.5~76.2% 감소**, 드롭 `0` |
+| **Wi-Fi 재연결** (일시 거절 후 중앙값) | 2.36초 | **1.34초** | W7(4회) → W8(2회), 같은 2.4 GHz 공유기 |
+| Wi-Fi 켜기 → IP 확보 / 종료 시간 초과 | 1.57초 · 2/24회 | **1.58초 · 0/24회** | 각 24회 중앙값, 두 버전 모두 24/24 연결 성공 |
+| **QBS 저장 모드 활성 확인** | 약 101.37초 | **1.411초** | 부팅 직후 조기 복원 적용 (R7 통합판 `1.382초` 재확인, 전체 부팅 약 87초 유지) |
 
-![C01 하드웨어 디코딩 시 Codec2 CPU 시간 감소율](docs/port-status/decoder.svg)
+![C01 및 C03 하드웨어 디코딩 시 Codec2 CPU 시간 감소율](docs/port-status/decoder.svg)
 
-C01에서 같은 움직임을 담은 6초 시험 영상으로 소프트웨어와 하드웨어 경로를 비교했습니다. **Codec2 프로세스의 누적 CPU 시간**이 코덱에 따라 540p60에서 23.7~67.7%, 720p60에서 34.5~76.2% 줄었습니다. 인코딩 조건이 달라 위의 동일 파일 비교와 구분합니다.
+C03 최종 실기 검증에서는 540p·720p·1080p 변종 스트림과 10비트 폴백을 포함한 **39개 케이스(`12,150`프레임)** 를 연속 재생해 `c2_hal` 무재시작과 FD 누수 `0`건을 확인했습니다. 단일 VDH 엔진 특성상 `720p60`·`1080p30` 8슬라이스 CABAC 및 `1080p60` 4슬라이스 CABAC/CAVLC는 드롭 `0`장으로 처리하며, 초당 480슬라이스를 넘기는 `1080p60` 8슬라이스 CABAC에서만 슬라이스 경계 트림 재시도로 처리량이 약 `58.8 fps`에 도달해 프레임 드롭이 발생합니다.
 
-[측정 조건과 상세 표](docs/port-status/benchmarks.md) · [영상 시험 55건](docs/port-status/video.csv) · [무선 시험 48건](docs/port-status/wifi.csv)
+[측정 조건과 상세 표](docs/port-status/benchmarks.md) · [영상 시험 74건](docs/port-status/video.csv) · [무선 시험 48건](docs/port-status/wifi.csv)
 
 </details>
 
@@ -182,7 +186,7 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 ## 참고 자료
 
 - [KT 제품 소개](https://gigagenie.kt.com/tatv/main.do) · [KT 사용 설명서](https://gigagenie.kt.com/storage/upload/contract/KT_TABLE_TV.pdf#page=18)
-- [USB 설치 프로그램 빌드](hardware/usb-installer/README.md) · [USB 매뉴얼](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.3/docs/USB_INSTALL_KO.md) · [외부 구성 요소 및 권리 고지](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.3/THIRD_PARTY_NOTICES.md)
+- [USB 설치 프로그램 빌드](hardware/usb-installer/README.md) · [USB 매뉴얼](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/docs/USB_INSTALL_KO.md) · [외부 구성 요소 및 권리 고지](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/THIRD_PARTY_NOTICES.md)
 - HiSilicon SDK 비교 자료　[SPC041](https://github.com/QGB/hi3796mv100) · [SPC060](https://github.com/JasonFreeLab/HiSTBLinuxV100R005C00SPC060) · [SPC070 명칭 저장소](https://github.com/wangyunlin545259389/HiSTBLinuxV100R005C00SPC070)
 - 커뮤니티 BSP　[Linux 6.12.y](https://github.com/HiSilicon-Development/linux-6.12.y) · [Linux 6.18.y](https://github.com/HiSilicon-Development/linux-6.18.y)
 
@@ -196,7 +200,7 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 
 현재 지원하는 방식은 USB 설치 프로그램으로 본체 내장 저장소에 LineageOS 23.2를 설치하거나 업데이트하는 것입니다. 설치가 끝나면 USB를 빼도 부팅됩니다.
 
-[릴리스 v1.1.3](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3)에서 `CT1105-SB-USB-Installer-v1.1.3.zip`(약 820 MB)을 받아 FAT32(MBR) USB 맨 위에 압축을 풉니다. 분해나 납땜 없이 설치합니다.
+[릴리스 v1.1.4](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4)에서 `CT1105-SB-USB-Installer-v1.1.4.zip`(약 820 MB)을 받아 FAT32(MBR) USB 맨 위에 압축을 풉니다. 분해나 납땜 없이 설치합니다.
 
 - **KT 순정 TV**는 [매뉴얼 3단계](docs/USB_INSTALL_KO.md)에서 시작합니다. v1.0.1과 같은 `SmartFactory.apk`를 사용합니다. **③ 설치 준비 후에는 순정으로 켜지지 않습니다.** 설치가 끝날 때까지 USB가 필요합니다.
 - **이미 이 LineageOS를 쓰는 TV**는 [4단계](docs/USB_INSTALL_KO.md)로 건너뜁니다. **설정 유지하고 설치**도 모든 데이터의 보존을 보장하지 않습니다. **초기화하고 설치**는 계정·앱·설정을 지웁니다.
@@ -215,7 +219,7 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 | 문서 | 내용 |
 | --- | --- |
 | **[USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)** | USB 만들기부터 설치, 업데이트, 첫 부팅과 문제 해결까지 |
-| [v1.1.3 변경 사항과 지원 범위](docs/TV_UPDATE_1.1.3_KO.md) | 버전별 변경 사항과 앱별 리모컨 조작 |
+| [v1.1.4 변경 사항과 지원 범위](docs/TV_UPDATE_1.1.4_KO.md) | 버전별 변경 사항과 앱별 리모컨 조작 |
 | [USB 설치 프로그램 내부](hardware/usb-installer/README.md) | 부팅 설정을 옮기는 방식, 설치 파일·묶음 형식, 빌드 방법 |
 | [CT110X 파티션 구조 & 순정 입력 추출 가이드](docs/CT110X_PARTITION_AND_PORTING_GUIDE_KO.md) | `CT1100`~`CT1105_SB` 듀얼 슬롯(`bootid`) 구조 및 `extract_stock_inputs.py` 사용법 |
 | [v7 네이티브 VDP KMS & Codec2 아키텍처](docs/V7_NATIVE_VDP_KMS_AND_CODEC2_KO.md) | `Hi3798CV200 VDP` KMS, `minigbm`/`HWC3`, 4코어 Direct-`NV12` `Codec2` 설계 |
