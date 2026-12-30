@@ -124,7 +124,7 @@ final class RemoteKeyboardView extends View {
             }
         }
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(KeyboardStyle.KEY);
+        paint.setColor(KeyboardStyle.EDGE);
         canvas.drawRect(0, 0, getWidth(), density, paint);
         for (int row = 0; row < model.rowCount(); row++) {
             for (int column = 0; column < model.columnCount(row); column++) {
@@ -134,16 +134,19 @@ final class RemoteKeyboardView extends View {
                 KeyboardModel.Key key = model.key(row, column);
                 boolean primary = key.action == KeyboardModel.Action.ENTER
                         || (key.action == KeyboardModel.Action.SHIFT && model.shifted());
-                boolean text = key.action == KeyboardModel.Action.TEXT;
-                int background = active ? KeyboardStyle.FOCUS : primary ? KeyboardStyle.ACCENT
-                        : text ? KeyboardStyle.KEY : KeyboardStyle.FUNCTION;
-                int foreground = active || primary ? KeyboardStyle.INK
-                        : row == 0 && text ? KeyboardStyle.SECONDARY : KeyboardStyle.TEXT;
+                boolean text = key.action == KeyboardModel.Action.TEXT || key.action == KeyboardModel.Action.SPACE;
+                int background = active ? KeyboardStyle.FOCUS : primary ? KeyboardStyle.ACTION
+                        : text && row != 0 ? KeyboardStyle.KEY : KeyboardStyle.FUNCTION;
+                int foreground = active ? KeyboardStyle.INK : primary ? KeyboardStyle.FOCUS
+                        : !text ? KeyboardStyle.ACCENT : row == 0 ? KeyboardStyle.SECONDARY : KeyboardStyle.TEXT;
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(background);
                 highlight.set(rect);
                 if (active) highlight.inset(-outset, -outset);
-                float radius = Math.min(10 * density, rect.height() * .35f);
+                float radius = Math.min((text ? 9 : 12) * density, rect.height() * .42f);
+                paint.setColor(active ? KeyboardStyle.ACCENT : KeyboardStyle.SHADOW);
+                canvas.drawRoundRect(highlight.left, highlight.top + density, highlight.right,
+                        highlight.bottom + (active ? 2 : 1) * density, radius, radius, paint);
+                paint.setColor(background);
                 canvas.drawRoundRect(highlight, radius, radius, paint);
                 paint.setColor(foreground);
                 paint.setTypeface(active || primary ? Typeface.DEFAULT_BOLD : medium);
@@ -159,8 +162,14 @@ final class RemoteKeyboardView extends View {
                 drawLabel(c, key.label, rect, cx, row == 0 ? 16.5f : 19f);
                 return;
             case SYMBOLS:
+                drawLabel(c, model.mode() == KeyboardModel.Mode.SYMBOLS ? key.label : "!#1", rect, cx, 15f);
+                return;
             case SPACE:
                 drawLabel(c, key.label, rect, cx, 14f);
+                paint.setStrokeWidth(1.5f * density);
+                float half = Math.min(rect.width() * .19f, density * 22);
+                float bottom = rect.bottom - 4 * density;
+                c.drawLine(cx - half, bottom, cx + half, bottom, paint);
                 return;
             case ENTER:
             case LANGUAGE:
@@ -219,10 +228,10 @@ final class RemoteKeyboardView extends View {
                 glyph.lineTo(-2, 6);
                 break;
             case LANGUAGE:
-                paint.setStrokeWidth(1.5f);
-                c.drawCircle(0, 0, 8, paint);
-                c.drawOval(-3.5f, -8, 3.5f, 8, paint);
-                c.drawLine(-8, 0, 8, 0, paint);
+                paint.setStrokeWidth(1.8f);
+                c.drawCircle(0, 0, 8.5f, paint);
+                c.drawOval(-3.8f, -8.5f, 3.8f, 8.5f, paint);
+                c.drawLine(-8.5f, 0, 8.5f, 0, paint);
                 break;
             case ENTER:
                 glyph.moveTo(8, -6);
@@ -234,12 +243,15 @@ final class RemoteKeyboardView extends View {
                 glyph.lineTo(-3, 8);
                 break;
             case HIDE:
-                c.drawRoundRect(-10, -8, 10, 3, 2, 2, paint);
-                for (int x = -6; x <= 6; x += 4) c.drawPoint(x, -4, paint);
-                c.drawLine(-4, -1, 4, -1, paint);
-                glyph.moveTo(-4, 7);
-                glyph.lineTo(0, 10);
-                glyph.lineTo(4, 7);
+                c.drawRoundRect(-11, -10, 11, 4, 3, 3, paint);
+                for (float x = -7; x <= 7; x += 3.5f) {
+                    c.drawPoint(x, -6.5f, paint);
+                    c.drawPoint(x, -3, paint);
+                }
+                c.drawLine(-4, .5f, 4, .5f, paint);
+                glyph.moveTo(-4, 7.5f);
+                glyph.lineTo(0, 10.5f);
+                glyph.lineTo(4, 7.5f);
                 break;
             default:
                 break;

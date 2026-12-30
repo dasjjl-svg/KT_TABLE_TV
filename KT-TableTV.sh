@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://github.com/dasjjl-svg/KT_TABLE_TV/releases/latest/download/KT-TableTV.sh | sh
 #
-# 1. v1.1.5의 원클릭 실행파일과 SHA-256 파일을 받아 대조한다.
+# 1. v1.1.6의 원클릭 실행파일과 SHA-256 파일을 받아 대조한다.
 # 2. 사용자 폴더의 KT_TableTV_Data/bin/에 두고 바로 실행한다. 같은 파일이 이미 있으면 다시 받지 않는다.
 #
 # 이 실행기는 내려받기와 실행만 한다. USB나 TV에 쓰는 일은 실행파일이 확인을 받은 뒤에 한다.
@@ -17,7 +17,7 @@
 set -u
 
 REPO_URL=https://github.com/dasjjl-svg/KT_TABLE_TV
-RELEASE_TAG=v1.1.5
+RELEASE_TAG=v1.1.6
 
 fail() { printf '[!] %s\n' "$1" >&2; exit 1; }
 

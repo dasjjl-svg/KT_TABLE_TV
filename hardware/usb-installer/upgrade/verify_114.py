@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the real keep-data installer against disposable regular files.
-Usage: python3 verify_114.py <extracted-1.1.4-root> <extracted-1.1.5-root>
+Usage: python3 verify_114.py <extracted-1.1.4-or-1.1.5-root> <extracted-1.1.6-root>
 Requires a host C compiler, no devices, root privileges or mounted images.
 """
 import hashlib
@@ -87,7 +87,9 @@ def harness(root, layout):
     body += code("static int fail(", "static void *painter") + code("static int stream(", "/* One manifest")
     body += code("#define PAYLOAD_DIR", "/* Zeroes the whole partition")
     body += "static int write_pack(const struct item *it) { abort(); }\n"
-    body += code("static int install_run(", "static int install_result") + MAIN
+    body += code("static int part_read(", "static const char *env_get(")
+    body = body.replace('"/dev/mmcblk0p%d"', '"./mmcblk0p%d"').replace('"/dev/block/mmcblk0p%d"', '"./mmcblk0p%d"')
+    body += code("static int can_keep_userdata(", "static int install_result") + MAIN
     body = body.replace('"/dev/%s", part', '"./%s", part')
     body = body.replace("fd = open(path, O_RDWR | O_CLOEXEC);",
                         'printf(" %s", name); opened++; fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);')
@@ -149,6 +151,9 @@ def check(old, new, tmp):
     with (tmp / "mmcblk0p8").open("ab") as fd:
         fd.write(b"tail")
     untouched = [tmp / f"mmcblk0p{n}" for n in (9, 14, 18, 19)]
+    userdata = tmp / "mmcblk0p19"
+    marker = b"settings:ui9-preserve\0app-data\0wifi\0keyboards\0"
+    userdata.write_bytes(sb + marker)
     before = list(map(sha, untouched))
     usb = tmp / "ct1105"
     usb.mkdir()
@@ -169,6 +174,10 @@ def check(old, new, tmp):
     run("moved")
     run("small", "LW")
     run("model", "LW-pro")
+    for data in (sb[:1024], bytes(2048), sb[:1144] + bytes(904)):
+        userdata.write_bytes(data)
+        run("bad-userdata")
+    userdata.write_bytes(sb + marker)
     for name in ("boot.img", "system.img"):
         link(name, a)
         run("old-" + name)
@@ -181,7 +190,7 @@ def check(old, new, tmp):
         assert (tmp / "mmcblk0p2").read_bytes() == env
         assert (tmp / "mmcblk0p10").read_bytes().startswith(b"boot-kernel")
         assert list(map(sha, untouched)) == before
-    print("PASS file-backed 1.1.4 keep-data upgrade and idempotent 1.1.5 reinstall")
+    print("PASS file-backed keep-data upgrade", old.name, "to 1.1.6, reinstall, corruption and stale marker refusal")
 
 
 if __name__ == "__main__":

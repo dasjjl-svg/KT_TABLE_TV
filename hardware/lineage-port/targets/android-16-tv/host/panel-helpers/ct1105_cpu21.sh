@@ -28,6 +28,7 @@ case "$(uname -rv)" in
     '6.12.96-4k #51x1-ir4-lk3-cpu23ro SMP PREEMPT Wed Dec 30 23:00:00 KST 2026') profile=23 ;;
     '6.12.96-4k #51x1-ir4-lk3-cpu25ro SMP PREEMPT Thu Dec 31 00:08:00 KST 2026') profile=25 ;;
     '6.12.96-4k #51x1-ir4-lk3-cpu26ro SMP PREEMPT Thu Dec 31 00:58:00 KST 2026') profile=26 ;;
+    '6.12.96-4k #51x1-lp6-cpu26ro SMP PREEMPT Thu Dec 31 02:30:00 KST 2026') profile=26 ;;
     *) exit 66 ;;
 esac
 IFS= read -r boot < /proc/sys/kernel/random/boot_id

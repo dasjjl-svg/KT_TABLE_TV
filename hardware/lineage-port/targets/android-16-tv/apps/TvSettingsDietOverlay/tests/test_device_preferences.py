@@ -264,6 +264,27 @@ class DevicePreferencesTest(unittest.TestCase):
                 self.assertEqual(remote.get(ANDROID + "fragment"),
                                  "com.android.tv.settings.accessibility.AccessibilityServiceFragment")
 
+    def test_panel_icons(self):
+        with tempfile.TemporaryDirectory() as temp:
+            dest = Path(temp) / "panel"
+            panel_layouts.prepare(APP / "res", dest)
+            names = set()
+            for filename in ("main_prefs.xml", "main_prefs_x.xml", "device_two_panel.xml",
+                             "device_x.xml", "keyboard.xml", "channels_and_inputs_vendor.xml",
+                             "display_sound.xml", "display_sound_x.xml", "network.xml", "network_x.xml"):
+                tree = ElementTree.parse(dest / "xml" / filename)
+                for node in tree.iter():
+                    icon = node.get(ANDROID + "icon", "")
+                    if icon.startswith("@drawable/"):
+                        names.add(icon.split("/", 1)[1])
+            self.assertTrue({"ic_keyboard", "ic_device_prefs", "ic_home", "ic_settings",
+                             "ic_remotes_and_accessories", "ic_devices_other"}.issubset(names))
+            for name in names:
+                icon = ElementTree.parse(dest / "drawable" / (name + ".xml")).getroot()
+                self.assertEqual(icon.tag, "vector", name)
+                for dim in ("width", "height"):
+                    self.assertEqual(icon.get(ANDROID + dim), "36dp", name)
+
     def test_panel_colors_and_remote_focus(self):
         panel = APP / "panel-res"
         theme = ElementTree.parse(panel / "values/panel_theme.xml")

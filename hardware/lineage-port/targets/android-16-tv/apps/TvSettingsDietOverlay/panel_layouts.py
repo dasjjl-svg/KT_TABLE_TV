@@ -104,6 +104,9 @@ def prepare(source, dest):
     home = ET.parse(home_path).getroot()
     for key in ("panel_address", "connection_status", "refresh_panel", "ir_remote"):
         add_preview(row(home, key))
+    for key, icon in (("panel_address", "home"), ("connection_status", "network"),
+                      ("refresh_panel", "sync"), ("ir_remote", "devices_other")):
+        row(home, key).set(A + "icon", "@drawable/ic_" + icon)
     write(home_path, home)
     for suffix, access_file, color in [
         ("", "accessibility.xml", "color_correction_only_classic"),
@@ -124,6 +127,13 @@ def prepare(source, dest):
         move_preferences(*roots, color)
         for key in ("ct1105_hdmi", "ct1105_picture_mode", "ct1105_eye_care", "ct1105_sound_mode"):
             add_preview(row(roots[1], key))
+        for key, icon in (("brightness", "display_sound"), ("ct1105_hdmi", "hdmi"),
+                          ("ct1105_picture_mode", "photo_size_select_actual"),
+                          ("ct1105_eye_care", "eco_leaf"), ("daydream", "settings_system_daydream"),
+                          ("ct1105_sound_mode", "volume_up")):
+            row(roots[1], key).set(A + "icon", "@drawable/ic_" + icon)
+        row(roots[2], "ct1105_bluetooth").set(A + "icon", "@drawable/ic_remotes_and_accessories")
+        row(roots[2], "ct1105_remote_service").set(A + "icon", "@drawable/ic_devices_other")
         add_preview(row(roots[2], "ct1105_bluetooth"), "BLUETOOTH")
         # TwoPanel loads display_sound.xml and accessibility_two_panel.xml.
         # Both display resource variants must use inline two-panel previews.

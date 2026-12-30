@@ -6,12 +6,12 @@ import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
-/** Match the stock helper to the v1.1.5 USB image before changing the next boot. */
+/** Match the stock helper to the v1.1.6 USB image before changing the next boot. */
 final class UsbInstallerRelease {
     private UsbInstallerRelease() {}
 
-    static final String MANIFEST = "0dd436e323ba701c817d31b8554360cb696e7857a53af2113cb437783e9f1191";
-    static final String INSTALLER = "89f5e7382a9e732f3d68e89b7e08627910cd4a96f9dc94eca5c71ecb427c9d7e";
+    static final String MANIFEST = "862bc7cc4052c583df18c562d4915a630020aec62000c241859980dc0bd1f691";
+    static final String INSTALLER = "fbce401d0352dd96cdb4e6c27b3a8a08a9fe65dfca855e279c2ba0562aa64a08";
 
     static void check(File root, byte[] manifest) throws IOException {
         if (!MANIFEST.equals(hex(digest().digest(manifest)))) throw new IOException("installer_version_mismatch");
@@ -24,7 +24,7 @@ final class UsbInstallerRelease {
                 throw new IOException("installer_payload_missing");
         }
         File installer = new File(root, "ct1105.img");
-        if (!installer.isFile() || installer.length() != 29048832L) throw new IOException("installer_image_missing");
+        if (!installer.isFile() || installer.length() != 29065216L) throw new IOException("installer_image_missing");
         MessageDigest md = digest();
         byte[] buffer = new byte[65536];
         try (FileInputStream input = new FileInputStream(installer)) {

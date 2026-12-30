@@ -11,8 +11,6 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.util.Log;
 import android.view.Gravity;
-import android.view.InputDevice;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
@@ -26,7 +24,6 @@ final class VolumeHud {
     private final WindowManager windows;
     private final Runnable dismiss = this::hide;
     private Meter meter;
-    private long muteDown = -1;
 
     VolumeHud(RemoteKeysService service, Handler main) {
         this.service = service;
@@ -35,27 +32,7 @@ final class VolumeHud {
         windows = service.getSystemService(WindowManager.class);
     }
 
-    boolean key(KeyEvent event) {
-        int key = event.getKeyCode();
-        if (key != KeyEvent.KEYCODE_VOLUME_UP && key != KeyEvent.KEYCODE_VOLUME_DOWN
-                && key != KeyEvent.KEYCODE_VOLUME_MUTE) return false;
-        InputDevice device = event.getDevice();
-        if (device == null || !"hix5hd2-ir".equals(device.getName()) || audio == null) return false;
-        if (event.getAction() != KeyEvent.ACTION_DOWN || event.isCanceled()) {
-            if (key == KeyEvent.KEYCODE_VOLUME_MUTE) muteDown = -1;
-            return true;
-        }
-        boolean mute = key == KeyEvent.KEYCODE_VOLUME_MUTE;
-        if (mute && (event.getRepeatCount() != 0 || muteDown == event.getDownTime())) return true;
-        try {
-            if (audio.isVolumeFixed() || audio.getMode() != AudioManager.MODE_NORMAL) return false;
-            int direction = mute ? AudioManager.ADJUST_TOGGLE_MUTE
-                    : key == KeyEvent.KEYCODE_VOLUME_UP ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
-            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0);
-            if (mute) muteDown = event.getDownTime();
-        } catch (RuntimeException unavailable) {
-            return false;
-        }
+    void changed() {
         try {
             if (!service.refreshQuickVolume()) show();
         } catch (RuntimeException unavailable) {
@@ -63,7 +40,6 @@ final class VolumeHud {
             hide();
             Log.w("RemoteKeysTV", "Volume feedback unavailable", unavailable);
         }
-        return true;
     }
 
     private int dp(int n) { return Math.round(n * service.getResources().getDisplayMetrics().density); }
@@ -144,7 +120,7 @@ final class VolumeHud {
             c.save();
             c.scale(getWidth() / 54f, getHeight() / 236f);
             ink.setStyle(Paint.Style.FILL);
-            ink.setColor(0xFF1C202A);
+            ink.setColor(0xFF202632);
             c.drawRoundRect(0, 0, 54, 236, 27, 27, ink);
             ink.setStyle(Paint.Style.STROKE);
             ink.setStrokeWidth(1);
@@ -156,7 +132,7 @@ final class VolumeHud {
             ink.setColor(0xFF343A47);
             c.drawRoundRect(13, 45, 41, 188, 14, 14, ink);
             if (fill > 0) {
-                ink.setColor(0xFF9BC2FF);
+                ink.setColor(0xFF9BC3FF);
                 c.drawRoundRect(13, 188 - Math.max(5, 143 * fill), 41, 188, 14, 14, ink);
             }
             ink.setColor(silent ? 0xFFFFA59C : 0xFFF4F7FF);

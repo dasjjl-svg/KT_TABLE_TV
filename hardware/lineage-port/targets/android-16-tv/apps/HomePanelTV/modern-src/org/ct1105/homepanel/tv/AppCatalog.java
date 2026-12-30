@@ -58,6 +58,10 @@ final class AppCatalog {
         if (!key.startsWith("pkg:")) return mediaIcon(home, key, size);
         if ("pkg:com.android.tv.settings".equals(key) || "pkg:com.android.settings".equals(key))
             return new SettingsIcon(size);
+        if (home instanceof PanelActivity) {
+            Drawable raw = ((PanelActivity) home).loadRawPackageIcon(pm, key.substring(4));
+            if (raw != null) return home.normalizeAppIconToRoundedSquare(raw, size);
+        }
         try {
             return home.normalizeAppIconToRoundedSquare(pm.getApplicationIcon(key.substring(4)), size);
         } catch (PackageManager.NameNotFoundException | RuntimeException missing) {
@@ -135,10 +139,16 @@ final class AppCatalog {
         c.scale(size / 64f, size / 64f);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         boolean video = key.equals("video"), music = key.equals("music");
-        int top = video ? 0xFF609CFF : music ? 0xFFFF8195 : 0xFF3AD7C6;
-        int bottom = video ? 0xFF4941D5 : music ? 0xFFC42469 : 0xFF087E91;
+        int top = video ? 0xFF8DAFFF : music ? 0xFFFF9273 : 0xFF4FDBB7;
+        int bottom = video ? 0xFF5640D7 : music ? 0xFFDE2867 : 0xFF0787A7;
         p.setShader(new LinearGradient(5, 0, 53, 64, top, bottom, Shader.TileMode.CLAMP));
-        c.drawRoundRect(0, 0, 64, 64, 16, 16, p);
+        Path plate = new Path();
+        plate.moveTo(32, 0);
+        plate.cubicTo(57, 0, 64, 7, 64, 32);
+        plate.cubicTo(64, 57, 57, 64, 32, 64);
+        plate.cubicTo(7, 64, 0, 57, 0, 32);
+        plate.cubicTo(0, 7, 7, 0, 32, 0);
+        c.drawPath(plate, p);
         p.setShader(null);
         p.setColor(Color.WHITE);
         Path path = new Path();

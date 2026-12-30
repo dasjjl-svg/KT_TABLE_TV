@@ -37,7 +37,7 @@ def main():
             print(run([jdk / "java", "-ea", "-cp", tests, "org.ct1105.remotekeys.tv." + case]).strip())
         print(run([sys.executable, "-B", APP / "tests/check_netflix_remote.py"]).strip())
         print(run([sys.executable, "-B", APP / "tests/check_netflix_playback.py"]).strip())
-        for check in ("mini_player_keys/run.py", "vod_focus/run.py",
+        for check in ("panel_controls/run.py", "mini_player_keys/run.py", "vod_focus/run.py",
                       "vod_focus/integration.py", "live_panel/run.py"):
             print(run([sys.executable, "-B", APP / "tests" / check]).strip())
         run([*javac, "-classpath", android, "-d", classes, *sorted(APP.glob("src/**/*.java"))])

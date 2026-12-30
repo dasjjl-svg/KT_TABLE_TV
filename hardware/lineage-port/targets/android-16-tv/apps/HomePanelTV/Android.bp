@@ -1,7 +1,7 @@
 android_app {
     name: "HomePanelTV",
     manifest: "AndroidManifest.xml",
-    srcs: ["src/**/*.java", "modern-src/**/*.java"],
+    srcs: ["src/**/*.java", "modern-src/**/*.java", ":ct1105_voice_popup"],
     resource_dirs: ["res"],
     sdk_version: "36",
     min_sdk_version: "28",

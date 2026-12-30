@@ -1,4 +1,5 @@
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:isDefault="@bool/ct1105_default_ime"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype android:label="@string/korean" android:imeSubtypeLocale="ko_KR"
         android:imeSubtypeMode="keyboard" android:isAsciiCapable="true" />

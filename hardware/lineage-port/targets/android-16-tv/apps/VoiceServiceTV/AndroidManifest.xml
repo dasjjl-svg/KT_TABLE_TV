@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.ct1105.voice.tv"
-    android:versionCode="10"
-    android:versionName="1.9"
+    android:versionCode="12"
+    android:versionName="1.11"
     android:forceQueryable="true">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
@@ -20,6 +20,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <queries>
+        <package android:name="org.ct1105.homepanel.tv" />
         <!-- AppOps checks attribution against the caller package in the recognizer's
              visibility scope. Include TV/phone launchers, keyboards and the local diagnostic. -->
         <intent>
@@ -52,6 +53,8 @@
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
+        <service android:name=".HomeVoiceService" android:exported="true"
+            android:permission="org.ct1105.homepanel.tv.permission.VOICE_POPUP" />
         <service android:name=".HandsFreeService"
             android:foregroundServiceType="microphone|mediaPlayback"
             android:exported="false" />

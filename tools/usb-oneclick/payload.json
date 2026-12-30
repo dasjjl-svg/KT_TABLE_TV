@@ -1,28 +1,28 @@
 {
-  "version": "1.1.5",
+  "version": "1.1.6",
   "models": [
     "CT1105-SB",
     "CT1105-LW"
   ],
-  "archive": "CT1105-SB-LW-USB-Installer-v1.1.5.zip",
-  "bytes": 813635294,
-  "sha256": "2ef9a69dfcc76614914f500e68081c857d76e34f7d0d7e5b39843b8e304725b0",
+  "archive": "CT1105-SB-LW-USB-Installer-v1.1.6.zip",
+  "bytes": 753397433,
+  "sha256": "28928b57809a235d032c61a76ae10664afa8194c048f675f68fbf78afa4efbc9",
   "files": {
     "README.txt": {
-      "bytes": 16185,
-      "sha256": "87f1601a5bc521157c5668d25632940281feb7dacda7a2dd46adaec72fa48509"
+      "bytes": 16598,
+      "sha256": "d04755f676059ee8703099fb6007d4a48f84c62e7249b12ff7ea1fbf5b05c642"
     },
     "SmartFactory.apk": {
-      "bytes": 215489,
-      "sha256": "5634f36dd5fc8ba339e20ae6cfb6012b408a88b47aa59634b573f2a32a7ec5fa"
+      "bytes": 215490,
+      "sha256": "772c2f08f8772142c76a55267a7a569eee29b44f14bef930b94fd89a02da5bfb"
     },
     "THIRD_PARTY_NOTICES.md": {
-      "bytes": 11226,
-      "sha256": "0d36a240c696e9c78561b4afd1b4656ea02bfa48867910255437e43b77ba8fc3"
+      "bytes": 11736,
+      "sha256": "215f8caf61d03b4468a371d0d95455c96c5cf351857bcce533e1e92fbe988b90"
     },
     "ct1105/boot.img": {
       "bytes": 33554432,
-      "sha256": "f46527d39920b682b1728a74db6b83d570c81d7a71cdaf83c8b01933669cc082"
+      "sha256": "efa028fb799c0e06dcc645c3f83c572933ce3364ec9d078d7fc776241a7e1aab"
     },
     "ct1105/cache.pack": {
       "bytes": 16777264,
@@ -34,11 +34,11 @@
     },
     "ct1105/manifest.txt": {
       "bytes": 590,
-      "sha256": "0dd436e323ba701c817d31b8554360cb696e7857a53af2113cb437783e9f1191"
+      "sha256": "862bc7cc4052c583df18c562d4915a630020aec62000c241859980dc0bd1f691"
     },
     "ct1105/system.img": {
       "bytes": 838860800,
-      "sha256": "b7b1dc5f234006fb1f5c7d40d847b2531b08dfe7f287a0fe8b7a4eac610b17ce"
+      "sha256": "e60926a23bdf07ffbde128ca6a8df624c43fab9fbffbf515c1db0d196329a4b2"
     },
     "ct1105/tmpdata.pack": {
       "bytes": 4194340,
@@ -46,11 +46,11 @@
     },
     "ct1105/userdata.pack": {
       "bytes": 306184516,
-      "sha256": "061d6ccef68b4c1a88fef204b7d3c90d06d834755b4b810c9e43e215e7b4c164"
+      "sha256": "e5c8a80d4a5021fd728e4304d735e95df7031b9c887c3add517231f31ca6552e"
     },
     "ct1105.img": {
-      "bytes": 29048832,
-      "sha256": "89f5e7382a9e732f3d68e89b7e08627910cd4a96f9dc94eca5c71ecb427c9d7e"
+      "bytes": 29065216,
+      "sha256": "fbce401d0352dd96cdb4e6c27b3a8a08a9fe65dfca855e279c2ba0562aa64a08"
     }
   }
 }

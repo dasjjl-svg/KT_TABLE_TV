@@ -14,7 +14,7 @@ public final class UsbInstallerReleaseTest {
         reject(usb, Files.readAllBytes(new File(old, "ct1105/manifest.txt").toPath()));
         data[0] ^= 1;
         reject(usb, data);
-        System.out.println("USB 1.1.5 accepted, mismatched installer, old manifest and corruption rejected");
+        System.out.println("USB 1.1.6 accepted, mismatched installer, old manifest and corruption rejected");
     }
 
     private static void reject(File root, byte[] data) {

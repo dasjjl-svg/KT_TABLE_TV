@@ -8,6 +8,7 @@
         android:order="0" />
     <ListPreference
         android:key="currentKeyboard"
+            android:icon="@drawable/ic_keyboard"
         android:title="현재 키보드"
         android:summary="%s"
         android:order="1"
@@ -15,6 +16,7 @@
     <!-- KeyboardFragment inserts IME settings at 2 and physical keyboards at 5. -->
     <Preference
         android:key="manageKeyboards"
+            android:icon="@drawable/ic_settings"
         android:title="키보드 관리"
         android:order="3"
         android:fragment="com.android.tv.settings.inputmethod.AvailableVirtualKeyboardFragment" />
@@ -34,11 +36,13 @@
         android:order="6">
         <Preference
             android:key="accessibility_key_repeat"
+            android:icon="@drawable/ic_access_time"
             android:title="키 반복 지연"
             android:summary="키 반복 전 지연 시간 조정"
             android:fragment="com.android.tv.settings.accessibility.AccessibilityKeyRepeatFragment" />
         <com.android.tv.settings.ct1105.PanelSwitchPreference
             android:key="toggle_bounce_key"
+            android:icon="@drawable/ic_input"
             android:persistent="false"
             android:title="바운스 키"
             android:summary="같은 키를 연달아 눌렀을 때 중복 입력을 무시합니다" />

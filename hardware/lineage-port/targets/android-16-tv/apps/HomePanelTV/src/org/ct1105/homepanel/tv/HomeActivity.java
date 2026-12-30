@@ -241,6 +241,7 @@ public final class HomeActivity extends PanelActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        dismissVoice();
         setIntent(intent);
         syncPanelConfig();
         if (!handleHomeIntent(intent)) {
@@ -267,7 +268,14 @@ public final class HomeActivity extends PanelActivity {
         return true;
     }
 
+    void prepareVoice() {
+        if (idle) returnFromIdle();
+        if (editor != null) editor.cancel();
+        cancelFanSpeedEdit();
+    }
+
     private void handleBack() {
+        if (dismissVoice()) return;
         if (activePane() != null) { activePane().navigateBack(); return; }
         if (editor != null && editor.cancel()) return;
         // Android's Back callback can bypass the focused button's key listener.
@@ -642,7 +650,8 @@ public final class HomeActivity extends PanelActivity {
     private View settingsButton() {
         boolean quickPanel = supportsQuickPanel();
         ImageView gear = headerButton(quickPanel ? "빠른 설정" : GenieCommandPolicy.SETTINGS_LABEL,
-                new SettingsGear(focusText(WHITE)), 7);
+                quickPanel ? customIcon("pkg:com.android.tv.settings", dp(26))
+                        : new SettingsGear(focusText(WHITE)), quickPanel ? 4 : 7);
         gear.setNextFocusRightId(gear.getId());
         // Commit on key-up only, so a held OK never activates a control in the new panel.
         gear.setOnClickListener(v -> {
@@ -658,18 +667,21 @@ public final class HomeActivity extends PanelActivity {
         if (appList == null) return;
         ShapeDrawable grid = new ShapeDrawable(new Shape() {
             @Override public void draw(Canvas canvas, Paint paint) {
-                float size = getWidth() * .43f;
-                float gap = getWidth() - size;
+                float w = getWidth();
+                paint.setColor(0xff506eda);
+                canvas.drawRoundRect(0, 0, w, w, w * .34f, w * .34f, paint);
+                float size = w * .25f, gap = w * .33f;
                 for (int i = 0; i < 4; i++) {
-                    float x = (i % 2) * gap, y = (i / 2) * gap;
-                    canvas.drawRoundRect(x, y, x + size, y + size, size / 4, size / 4, paint);
+                    float x = w * .21f + (i % 2) * gap, y = w * .21f + (i / 2) * gap;
+                    paint.setColor(i == 1 ? 0xff9effff : Color.WHITE);
+                    float radius = size * (i == 1 ? .5f : .36f);
+                    canvas.drawRoundRect(x, y, x + size, y + size, radius, radius, paint);
                 }
             }
         });
-        grid.setTintList(focusText(WHITE));
-        grid.setIntrinsicWidth(dp(18));
-        grid.setIntrinsicHeight(dp(18));
-        ImageView button = headerButton("앱 목록", grid, 8);
+        grid.setIntrinsicWidth(dp(26));
+        grid.setIntrinsicHeight(dp(26));
+        ImageView button = headerButton("앱 목록", grid, 4);
         appListButton = button;
         button.setNextFocusRightId(settings.getId());
         settings.setNextFocusLeftId(button.getId());
@@ -995,6 +1007,7 @@ public final class HomeActivity extends PanelActivity {
     }
 
     private void showHome() {
+        dismissVoice();
         if (editor != null) editor.cancel();
         removeSettingsPane();
         if (idle) hdmiPower(false);
@@ -1053,6 +1066,8 @@ public final class HomeActivity extends PanelActivity {
 
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
         bindHomeBackground(outer);
         outer.setPadding(dp(16), dp(10), dp(16), dp(10));
         outer.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -1068,6 +1083,8 @@ public final class HomeActivity extends PanelActivity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setClipChildren(false);
+        header.setClipToPadding(false);
         header.setPadding(dp(4), 0, dp(4), dp(6));
 
         TextClock clock = new TextClock(this);
@@ -1213,6 +1230,8 @@ public final class HomeActivity extends PanelActivity {
         // 2. Quick apps
         LinearLayout mediaRow = new ShortcutRow();
         mediaRow.setOrientation(LinearLayout.HORIZONTAL);
+        mediaRow.setClipChildren(false);
+        mediaRow.setClipToPadding(false);
         mediaRow.setPadding(0, 0, 0, dp(6));
         // Keep images indexed by app ID even if the user moves a tile while icons load.
         ImageView[] icons = new ImageView[QuickSlots.MAX];
@@ -1272,8 +1291,12 @@ public final class HomeActivity extends PanelActivity {
     private LinearLayout buildDashboard(LinearLayout mediaRow, View settings) {
         // Two stacked 208dp cards with 4dp side margins leave the right side for the app.
         LinearLayout dashboard = new LinearLayout(this);
+        dashboard.setClipChildren(false);
+        dashboard.setClipToPadding(false);
         LinearLayout rooms = new LinearLayout(this);
         rooms.setOrientation(LinearLayout.VERTICAL);
+        rooms.setClipChildren(false);
+        rooms.setClipToPadding(false);
         dashboard.addView(rooms, new LinearLayout.LayoutParams(dp(216), ViewGroup.LayoutParams.MATCH_PARENT));
 
         Button livingOnBtn = inlineControlButton("켜기", () ->
@@ -1368,48 +1391,86 @@ public final class HomeActivity extends PanelActivity {
         }
     }
 
-    /** Compact room symbols drawn at the TV's native density. */
+    /** Minimal rounded-square room badges matching BrandTileIcon (Internet) stroke geometry. */
     private static final class RoomIcon extends View {
         private final boolean bedroom;
         private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path glyph = new Path();
 
         RoomIcon(Context context, boolean bedroom) {
             super(context);
             this.bedroom = bedroom;
-            ink.setStrokeWidth(1.55f);
             ink.setStrokeCap(Paint.Cap.ROUND);
             ink.setStrokeJoin(Paint.Join.ROUND);
+            if (bedroom) {
+                // Front-facing double bed: headboard arch + twin pillow arches
+                glyph.moveTo(13.5f, 32.0f);
+                glyph.lineTo(13.5f, 20.0f);
+                glyph.quadTo(13.5f, 15.2f, 18.3f, 15.2f);
+                glyph.lineTo(45.7f, 15.2f);
+                glyph.quadTo(50.5f, 15.2f, 50.5f, 20.0f);
+                glyph.lineTo(50.5f, 32.0f);
+
+                glyph.moveTo(19.2f, 32.0f);
+                glyph.lineTo(19.2f, 26.8f);
+                glyph.quadTo(19.2f, 23.8f, 22.2f, 23.8f);
+                glyph.lineTo(26.3f, 23.8f);
+                glyph.quadTo(29.3f, 23.8f, 29.3f, 26.8f);
+                glyph.lineTo(29.3f, 32.0f);
+
+                glyph.moveTo(34.7f, 32.0f);
+                glyph.lineTo(34.7f, 26.8f);
+                glyph.quadTo(34.7f, 23.8f, 37.7f, 23.8f);
+                glyph.lineTo(41.8f, 23.8f);
+                glyph.quadTo(44.8f, 23.8f, 44.8f, 26.8f);
+                glyph.lineTo(44.8f, 32.0f);
+            } else {
+                // Front-facing lounge sofa: backrest arch + rolled armrests & seat frame
+                glyph.moveTo(16.5f, 26.5f);
+                glyph.lineTo(16.5f, 21.0f);
+                glyph.quadTo(16.5f, 16.0f, 21.5f, 16.0f);
+                glyph.lineTo(42.5f, 16.0f);
+                glyph.quadTo(47.5f, 16.0f, 47.5f, 21.0f);
+                glyph.lineTo(47.5f, 26.5f);
+
+                glyph.moveTo(19.5f, 34.0f);
+                glyph.lineTo(19.5f, 29.8f);
+                glyph.quadTo(19.5f, 26.5f, 15.0f, 26.5f);
+                glyph.quadTo(10.5f, 26.5f, 10.5f, 30.5f);
+                glyph.lineTo(10.5f, 39.0f);
+                glyph.quadTo(10.5f, 42.8f, 14.3f, 42.8f);
+                glyph.lineTo(49.7f, 42.8f);
+                glyph.quadTo(53.5f, 42.8f, 53.5f, 39.0f);
+                glyph.lineTo(53.5f, 30.5f);
+                glyph.quadTo(53.5f, 26.5f, 49.0f, 26.5f);
+                glyph.quadTo(44.5f, 26.5f, 44.5f, 29.8f);
+                glyph.lineTo(44.5f, 34.0f);
+                glyph.close();
+            }
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
         @Override protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
             canvas.save();
-            canvas.scale(getWidth() / 26f, getHeight() / 26f);
+            canvas.scale(w / 64f, h / 64f);
+
+            float r = 64f * 0.22f;
             ink.setStyle(Paint.Style.FILL);
-            ink.setColor(bedroom ? 0xFF7551C9 : BLUE);
-            canvas.drawCircle(13, 13, 13, ink);
+            ink.setColor(bedroom ? 0xFF6949E8 : 0xFF2563EB);
+            canvas.drawRoundRect(0f, 0f, 64f, 64f, r, r, ink);
+
             ink.setStyle(Paint.Style.STROKE);
-            ink.setColor(WHITE);
+            ink.setStrokeWidth(bedroom ? 4.05f : 4.15f);
+            ink.setColor(Color.WHITE);
+            canvas.drawPath(glyph, ink);
             if (bedroom) {
-                // A side profile with a raised headboard and one pillow.
-                canvas.drawLine(5.5f, 7.8f, 5.5f, 18.4f, ink);
-                canvas.drawLine(5.5f, 15.7f, 20.5f, 15.7f, ink);
-                canvas.drawLine(20.5f, 14.4f, 20.5f, 18.4f, ink);
-                ink.setStyle(Paint.Style.FILL);
-                canvas.drawCircle(9.25f, 11.5f, 2.05f, ink);
-                canvas.drawRoundRect(12.3f, 10f, 21.2f, 14.2f, 1.45f, 1.45f, ink);
-            } else {
-                // Armrests, back and a single seat cushion.
-                canvas.drawRoundRect(7.2f, 7.3f, 18.8f, 15.8f, 2.7f, 2.7f, ink);
-                ink.setStyle(Paint.Style.FILL);
-                ink.setColor(0xFF203D65);
-                canvas.drawRoundRect(5, 11, 21, 17, 2, 2, ink);
-                ink.setColor(0xFF9AC7FF);
-                ink.setStyle(Paint.Style.STROKE);
-                canvas.drawRoundRect(5, 11, 21, 17, 2, 2, ink);
-                canvas.drawLine(7, 17, 7, 18.6f, ink);
-                canvas.drawLine(19, 17, 19, 18.6f, ink);
+                canvas.drawRoundRect(10.0f, 32.0f, 54.0f, 42.8f, 3.8f, 3.8f, ink);
             }
+            canvas.drawLine(16.0f, 42.8f, 16.0f, 48.0f, ink);
+            canvas.drawLine(48.0f, 42.8f, 48.0f, 48.0f, ink);
             canvas.restore();
         }
     }
@@ -1417,6 +1478,8 @@ public final class HomeActivity extends PanelActivity {
     private LinearLayout roomCard(String title, TextView timer, View primary, View detail) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
         card.setBackground(rounded(0xEF1E1F24, 25));
         card.setPadding(dp(12), dp(12), dp(12), dp(12));
 
@@ -1446,6 +1509,8 @@ public final class HomeActivity extends PanelActivity {
         LinearLayout row = new LinearLayout(this);
         row.setBaselineAligned(false);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         TextView label = secondaryLine(appliance);
         label.setTextSize(12f);
         label.setTextColor(0xFFD5D5DC);
@@ -2208,6 +2273,7 @@ public final class HomeActivity extends PanelActivity {
     }
 
     private void showIdle() {
+        dismissVoice();
         if (editor != null) editor.cancel();
         removeSettingsPane();
         if (!idle) hdmiPower(true);
@@ -2257,6 +2323,7 @@ public final class HomeActivity extends PanelActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (voiceKey(event)) return true;
         if (activePane() != null) return super.dispatchKeyEvent(event);
         if (handleRemoteShortcut(event)) return true;
         if (event.getAction() == KeyEvent.ACTION_DOWN && idle) {
@@ -2420,7 +2487,8 @@ public final class HomeActivity extends PanelActivity {
         if (hasFocus) refreshOptionalTile();
         if (!hasFocus) {
             if (editor != null) editor.cancel();
-            // A voice dialog can take window focus while the button retains view focus.
+            // A system dialog can take window focus while the button retains view focus.
+            dismissVoice();
             cancelFanSpeedEdit();
         }
     }

@@ -87,6 +87,10 @@ def build_app(build, output, stock):
             "SettingsPane", "QuickSlots", "VolumePolicy", "VolumePersistence")]
     else:
         sources = sorted((APP / "src").rglob("*.java"))
+        # Share the view with VoiceServiceTV. Capture and AI credentials stay in its process.
+        voice = APP.parent / "VoiceServiceTV/src/org/ct1105/voice/tv"
+        sources.extend(voice / (name + ".java") for name in
+                       ("VoicePopup", "VoiceOrb", "VoiceUi", "VoiceCommands"))
     sources += sorted((APP / ("stock-src" if stock else "modern-src")).rglob("*.java"))
     tests = sorted((APP / "tests").glob("*.java"))
     test_classes = build / "test-classes"

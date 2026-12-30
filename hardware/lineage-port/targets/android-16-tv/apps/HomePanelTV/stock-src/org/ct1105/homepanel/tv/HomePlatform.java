@@ -1,5 +1,7 @@
 package org.ct1105.homepanel.tv;
 
+import android.view.KeyEvent;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -91,6 +93,9 @@ abstract class HomePlatform extends Activity {
     static String mediaLabel(int id) {
         return GenieCommandPolicy.TILE_LABELS[id];
     }
+
+    final boolean voiceKey(KeyEvent event) { return false; }
+    final boolean dismissVoice() { return false; }
 
     final void registerHomeBack(Runnable action) {}
     final void unregisterHomeBack() {}

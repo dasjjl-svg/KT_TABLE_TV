@@ -132,7 +132,24 @@ class PanelInstall(unittest.TestCase):
         manifest = base / 'work/system/manifest.json'
         if not manifest.is_file():
             self.skipTest('local release manifest unavailable')
-        payloads = json.loads(manifest.read_text())['payloads']
+        info = json.loads(manifest.read_text())
+        if info.get('version') == '1.1.6':
+            roles = HERE.parent / 'roles'
+            self.assertEqual(info, json.loads((roles / 'layout.json').read_text()))
+            table = json.loads((manifest.parent / 'catalog.json').read_text())
+            for name, digest in HASHES.items():
+                if name == 'ct1105_cpu21.sh':
+                    continue
+                if name == 'start.sh':
+                    digest = '7adfca6033764699b82d4471d1e4241e45e715b6b6e68f5f34e3d36a2e9bdae9'
+                dest = './lib/modules/' if name == 'ntfs3.ko' else './bin/ct1105-panel/'
+                self.assertEqual(table['vendor'][dest + name][1], digest)
+            script = (roles / 'ct1105_voice_boot.sh').read_bytes()
+            self.assertEqual(sha256(script).hexdigest(), table['system_ext']['./bin/ct1105_voice_boot.sh'][1])
+            policy = HERE.parents[1] / 'lineage-port/targets/android-16-tv/host/panel-helpers/ct1105_cpu21.sh'
+            self.assertIn(policy.read_bytes(), script)
+            return
+        payloads = info['payloads']
         for name, digest in HASHES.items():
             self.assertEqual(payloads['./system/etc/ct1105/' + name], digest)
             binary = (base.parent / 'ct1105-ntfs/build' if name == 'ntfs3.ko' else base / 'helpers') / name

@@ -28,6 +28,8 @@ public final class HomePanelApp extends Application implements VolumePersistence
     private static final String SESSION_FILE = "last_boot_session.txt";
     private static final long VOLUME_WRITE_DEBOUNCE_MS = 600L;
 
+    // Only held from onResume through onPause on the main looper.
+    HomeActivity resumedHome;
     private Context storageCtx;
     private Handler volumeWriter;
     private SoundTuner soundTuner;

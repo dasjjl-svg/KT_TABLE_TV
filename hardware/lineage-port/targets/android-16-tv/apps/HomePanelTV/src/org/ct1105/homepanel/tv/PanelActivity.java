@@ -89,13 +89,13 @@ abstract class PanelActivity extends HomePlatform {
     }
 
     static final int CANVAS = 0xFF000000;
-    static final int CARD = 0xFF1C1C1E;
-    static final int KEY = 0xFF343438;
+    static final int CARD = 0xFF202632;
+    static final int KEY = 0xFF353D4C;
     static final int BLUE = 0xFF3067ED;
-    static final int ACCENT = 0xFF88B4FF;
-    static final int MUTED = 0xFFB0B0B7;
+    static final int ACCENT = 0xFF9BC3FF;
+    static final int MUTED = 0xFFB0BBCE;
     static final int INK = 0xFF09152C;
-    static final int WHITE = 0xFFFAFAFA;
+    static final int WHITE = 0xFFF4F6FC;
 
     final GradientDrawable rounded(int fill, int radius) {
         GradientDrawable shape = new GradientDrawable();
@@ -422,15 +422,31 @@ abstract class PanelActivity extends HomePlatform {
         return new HomeActivity.BrandTileIcon(index, sizePx);
     }
 
+    final Drawable loadRawPackageIcon(PackageManager pm, String pkg) {
+        try {
+            android.content.pm.ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+            if (info.icon != 0) {
+                Drawable raw = pm.getResourcesForApplication(info).getDrawableForDensity(
+                        info.icon, getResources().getDisplayMetrics().densityDpi, null);
+                if (raw != null && raw.getIntrinsicWidth() > 0 && raw.getIntrinsicHeight() > 0) {
+                    return raw;
+                }
+                Drawable loaded = pm.getDrawable(pkg, info.icon, info);
+                if (loaded != null && loaded.getIntrinsicWidth() > 0 && loaded.getIntrinsicHeight() > 0) {
+                    return loaded;
+                }
+            }
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+        }
+        return null;
+    }
+
     final Drawable resolveTileIcon(int index, int sizePx) {
-        if (index == 1 || index == 2 || index == 3 || index == GenieCommandPolicy.NETFLIX) {
+        if (index == 1 || index == 2 || index == 3 || index == 5 || index == GenieCommandPolicy.NETFLIX) {
             PackageManager pm = getPackageManager();
             for (String pkg : GenieCommandPolicy.TILE_PACKAGES[index]) {
-                try {
-                    Drawable appIcon = pm.getApplicationIcon(pkg);
-                    if (appIcon != null) return normalizeAppIconToRoundedSquare(appIcon, sizePx);
-                } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
-                }
+                Drawable appIcon = loadRawPackageIcon(pm, pkg);
+                if (appIcon != null) return normalizeAppIconToRoundedSquare(appIcon, sizePx);
             }
         }
         return defaultTileIcon(index, sizePx);

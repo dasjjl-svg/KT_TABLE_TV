@@ -19,6 +19,12 @@ public final class GenieKeyReceiver extends BroadcastReceiver {
         try {
             Intent target;
             if (shortcut == GenieKeyPolicy.Target.VOICE) {
+                HomeActivity home = ((HomePanelApp) context.getApplicationContext()).resumedHome;
+                if (home != null && home.hasWindowFocus()) {
+                    home.showVoice();
+                    return;
+                }
+                // Other apps keep their normal Android speech intent.
                 target = new Intent(Intent.ACTION_VOICE_COMMAND).setClassName(
                         "org.ct1105.voice.tv", "org.ct1105.voice.tv.VoicePromptActivity");
             } else if (shortcut == GenieKeyPolicy.Target.CLOCK) {

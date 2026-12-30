@@ -46,6 +46,7 @@ final class PanelWindow extends BroadcastReceiver {
     private int task = -1;
     private int attemptedTask = -1;
     private long verifyUntil;
+    private boolean expanding;
 
     PanelWindow(RemoteKeysService service, Handler main) {
         this.service = service;
@@ -94,19 +95,11 @@ final class PanelWindow extends BroadcastReceiver {
     // stubs used by the standalone builder. Read only the current task's metadata.
     @SuppressWarnings("deprecation")
     private RunningTaskInfo current(boolean allowHandoff) throws ReflectiveOperationException {
-        List<RunningTaskInfo> tasks = service.getSystemService(ActivityManager.class).getRunningTasks(1);
-        if (tasks.isEmpty()) return null;
-        RunningTaskInfo top = tasks.get(0);
-        if (top.topActivity == null || top.baseActivity == null
-                || !app.equals(top.topActivity.getPackageName())) return null;
-        Object config = top.getClass().getField("configuration").get(top);
-        Object win = config.getClass().getField("windowConfiguration").get(config);
-        int display = top.getClass().getField("displayId").getInt(top);
-        int type = (Integer) win.getClass().getMethod("getActivityType").invoke(win);
-        int mode = (Integer) win.getClass().getMethod("getWindowingMode").invoke(win);
-        if (!RemotePolicy.canFit(app, top.baseActivity.getPackageName(), top.topActivity.getPackageName(),
-                display, type, mode)) return null;
-        if (mode == 5 && bounds.equals(win.getClass().getMethod("getBounds").invoke(win))) {
+        if (expanding) return null;
+        WindowState window = foreground();
+        if (window == null) return null;
+        RunningTaskInfo top = window.task;
+        if (window.mode == 5 && bounds.equals(window.frame)) {
             return allowHandoff || task == top.taskId ? top : null;
         }
         // A singleInstance child may not inherit its caller's launch bounds.
@@ -121,10 +114,41 @@ final class PanelWindow extends BroadcastReceiver {
         return null;
     }
 
+    private static final class WindowState {
+        final RunningTaskInfo task;
+        final int mode;
+        final Rect frame;
+
+        WindowState(RunningTaskInfo task, int mode, Rect frame) {
+            this.task = task;
+            this.mode = mode;
+            this.frame = frame;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private WindowState foreground() throws ReflectiveOperationException {
+        List<RunningTaskInfo> tasks = service.getSystemService(ActivityManager.class).getRunningTasks(1);
+        return tasks.isEmpty() ? null : inspect(tasks.get(0), app);
+    }
+
+    private static WindowState inspect(RunningTaskInfo top, String app) throws ReflectiveOperationException {
+        if (top.topActivity == null || top.baseActivity == null
+                || !app.equals(top.topActivity.getPackageName())) return null;
+        Object config = top.getClass().getField("configuration").get(top);
+        Object win = config.getClass().getField("windowConfiguration").get(config);
+        int display = top.getClass().getField("displayId").getInt(top);
+        int type = (Integer) win.getClass().getMethod("getActivityType").invoke(win);
+        int mode = (Integer) win.getClass().getMethod("getWindowingMode").invoke(win);
+        if (!RemotePolicy.canFit(app, top.baseActivity.getPackageName(), top.topActivity.getPackageName(),
+                display, type, mode)) return null;
+        return new WindowState(top, mode, (Rect) win.getClass().getMethod("getBounds").invoke(win));
+    }
+
     private static void resize(RunningTaskInfo top, Rect area) throws ReflectiveOperationException {
         Class<?> tokenType = Class.forName("android.window.WindowContainerToken");
         Object token = top.getClass().getField("token").get(top);
-        if (token == null) return;
+        if (token == null) throw new IllegalStateException("Missing task token");
         Class<?> changeType = Class.forName("android.window.WindowContainerTransaction");
         Object change = changeType.getConstructor().newInstance();
         changeType.getMethod("setWindowingMode", tokenType, int.class)
@@ -140,20 +164,14 @@ final class PanelWindow extends BroadcastReceiver {
     // Apply only to the foreground mobile client, never to the display or other apps.
     boolean fitNetflix(RunningTaskInfo top) {
         final String pkg = NetflixNavigationPolicy.APP;
-        if (top.topActivity == null || top.baseActivity == null
-                || service.checkSelfPermission("android.permission.MANAGE_ACTIVITY_TASKS")
+        if (expanding || service.checkSelfPermission("android.permission.MANAGE_ACTIVITY_TASKS")
                    != PackageManager.PERMISSION_GRANTED) return false;
         try {
-            Object config = top.getClass().getField("configuration").get(top);
-            Object win = config.getClass().getField("windowConfiguration").get(config);
-            int display = top.getClass().getField("displayId").getInt(top);
-            int type = (Integer) win.getClass().getMethod("getActivityType").invoke(win);
-            int mode = (Integer) win.getClass().getMethod("getWindowingMode").invoke(win);
-            if (!RemotePolicy.canFit(pkg, top.baseActivity.getPackageName(),
-                    top.topActivity.getPackageName(), display, type, mode)) return false;
-            Rect actual = (Rect) win.getClass().getMethod("getBounds").invoke(win);
+            WindowState window = inspect(top, pkg);
+            if (window == null) return false;
+            Rect actual = window.frame;
             Rect screen = screen();
-            if (!NetflixNavigationPolicy.correctBounds(mode, actual.width(), actual.height(),
+            if (!NetflixNavigationPolicy.correctBounds(window.mode, actual.width(), actual.height(),
                     screen.width(), screen.height())) return false;
             boolean mini = pkg.equals(app) && bounds != null && screen.contains(bounds)
                     && (task == top.taskId || SystemClock.uptimeMillis() < launchDeadline);
@@ -202,7 +220,7 @@ final class PanelWindow extends BroadcastReceiver {
     }
 
     private boolean active() {
-        if (task == -1) return false;
+        if (task == -1 || expanding) return false;
         try {
             if (current(false) != null) return true;
         } catch (ReflectiveOperationException | RuntimeException ignored) {}
@@ -212,6 +230,10 @@ final class PanelWindow extends BroadcastReceiver {
 
     private void refresh() {
         try {
+            if (expanding) {
+                finishExpansion();
+                return;
+            }
             RunningTaskInfo top = current(true);
             if (top == null) {
                 if (SystemClock.uptimeMillis() < Math.max(launchDeadline, verifyUntil)) {
@@ -247,6 +269,7 @@ final class PanelWindow extends BroadcastReceiver {
         main.removeCallbacks(resetSelection);
         selection = -1;
         task = attemptedTask = -1;
+        expanding = false;
         launchDeadline = verifyUntil = 0;
         icon = null;
         chrome.hide();
@@ -300,9 +323,18 @@ final class PanelWindow extends BroadcastReceiver {
                     == PackageManager.PERMISSION_GRANTED) {
                 RunningTaskInfo top = current(false);
                 if (top == null) { hide(); return; }
-                Rect target = NetflixNavigationPolicy.APP.equals(app) ? screen() : null;
-                resize(top, target);
-                hide();
+                // A direct mode change resizes the activity but can leave the video
+                // clipped at the old position. While the task is still freeform,
+                // ask ActivityTaskManager to coordinate the surface resize with Shell.
+                Class<?> manager = Class.forName("android.app.ActivityTaskManager");
+                manager.getMethod("resizeTask", int.class, Rect.class)
+                        .invoke(manager.getMethod("getInstance").invoke(null), top.taskId, screen());
+                expanding = true;
+                select(-1);
+                chrome.hide();
+                verifyUntil = SystemClock.uptimeMillis() + 1200;
+                main.removeCallbacks(checkWindow);
+                main.postDelayed(checkWindow, 100);
                 return;
             }
             PackageManager pm = service.getPackageManager();
@@ -321,6 +353,27 @@ final class PanelWindow extends BroadcastReceiver {
         } catch (ReflectiveOperationException | RuntimeException failure) {
             Log.w(TAG, "Could not expand app", failure);
             select(-1);
+        }
+    }
+
+    private void finishExpansion() throws ReflectiveOperationException {
+        WindowState window = foreground();
+        if (window == null || window.task.taskId != task || window.mode != 5) {
+            hide();
+        } else if (window.frame.equals(screen())) {
+            // The surface already fills the display. Clear freeform overrides
+            // without moving it again. Mobile Netflix needs landscape freeform.
+            if (!NetflixNavigationPolicy.APP.equals(app)) resize(window.task, null);
+            hide();
+        } else if (SystemClock.uptimeMillis() < verifyUntil) {
+            main.postDelayed(checkWindow, 100);
+        } else if (window.frame.equals(bounds)) {
+            // A rejected resize must leave the original controls usable.
+            expanding = false;
+            task = -1;
+            main.post(checkWindow);
+        } else {
+            hide();
         }
     }
 

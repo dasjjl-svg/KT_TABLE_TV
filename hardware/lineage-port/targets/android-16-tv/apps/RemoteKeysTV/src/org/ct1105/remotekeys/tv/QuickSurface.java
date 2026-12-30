@@ -16,8 +16,8 @@ import java.util.List;
 /** Fixed-ratio D-pad surface. Only the space outside the rounded panel is clear. */
 final class QuickSurface extends View {
     static final int WIDTH = 704, HEIGHT = 396;
-    private static final int BASE = 0xff090b10, CARD = 0xff191c24, BUTTON = 0xff252a35;
-    private static final int WHITE = 0xfff7f9ff, MUTED = 0xffaab3c4, BLUE = 0xff83b4ff;
+    private static final int BASE = 0xff151922, CARD = 0xff202632, BUTTON = 0xff353d4c;
+    private static final int WHITE = 0xfff4f6fc, MUTED = 0xffb0bbce, BLUE = 0xff9bc3ff;
     private static final int INK = 0xff102444, FOCUS = 0xffffffff, FILL = 0xff336ec3;
     private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -53,8 +53,9 @@ final class QuickSurface extends View {
             return;
         }
         text(c, "빠른 설정", 26, 39, 25, WHITE, true, false);
-        circle(c, 611, 38, 19, policy.focus == SETTINGS ? FOCUS : BUTTON);
-        gear(c, 611, 38, foreground(SETTINGS));
+        if (policy.focus == SETTINGS) box(c, 589, 16, 44, 44, 16, FOCUS);
+        box(c, 593, 20, 36, 36, 12, 0xff6e86a9);
+        gear(c, 611, 38, WHITE);
         circle(c, 662, 38, 19, policy.focus == CLOSE ? FOCUS : BUTTON);
         pen(foreground(CLOSE), 2);
         c.drawLine(656, 32, 668, 44, p);
@@ -95,8 +96,8 @@ final class QuickSurface extends View {
         boolean focused = policy.focus == id;
         box(c, x, 74, 164, 82, 21, focused ? FOCUS : CARD);
         boolean on = "연결됨".equals(status) || "켜짐".equals(status);
-        circle(c, x + 34, 115, 20, on ? (focused ? FILL : BLUE) : focused ? 0xffe3e9f3 : BUTTON);
-        int glyph = on ? (focused ? FOCUS : INK) : focused ? INK : MUTED;
+        box(c, x + 14, 95, 40, 40, 14, on ? FILL : focused ? 0xffe3e9f3 : BUTTON);
+        int glyph = on ? FOCUS : focused ? INK : MUTED;
         if (id == WIFI) wifi(c, x + 34, 115, glyph);
         else bluetooth(c, x + 34, 115, glyph);
         text(c, label, x + 65, 103, 17, foreground(id), true, false);
@@ -239,13 +240,11 @@ final class QuickSurface extends View {
     }
 
     private void gear(Canvas c, float x, float y, int color) {
-        pen(color, 2);
-        c.drawCircle(x, y, 3, p);
-        c.drawCircle(x, y, 8, p);
-        pen(color, 3.5f);
+        pen(color, 5);
+        c.drawCircle(x, y, 7.2f, p);
         c.save();
         for (int i = 0; i < 8; i++) {
-            c.drawLine(x, y - 8, x, y - 9.5f, p);
+            c.drawLine(x, y - 8, x, y - 10.5f, p);
             c.rotate(45, x, y);
         }
         c.restore();

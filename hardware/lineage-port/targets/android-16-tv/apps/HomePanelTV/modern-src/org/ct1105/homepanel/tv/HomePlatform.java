@@ -45,6 +45,37 @@ import java.util.Collections;
 import java.util.List;
 
 abstract class HomePlatform extends Activity {
+    private HomeVoice voice;
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (this instanceof HomeActivity) ((HomePanelApp) getApplication()).resumedHome = (HomeActivity) this;
+    }
+
+    @Override protected void onPause() {
+        HomePanelApp app = (HomePanelApp) getApplication();
+        if (app.resumedHome == this) app.resumedHome = null;
+        dismissVoice();
+        super.onPause();
+    }
+
+    final void showVoice() {
+        if (voice == null && this instanceof HomeActivity) {
+            ((HomeActivity) this).prepareVoice();
+            voice = new HomeVoice((HomeActivity) this);
+        }
+    }
+
+    final boolean voiceKey(KeyEvent event) { return voice != null && voice.key(event); }
+
+    final boolean dismissVoice() {
+        if (voice == null) return false;
+        HomeVoice old = voice;
+        voice = null;
+        old.close();
+        return true;
+    }
+
     private final HdmiClient hdmi = new HdmiClient();
     final void hdmiPower(boolean idle) { hdmi.power(idle); }
     final void hdmiListen(Runnable standby, Runnable wake) { hdmi.listen(standby, wake); }

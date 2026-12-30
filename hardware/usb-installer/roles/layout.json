@@ -1,0 +1,163 @@
+{
+  "version": "1.1.6",
+  "source": "95dd61b045d06cd03f11a23aabacfd17eb28aa96e16f377472e336f1a704fe66",
+  "sha256": "e60926a23bdf07ffbde128ca6a8df624c43fab9fbffbf515c1db0d196329a4b2",
+  "bytes": 838860800,
+  "logical": {
+    "product": {
+      "sha256": "b74a5006eec2270ef8dc7546c6e30f57ee0cb48b070134843828bd353e9a7e0c",
+      "bytes": 137363456,
+      "uuid": "13475084-c7ad-5b73-a1e2-f8460b3e099f",
+      "journal": true,
+      "free_bytes": 4726784,
+      "fs": "ext4"
+    },
+    "system": {
+      "blocks": 103469,
+      "bytes": 445644800,
+      "free": 3,
+      "fs": "f2fs",
+      "inodes": 2363,
+      "sha256": "02035233ef3563886df317feba4692a4ca4ee2c4e5c78e13ae826cf54928eed3",
+      "uuid": "caa9eb21-4337-56f5-a976-6f218465e966"
+    },
+    "system_app": {
+      "bytes": 7340032,
+      "free_bytes": 2236416,
+      "fs": "ext4",
+      "journal": false,
+      "sha256": "354329f516b35ee231905cdd2215da5d03acbab5a7ff284908aba3255083c491",
+      "uuid": "5dbccfba-ad60-5d0b-a924-9dc1093fbf73"
+    },
+    "system_ext": {
+      "sha256": "cc9533f4260fac450c3f4717f68c21ee31f9f3355ff13bd9d38975f93229a997",
+      "bytes": 73400320,
+      "uuid": "38dd0473-830b-5a8a-a2d3-58e9fb9e5da2",
+      "journal": true,
+      "free_bytes": 3481600,
+      "fs": "ext4"
+    },
+    "system_priv": {
+      "bytes": 13631488,
+      "free_bytes": 5070848,
+      "fs": "ext4",
+      "journal": false,
+      "sha256": "1e494a04e6777c392ad2c6241330e00efda71333f009baf672f10209220970c2",
+      "uuid": "86582b30-0f22-5a84-b396-2a2470bc1d49"
+    },
+    "vendor": {
+      "blocks": 25242,
+      "bytes": 124780544,
+      "free": 2,
+      "fs": "f2fs",
+      "inodes": 605,
+      "sha256": "9f9d193cb116bc069b696b301ee2532b1501f24e6243ecf7ac7121db76c7d301",
+      "uuid": "65d9d9cd-a85b-5e1e-bcf6-6cf10e7d2f03"
+    }
+  },
+  "layout": {
+    "sha256": "e60926a23bdf07ffbde128ca6a8df624c43fab9fbffbf515c1db0d196329a4b2",
+    "bytes": 838860800,
+    "device": "system",
+    "metadata_bytes": 1048576,
+    "prefix_sha256": "0f8de7699b986f5a99b6a7a6d8f1de111ff44e3d4dd4f3d51a9b05090471e556",
+    "group_bytes": 804257792,
+    "unallocated_bytes": 2097152,
+    "tail_sha256": "cbff6bc6a140b7db6389f404edd61a41d2e4256f58a1f5b5d4e157bb0ecd2749",
+    "tail_offset": 805306368,
+    "extents": {
+      "system": {
+        "offset": 1048576,
+        "bytes": 445644800,
+        "first_sector": 2048,
+        "sectors": 870400
+      },
+      "vendor": {
+        "offset": 446693376,
+        "bytes": 124780544,
+        "first_sector": 872448,
+        "sectors": 243712
+      },
+      "product": {
+        "offset": 571473920,
+        "bytes": 137363456,
+        "first_sector": 1116160,
+        "sectors": 268288
+      },
+      "system_ext": {
+        "offset": 708837376,
+        "bytes": 73400320,
+        "first_sector": 1384448,
+        "sectors": 143360
+      },
+      "system_app": {
+        "offset": 782237696,
+        "bytes": 7340032,
+        "first_sector": 1527808,
+        "sectors": 14336
+      },
+      "system_priv": {
+        "offset": 789577728,
+        "bytes": 13631488,
+        "first_sector": 1542144,
+        "sectors": 26624
+      }
+    }
+  },
+  "changes": [
+    {
+      "path": "/product/app/HomeBrowserTV/HomeBrowserTV.apk",
+      "role": "product",
+      "package": "org.ct1105.homebrowser.tv",
+      "original": "c4f8756138f2b1ed5ddfef1a050f7521b8e68752146f8e2af40afba2b2c23ac2",
+      "sha256": "af4c53c6405dc6b80b96da206e29ce32907feab0f79a6fabb32118d959d09bee",
+      "version": 14,
+      "signer": "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+    },
+    {
+      "path": "/product/app/HomePanelTV/HomePanelTV.apk",
+      "role": "product",
+      "package": "org.ct1105.homepanel.tv",
+      "original": "a9cc3163ba8a732692aedd75bdcfd8fff7495988d60acc134b3ad148796cc6e1",
+      "sha256": "96375024c73d5e04ea062b3ad652a1673ef6323b52b0868c9b094f012a88d7a7",
+      "version": 80,
+      "signer": "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+    },
+    {
+      "path": "/product/app/RemoteHangulIME/RemoteHangulIME.apk",
+      "role": "product",
+      "package": "org.ct1105.input.tv",
+      "original": "c6b3ded6ab3ce9e021adc1cbaf5ee805a308579e0101b6ac23679d9977336c08",
+      "sha256": "ea3624273cadaa666cff5a3bc84fc5086001a33f0a90a125780861e561b57ced",
+      "version": 16,
+      "signer": "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+    },
+    {
+      "path": "/product/etc/ct1105-apks/Ct1105TvSettingsDietRuntime.apk",
+      "role": "product",
+      "package": "org.ct1105.tvsettings.diet",
+      "original": "fc03960e21aac65bd6efafeaa24d9f2fe8d8fc163a92bba37090295396173605",
+      "sha256": "5c0d9fec4e8869c5141ad338f75cd7e9d7598d86e22ad8d2e51772b9ddc415f9",
+      "version": 19,
+      "signer": "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
+    },
+    {
+      "path": "/product/etc/ct1105-apks/VoiceServiceTV.apk",
+      "role": "product",
+      "package": "org.ct1105.voice.tv",
+      "original": "776e5966daf7c19e6895416456ad6da35c7c176c73669d332073493d433076ec",
+      "sha256": "8bd044f50827aa82b1a3bbd6dd37d1a875762f54cd353502192d2664c2e985a7",
+      "version": 12,
+      "signer": "af345248d76f3cd4660a37ffac5f08dc6a4e2a670df4b6fecdc977ba6595ef2b"
+    },
+    {
+      "path": "/system_ext/app/RemoteKeysTV/RemoteKeysTV.apk",
+      "role": "system_ext",
+      "package": "org.ct1105.remotekeys.tv",
+      "original": "6aefffa81096c12a72353bbf53519db72c8ad5007523ab45b1df356a734a0c28",
+      "sha256": "e81c579c6021e0a1aa53827279d843fa98bb7d352d67f2f12eee23049e9062d4",
+      "version": 33,
+      "signer": "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
+    }
+  ]
+}

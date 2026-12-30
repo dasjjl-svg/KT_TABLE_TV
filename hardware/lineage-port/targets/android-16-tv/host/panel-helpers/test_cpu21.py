@@ -104,6 +104,19 @@ log() { echo "$*"; }
         self.put(STAB,STABLE)
         self.put(WIN,WINDOW)
         self.test_success_and_restart()
+    def test_lp6_locked_first_boot(self):
+        banner = '6.12.96-4k #51x1-lp6-cpu26ro SMP PREEMPT Thu Dec 31 02:30:00 KST 2026'
+        self.assertLessEqual(len(banner.split(' ', 1)[1]), 64)
+        for k, v in ROWS.items():
+            self.put(k, v)
+        self.put(STAB, STABLE)
+        self.put('kernel', banner)
+        self.put(WIN, WINDOW.replace('writable=0', 'writable=1'))
+        self.invoke()
+        self.assertEqual(self.values(), ('400000','5000'))
+        self.put(WIN, WINDOW)
+        self.test_success_and_restart()
+
     def test_lw_shared_product(self):
         (self.root/'proc/device-tree/model').write_bytes(b'Kaonmedia CT1105-LW (Hi3798CV200)\0')
         self.test_cpu26_boot_and_idempotence()

@@ -86,6 +86,9 @@ pm() {
         (self.root / 'data/system/ct1105-usb-111-org.ct1105.remotekeys.tv').touch()
         (self.root / 'data/system/ct1105-usb-113-org.ct1105.tvsettings.diet').touch()
         (self.root / 'active-org.ct1105.remotekeys.tv').write_text('old remote')
+        for marker, pkg in [('114', 'remotekeys'), ('111', 'homebrowser'), ('111', 'voice')]:
+            (self.root / f'data/system/ct1105-usb-{marker}-org.ct1105.{pkg}.tv').touch()
+        (self.root / 'data/system/ct1105-usb-114-org.ct1105.tvsettings.diet').touch()
         fail = self.root / 'fail-settings'
         fail.touch()
         self.run_sh(code)

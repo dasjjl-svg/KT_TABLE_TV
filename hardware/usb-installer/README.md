@@ -105,6 +105,16 @@ ANDROID_NDK_HOME=/path/to/android-ndk FONT=/path/to/NotoSansKR-Regular.ttf ./bui
 
 글꼴은 빌드할 때만 읽습니다. 글리프가 실행 파일에 들어가므로 배포본에는 Noto Sans KR(OFL 1.1)처럼 임베딩이 허용된 글꼴을 쓰세요.
 
+## v1.1.6 시스템 업데이트
+
+[6개 파티션과 부팅 경로](roles/README.md) · [사용자 안내](../../docs/TV_UPDATE_1.1.6_KO.md)
+
+1.1.4와 1.1.5의 단일 시스템을 같은 크기의 LP 이미지로 교체합니다. 사용자 영역을 유지하는 분기를 실제 USB 파일과 임시 저장소에서 검증할 수 있습니다. 원본 파일과 작업용 임시 폴더는 분리하세요.
+
+    python3 -B roles/verify.py /path/to/1.1.6/ct1105/system.img
+    python3 -B upgrade/verify_114.py /path/to/1.1.4 /path/to/1.1.6
+    python3 -B upgrade/verify_114.py /path/to/1.1.5 /path/to/1.1.6
+
 ## v1.1.5 커널 업데이트
 
 [1.1.4에서 업데이트](../../docs/TV_UPDATE_1.1.5_KO.md) · [딸깍툴 빌드](../../tools/usb-oneclick/README.md)
@@ -113,7 +123,7 @@ ANDROID_NDK_HOME=/path/to/android-ndk FONT=/path/to/NotoSansKR-Regular.ttf ./bui
 
 `system.img`에는 아래 v1.1.4 파일에 더해 `ct1105_cpu21.sh`와 갱신한 `start.sh`가 들어갑니다. `upgrade/panel.sh`와 `upgrade/wifi.sh`는 램디스크와 초기화용 사용자 영역의 `voice_boot.sh`에 모두 반영합니다. 배포본 두 개를 각각 푼 뒤 아래 명령으로 호스트에서 파일 기반 시험을 실행할 수 있습니다.
 
-    python3 -B upgrade/verify_114.py /path/to/1.1.4 /path/to/1.1.5
+위치와 해시는 버전에 종속됩니다. 이전 조합을 재시험할 때는 해당 태그의 검증기를 사용합니다.
     python3 -B -m unittest discover -s upgrade
 
 이 시험은 임시 일반 파일을 대상으로 `install_run(0)`을 실행합니다. 화면과 장치, 캐시 비우기, 초기화 쓰기는 대역으로 교체합니다. 메모리 카드나 TV가 필요하지 않습니다.

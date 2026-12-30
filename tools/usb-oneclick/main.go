@@ -38,8 +38,8 @@ type drive struct {
 	Size, Free int64
 }
 
-const base = "https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/"
-const manual = "https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/docs/USB_INSTALL_KO.md"
+const base = "https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.6/"
+const manual = "https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.6/docs/USB_INSTALL_KO.md"
 
 var top = []string{"README.txt", "THIRD_PARTY_NOTICES.md", "ct1105", "ct1105.img", "SmartFactory.apk"}
 var in = bufio.NewReader(os.Stdin)
@@ -61,7 +61,7 @@ func load() (payload, error) {
 	if err := json.Unmarshal(embedded, &p); err != nil {
 		return p, err
 	}
-	if p.Version != "1.1.5" || p.Archive != "CT1105-SB-LW-USB-Installer-v1.1.5.zip" || !validSpec(p.spec) || len(p.Files) != 11 {
+	if p.Version != "1.1.6" || p.Archive != "CT1105-SB-LW-USB-Installer-v1.1.6.zip" || !validSpec(p.spec) || len(p.Files) != 11 {
 		return p, errors.New("내장 파일 목록 오류")
 	}
 	for _, name := range []string{"SmartFactory.apk", "ct1105.img", "README.txt", "THIRD_PARTY_NOTICES.md", "ct1105/system.img", "ct1105/boot.img", "ct1105/cache.pack", "ct1105/env.bin", "ct1105/manifest.txt", "ct1105/tmpdata.pack", "ct1105/userdata.pack"} {

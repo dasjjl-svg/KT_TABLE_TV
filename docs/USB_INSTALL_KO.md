@@ -4,9 +4,11 @@ KT 기가지니 테이블TV **CT1105-SB와 CT1105-LW**에 USB 메모리 하나�
 
 **v1.1.1의 설치 파일과 기존에 만든 v1.1.1 USB는 사용하지 마세요.** KT 로고 뒤 내장 화면이 검게 남을 수 있어 v1.1.2에서 LCD 타이밍을 강제로 바꾸던 코드를 제거했습니다.
 
-**v1.1.5 전체 묶음은 실기 설치 검증 전입니다.** SB와 LW용 SmartFactory.apk와 USB 설치 화면을 갱신했습니다. CPU26 커널은 SB에서 시험했고 LW에서는 실기 시험을 하지 않았습니다. 기존 사용자도 업데이트 전에 중요한 데이터를 따로 백업하세요.
+**v1.1.6 전체 묶음은 실기 설치 검증 전입니다.** SB와 LW용 SmartFactory.apk와 USB 설치 화면을 갱신했습니다. 이전 CPU26 커널을 SB에서 시험했습니다. 이번 6분할 통합판은 SB·LW 모두 실기 미검증입니다. 기존 사용자도 업데이트 전에 중요한 데이터를 따로 백업하세요.
 
-- 받는 파일: [릴리스 v1.1.5](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.5)의 `CT1105-SB-LW-USB-Installer-v1.1.5.zip`
+1.1.6은 6개 논리 파티션과 UI9를 사용합니다. TV 채널 공급자, 설정 검색, 연락처와 백업 앱 등 20개 APK가 제외됐습니다. 사용자 영역을 보존해도 제외된 앱의 기능과 설정은 유지되지 않을 수 있습니다. TWRP 복원은 제공하지 않습니다.
+
+- 받는 파일: [릴리스 v1.1.6](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.6)의 `CT1105-SB-LW-USB-Installer-v1.1.6.zip`
 - 걸리는 시간: USB 준비 10분, TV에서 15~20분
 - 동작 원리와 파일 형식: [hardware/usb-installer](../hardware/usb-installer/README.md)
 
@@ -29,14 +31,14 @@ KT 기가지니 테이블TV **CT1105-SB와 CT1105-LW**에 USB 메모리 하나�
 
 ## USB 딸깍툴로 만들기
 
-[1.1.4에서 1.1.5로 업데이트하는 방법과 검증 결과](TV_UPDATE_1.1.5_KO.md) · [딸깍툴 소스와 사용법](../tools/usb-oneclick/README.md)
+[1.1.4·1.1.5에서 1.1.6으로 업데이트하는 방법과 검증 결과](TV_UPDATE_1.1.6_KO.md) · [딸깍툴 소스와 사용법](../tools/usb-oneclick/README.md)
 
 Windows 실행 파일에는 상용 코드 서명이 없으며 macOS 실행 파일에는 임시 서명만 있습니다. 운영체제에서 실행을 제한하면 아래 수동 설치 방법을 사용하세요.
 
 1. 본체 라벨이 **CT1105-SB 또는 CT1105-LW**인지 확인합니다. 빈 USB 메모리 한 개를 MBR·FAT32 형식으로 준비합니다. 다른 드라이브는 분리해 두세요.
-2. PC에 [Windows x64 실행 파일](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Windows-x64.exe), [macOS용 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-macOS.zip), [Linux x64 실행 파일](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-x64), [Linux ARM64 실행 파일](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-arm64) 중 하나를 받습니다. Windows에서는 실행 파일을 더블클릭합니다. Mac은 압축을 풀고 폴더 안의 `USB 만들기.command`를 실행합니다. Linux는 실행 권한을 주고 터미널에서 실행합니다.
+2. PC에 [Windows x64 실행 파일](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.6/KT-TableTV-OneClick-Windows-x64.exe), [macOS용 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.6/KT-TableTV-OneClick-macOS.zip), [Linux x64 실행 파일](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.6/KT-TableTV-OneClick-Linux-x64), [Linux ARM64 실행 파일](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.6/KT-TableTV-OneClick-Linux-arm64) 중 하나를 받습니다. Windows에서는 실행 파일을 더블클릭합니다. Mac은 압축을 풀고 폴더 안의 `USB 만들기.command`를 실행합니다. Linux는 실행 권한을 주고 터미널에서 실행합니다.
 3. 화면에서 USB 위치와 용량을 확인하고 번호를 고릅니다. 쓰기 전에 표시되는 확인 문구에 동의한 경우에만 파일을 복사합니다. 프로그램은 디스크를 포맷하지 않습니다.
-4. 설치 ZIP을 자동으로 내려받아 SHA-256을 확인합니다. 미리 받아 둔 [설치 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/CT1105-SB-LW-USB-Installer-v1.1.5.zip)을 실행 파일 옆에 두면 인터넷 없이 사용할 수 있습니다. USB에 복사된 파일을 다시 읽고 검증할 때까지 기다립니다.
+4. 설치 ZIP을 자동으로 내려받아 SHA-256을 확인합니다. 미리 받아 둔 [설치 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.6/CT1105-SB-LW-USB-Installer-v1.1.6.zip)을 실행 파일 옆에 두면 인터넷 없이 사용할 수 있습니다. USB에 복사된 파일을 다시 읽고 검증할 때까지 기다립니다.
 5. 완료 메시지가 뜨면 USB를 안전하게 꺼냅니다. 아래 TV 설치 절차를 계속합니다. 백업·설정 유지·초기화 선택은 TV 화면에서 직접 합니다.
 
 지원되는 USB가 표시되지 않거나 운영체제에서 실행을 제한하면 설치 ZIP을 직접 풀어도 됩니다. 동일한 파일이 들어 있습니다. 오류로 복사가 중단된 USB는 TV에 연결하지 마세요.
@@ -47,18 +49,18 @@ Windows 실행 파일에는 상용 코드 서명이 없으며 macOS 실행 파�
 
 ### 1-1. 파일 받기
 
-[릴리스 v1.1.5](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.5)에서 `CT1105-SB-LW-USB-Installer-v1.1.5.zip`(약 814 MB)을 받습니다.
+[릴리스 v1.1.6](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.6)에서 `CT1105-SB-LW-USB-Installer-v1.1.6.zip`을 받습니다.
 
 받은 파일이 온전한지 확인하려면 같은 곳의 `SHA256SUMS`와 비교합니다.
 
 ```sh
 # macOS · Linux
-shasum -a 256 CT1105-SB-LW-USB-Installer-v1.1.5.zip
+shasum -a 256 CT1105-SB-LW-USB-Installer-v1.1.6.zip
 ```
 
 ```powershell
 # Windows PowerShell
-Get-FileHash CT1105-SB-LW-USB-Installer-v1.1.5.zip -Algorithm SHA256
+Get-FileHash CT1105-SB-LW-USB-Installer-v1.1.6.zip -Algorithm SHA256
 ```
 
 ### 1-2. USB를 FAT32로 포맷하기
@@ -126,7 +128,7 @@ USB 메모리
 
 ## 4단계 · 설치하기
 
-> v1.1.4에서 업데이트할 때는 빈 USB에 v1.1.5 전체를 준비하세요. 예전 USB에 일부 파일만 덮어쓰지 마세요. 설치 화면에서 ‘설정 유지하고 설치’를 선택합니다. 해당 선택지가 없다면 취소하세요. 초기화 설치는 사용자 데이터를 지웁니다.
+> v1.1.4·1.1.5에서 업데이트할 때는 빈 USB에 v1.1.6 전체를 준비하세요. 예전 USB에 일부 파일만 덮어쓰지 마세요. 설치 화면에서 ‘설정 유지하고 설치’를 선택합니다. 해당 선택지가 없다면 취소하세요. 초기화 설치는 사용자 데이터를 지웁니다.
 
 이미 이 시스템이 깔린 TV라면 USB를 꽂고 전원을 넣으면 여기서 시작합니다.
 
@@ -141,7 +143,7 @@ USB 메모리
 
 1. **설치**를 고릅니다.
 2. 안내를 읽고 고릅니다.
-   - 순정에서 온 TV: **설치** 하나만 나옵니다. 계정·앱·설정이 모두 지워집니다.
+   - 순정에서 온 TV: **초기화하고 설치**를 선택합니다. 계정·앱·설정이 모두 지워집니다.
    - 이미 이 시스템인 TV: **설정 유지하고 설치**(사용자 영역 유지 시도) 또는 **초기화하고 설치**(모두 지움) 중에서 고릅니다. 설정 유지 옵션도 모든 계정·앱·설정의 보존을 보장하지 않습니다.
 3. 진행 화면이 세 단계로 넘어갑니다: `1/3 설치 파일 확인` → `2/3 시스템 쓰기`(초기화할 때는 `사용자 영역 초기화`도) → `3/3 부팅 영역 쓰기`. 몇 분에서 10분쯤 걸립니다. **끝날 때까지 USB와 전원을 뽑지 마세요.**
 4. **"설치를 마쳤습니다"** 가 나오면 확인을 눌러 첫 화면으로 돌아갑니다.
@@ -159,7 +161,7 @@ USB 메모리
 ## 5단계 · 첫 부팅
 
 1. 첫 부팅은 2분쯤 걸립니다. 로고 화면에서 기다립니다.
-2. v1.1.5에서는 리모컨 연결 안내를 건너뜁니다. v1.0.1처럼 액세서리 추가 화면이 보이면 리모컨의 뒤로 가기를 한 번 누릅니다.
+2. v1.1.6에서는 리모컨 연결 안내를 건너뜁니다. v1.0.1처럼 액세서리 추가 화면이 보이면 리모컨의 뒤로 가기를 한 번 누릅니다.
 3. **홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요.** 첫 부팅에서 준비한 W6 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
 4. 설정 → 네트워크 및 인터넷에서 Wi-Fi를 연결합니다. 처음 연결할 때 “연결 실패”가 뜨면 잠시 기다렸다가 여전히 연결되지 않은 경우 한 번 더 시도합니다.
 5. 유튜브 등 앱은 각자 로그인합니다.
@@ -172,10 +174,10 @@ USB 메모리
 - 홈패널 0.77, 리모컨 1.30, 키보드 0.14, 설정 메뉴 2.7(우측 미리보기·가전 IR), 540p·720p·1080p 하드웨어 코덱 확대(C01·C03), QBS 조기 복원, R7 복구와 GPU 통계 오류 수정을 반영했습니다. NTFS는 읽기 전용이며 치지직은 생방송만 지원합니다. 모바일 넷플릭스 앱은 별도로 설치해야 합니다.
 - 통합 커널(`#35-lcd-c03-qbs7-r7`)과 W6 Android Wi-Fi 서비스를 사용합니다.
 - 블루투스 연결 메뉴가 있어도 시험 기기에서 내장 블루투스 컨트롤러(HCI)는 감지되지 않았습니다.
-- v1.0.1에서 본체 키(음량·전원·외부화면·블루투스)는 동작하지 않았습니다. v1.1.5에서도 동작을 보장할 수 없으므로 리모컨을 쓰세요.
+- v1.0.1에서 본체 키(음량·전원·외부화면·블루투스)는 동작하지 않았습니다. v1.1.6에서도 동작을 보장할 수 없으므로 리모컨을 쓰세요.
 - **본체의 음성인식 켜기/끄기 키를 누르면 TV가 재부팅될 수 있습니다.**
 
-[버전별 변경과 실기 시험 범위](TV_UPDATE_1.1.5_KO.md)
+[버전별 변경과 실기 시험 범위](TV_UPDATE_1.1.6_KO.md)
 
 ## 문제가 생겼을 때
 
@@ -186,7 +188,7 @@ USB 메모리
 | 어떤 USB로도 안 뜬다 | 본체를 열어 UART로 복구해야 합니다. [UART 안내](UART_AND_LIVEUSB_INSTALL_GUIDE_KO.md)를 보세요. |
 | 설치 프로그램에서 USB가 "아직 보이지 않습니다" | 몇 초 뒤 **다시 검사**를 누릅니다. |
 | 설치 중 멈췄거나 전원이 나갔다 | USB를 꽂은 채 전원을 넣어 설치 프로그램에서 다시 **설치**합니다. |
-| 설치 뒤 USB 없이 켰는데 2분 넘게 로고에서 안 넘어간다 | 5분까지 기다려 봅니다. 그래도 그대로면 USB를 꽂고 켜서 **초기화하고 설치**를 다시 합니다. |
+| 설치 뒤 USB 없이 켰는데 2분 넘게 로고에서 안 넘어간다 | 5분까지 기다려 봅니다. 설정 유지가 필요하면 초기화하지 마세요. USB 파일 전체를 다시 검증하고 설정 유지 항목이 보일 때만 재시도하세요. |
 | 설치 뒤에도 켤 때마다 설치 프로그램이 뜬다 | USB가 꽂혀 있기 때문입니다. USB를 뽑으세요. |
 
 ## 이 묶음에 들어 있는 다른 권리자의 파일

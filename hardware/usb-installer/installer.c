@@ -736,7 +736,7 @@ static void main_body(void)
 {
 	int y = 250;
 
-	page("CT1105-SB / LW USB 설치 v1.1.5", "백업은 USB에만 저장합니다. 설치는 확인을 거친 뒤에만 TV에 씁니다.");
+	page("CT1105-SB / LW USB 설치 v1.1.6", "백업은 USB에만 저장합니다. 설치는 확인을 거친 뒤에만 TV에 씁니다.");
 	for (int i = 0; i < report_count; i++, y += 62) {
 		text(120, y, 34, C_DIM, report[i].label);
 		text(520, y, 34, report[i].color, report[i].value);
@@ -1142,7 +1142,7 @@ static const struct item *item_for(const char *target)
 /* Pin the entire set, including the kernel/system pair, before opening
  * any target. Parse the same bytes we hashed, never a second USB read. */
 #ifndef CT1105_MANIFEST_SHA256
-#define CT1105_MANIFEST_SHA256 "0dd436e323ba701c817d31b8554360cb696e7857a53af2113cb437783e9f1191"
+#define CT1105_MANIFEST_SHA256 "862bc7cc4052c583df18c562d4915a630020aec62000c241859980dc0bd1f691"
 #endif
 
 static int payload_read(void)
@@ -1456,6 +1456,16 @@ static int pack_make(const char *image, const char *output)
 	return 0;
 }
 
+/* A keep-data request always fails closed, even if storage changed
+ * between displaying the menu and confirming the upgrade. */
+static int can_keep_userdata(void)
+{
+	uint8_t sb[2048];
+
+	return !part_read("userdata", sb, sizeof(sb)) &&
+	       sb[1080] == 0x53 && sb[1081] == 0xef && !memcmp(sb + 1144, "CT1105_", 7);
+}
+
 static int install_run(int wipe)
 {
 	static const char *const reset[] = { "tmpdata", "cache", "userdata" };
@@ -1475,6 +1485,8 @@ static int install_run(int wipe)
 		return fail("CT1105-SB 또는 CT1105-LW에서만 설치할 수 있습니다");
 	if (!usb_dev[0])
 		return fail("USB가 보이지 않습니다");
+	if (!wipe && (check_partition("userdata", 6017777664ULL) || !can_keep_userdata()))
+		return fail("기존 사용자 영역을 확인할 수 없습니다. 초기화하지 않고 중단합니다");
 	if (payload_read())
 		return -1;
 	for (int i = 0; wipe && i < 3; i++)
@@ -1603,16 +1615,14 @@ static void install_done_body(void)
 
 static void install(void)
 {
-	static const char *const fresh[] = { "취소", "설치" };
+	static const char *const fresh[] = { "취소", "초기화하고 설치" };
 	static const char *const ours[] = { "취소", "설정 유지하고 설치", "초기화하고 설치" };
 	static const char *const done[] = { "돌아가기" };
-	uint8_t sb[2048];
 	pthread_t thread;
 	int choice, painting;
 
 	/* Settings can be kept only when userdata already belongs to this system. */
-	install_keep_offered = !part_read("userdata", sb, sizeof(sb)) && sb[1080] == 0x53 && sb[1081] == 0xef &&
-			       !memcmp(sb + 1144, "CT1105_", 7);
+	install_keep_offered = can_keep_userdata();
 	choice = install_keep_offered ? choose(ours, 3, 0, install_ask_body) : choose(fresh, 2, 0, install_ask_body);
 	if (!choice)
 		return;

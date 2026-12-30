@@ -57,6 +57,8 @@ public final class AppListActivity extends PanelActivity {
         if (state != null && state.containsKey("draftHidden"))
             draftHidden = new HashSet<>(state.getStringArrayList("draftHidden"));
         root = new FrameLayout(this);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
         root.setBackground(new PanelBackdrop(true));
         page = column();
         root.addView(page, new FrameLayout.LayoutParams(FILL, FILL));
@@ -107,6 +109,7 @@ public final class AppListActivity extends PanelActivity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFocusable(false);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
         contents = column();
         scroll.addView(contents, new ScrollView.LayoutParams(FILL, WRAP));
         page.addView(scroll, new LinearLayout.LayoutParams(FILL, 0, 1f));
@@ -233,12 +236,16 @@ public final class AppListActivity extends PanelActivity {
     private LinearLayout row() {
         LinearLayout v = new LinearLayout(this);
         v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
         return v;
     }
 
     private LinearLayout column() {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
         return v;
     }
 

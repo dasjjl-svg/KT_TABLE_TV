@@ -1,0 +1,22 @@
+{
+  "BackupRestoreConfirmation": "com.android.backupconfirm",
+  "CameraExtensionsProxy": "com.android.cameraextensions",
+  "ContactsProvider": "com.android.providers.contacts",
+  "DynamicSystemInstallationService": "com.android.dynsystem",
+  "E2eeContactKeysProvider": "com.android.providers.contactkeys",
+  "LeanbackIME": "com.android.inputmethod.leanback",
+  "LineageCustomizer": "org.lineageos.tvcustomizer",
+  "LineageGoogleSetupWraithOverlay": "com.google.android.tungsten.setupwraith.lineageoverlay",
+  "LineageGoogleSetupWraithPairingOverlay": "com.google.android.tungsten.setupwraith.pairing.lineageoverlay",
+  "LineageParts": "org.lineageos.lineageparts",
+  "LineageSetupWizard": "org.lineageos.setupwizard",
+  "LocalTransport": "com.android.localtransport",
+  "ManagedProvisioning": "com.android.managedprovisioning",
+  "SecureElement": "com.android.se",
+  "SettingsIntelligence": "com.android.settings.intelligence",
+  "SharedStorageBackup": "com.android.sharedstoragebackup",
+  "TvFeedbackConsent": "com.android.tv.feedbackconsent",
+  "TvProvider": "com.android.providers.tv",
+  "UserDictionaryProvider": "com.android.providers.userdictionary",
+  "WallpaperBackup": "com.android.wallpaperbackup"
+}

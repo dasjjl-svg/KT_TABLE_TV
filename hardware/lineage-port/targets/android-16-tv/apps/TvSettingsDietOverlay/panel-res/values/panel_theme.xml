@@ -2,23 +2,23 @@
 <resources>
     <!-- Keep the original pane geometry. TwoPanelSettingsFragment uses the
          same width to scroll between the main panel and its live preview. -->
-    <color name="settings_background">#090B10</color>
-    <color name="tp_fragment_container_background_color">#090B10</color>
-    <color name="tp_preference_panel_background_color">#090B10</color>
-    <color name="tp_preview_panel_background_color">#0C0F16</color>
+    <color name="settings_background">#151922</color>
+    <color name="tp_fragment_container_background_color">#151922</color>
+    <color name="tp_preference_panel_background_color">#151922</color>
+    <color name="tp_preview_panel_background_color">#10141D</color>
     <color name="tp_preference_decor_title_text_color">#FFFFFF</color>
-    <color name="tp_preference_category_text_color">#9DC5FF</color>
+    <color name="tp_preference_category_text_color">#9BC3FF</color>
     <color name="tp_preference_item_primary_text_default_color">#FFFFFF</color>
     <color name="tp_preference_item_primary_text_focused_color">#102444</color>
     <color name="tp_preference_item_primary_text_disabled_color">#989FAC</color>
-    <color name="tp_preference_item_secondary_text_default_color">#CDD7E8</color>
+    <color name="tp_preference_item_secondary_text_default_color">#C2CEE3</color>
     <color name="tp_preference_item_secondary_text_focused_color">#425774</color>
     <color name="tp_preference_item_secondary_text_disabled_color">#9099AB</color>
     <color name="info_title_text_color">#FFFFFF</color>
-    <color name="info_subtitle_text_color">#BDCADF</color>
+    <color name="info_subtitle_text_color">#B0BBCE</color>
 
     <!-- Focus, a checked value and a disabled option must remain distinct. -->
-    <color name="tp_preference_control_on_default_color">#9DC5FF</color>
+    <color name="tp_preference_control_on_default_color">#9BC3FF</color>
     <color name="tp_preference_control_on_focused_color">#1F61CB</color>
     <color name="tp_preference_control_off_default_color">#BAC3D5</color>
     <color name="tp_preference_control_off_focused_color">#425774</color>
@@ -28,11 +28,11 @@
     <color name="tp_preference_switch_thumb_on_focused_color">#FFFFFF</color>
     <color name="tp_preference_switch_thumb_off_default_color">#F1F4FA</color>
     <color name="tp_preference_switch_thumb_off_focused_color">#FFFFFF</color>
-    <color name="tp_preference_switch_track_on_default_color">#3979E6</color>
+    <color name="tp_preference_switch_track_on_default_color">#4079EE</color>
     <color name="tp_preference_switch_track_on_focused_color">#1F61CB</color>
     <color name="tp_preference_switch_track_off_default_color">#525C6E</color>
     <color name="tp_preference_switch_track_off_focused_color">#63738C</color>
-    <color name="tp_preference_switch_track_decoration_on_default_color">#3979E6</color>
+    <color name="tp_preference_switch_track_decoration_on_default_color">#4079EE</color>
     <color name="tp_preference_switch_track_decoration_on_focused_color">#1F61CB</color>
     <color name="tp_preference_switch_track_decoration_off_default_color">#525C6E</color>
     <color name="tp_preference_switch_track_decoration_off_focused_color">#63738C</color>

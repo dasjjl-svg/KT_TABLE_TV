@@ -1,0 +1,9 @@
+# Started once from init.bigfish.rc after the firmware path is ready.
+service ct1105-modules /vendor/bin/modprobe -d /vendor/lib/modules --all=/vendor/lib/modules/modules.load
+    user root
+    group root
+    capabilities SYS_MODULE
+    seclabel u:r:vendor_modprobe:s0
+    disabled
+    oneshot
+    timeout_period 5

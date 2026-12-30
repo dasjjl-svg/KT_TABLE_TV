@@ -1,0 +1,57 @@
+--- a/emmc_preinit.c
++++ b/emmc_preinit.c
+@@ -9,10 +9,8 @@
+  *      cleanly releases DRM Master the instant display_prepare.sh touches
+  *      /dev/.ct1105-release-splash right before HWC3 starts.
+  *   3. Applies 512 KiB (1024-sector) hardware read-ahead (BLKRASET) on mmcblk0.
+- *   4. Stream-compares and syncs any updated /ct1105_boot_sync/ payloads (including
+- *      multi-MiB HAL binaries such as c2_hal, hwc3_v2, m.so, APKs, and scripts)
+- *      into /data/local/tmp/ on mmcblk0p19 before Android first_stage_init mounts
+- *      /system or /data.
++ *   4. Defers all filesystem access to Android. The board's audio profile
++ *      is restored from post-fs-data before the display barrier opens.
+  *   5. Immediately chains into /init.real (Android 16 first_stage_init) with
+  *      ZERO loop devices and ZERO external USB dependency.
+  */
+@@ -373,8 +371,6 @@
+     return 0;
+ }
+
+-#include "sync_payload.h"
+-#include "start/restore.h"
+
+ int main_preinit(int argc, char **argv, char **envp) {
+     (void)argc;
+@@ -383,7 +379,6 @@
+         if (k_mount("tmpfs", "/preinit_tmp", "tmpfs", MS_NOSUID | MS_NOEXEC, "mode=0700") == 0) {
+             k_mkdir("/preinit_tmp/sys", 0700);
+             k_mkdir("/preinit_tmp/dev", 0700);
+-            k_mkdir("/preinit_tmp/data", 0700);
+             k_mknod("/preinit_tmp/dev/kmsg", S_IFCHR | 0600, k_makedev(1, 11));
+             klog("<4>[ct1105-preinit] Pure eMMC standalone preinit + 1080p Boot UI starting\n");
+             k_mount("sysfs", "/preinit_tmp/sys", "sysfs", MS_NOSUID | MS_NOEXEC | MS_NODEV, 0);
+@@ -424,24 +419,6 @@
+                         k_close(dfd);
+                     }
+                 }
+-                if (k_stat("/ct1105_boot_sync/voice_boot.sh") == 0 &&
+-                    parse_sysfs_dev("/preinit_tmp/sys/class/block/mmcblk0p19/dev", &maj, &min) == 0) {
+-                    k_mknod("/preinit_tmp/dev/userdata", S_IFBLK | 0600, k_makedev(maj, min));
+-                    if (k_mount("/preinit_tmp/dev/userdata", "/preinit_tmp/data", "ext4", MS_NOATIME, 0) == 0) {
+-                        restore_qbs();
+-                        if (sync_boot_payload() == 0) {
+-                            k_unlink("/preinit_tmp/data/local/tmp/VoiceServiceTV.apk");
+-                            k_unlink("/preinit_tmp/data/local/tmp/Ct1105TvSettingsDietRuntime.apk");
+-                            k_unlink("/preinit_tmp/data/local/tmp/display_v7_prepare.sh");
+-                        }
+-                        if (k_umount2("/preinit_tmp/data", 0) != 0)
+-                            klog("<3>[ct1105-preinit] userdata unmount failed\n");
+-                    } else {
+-                        klog("<3>[ct1105-preinit] cannot mount userdata for boot sync\n");
+-                    }
+-                } else {
+-                    klog("<3>[ct1105-preinit] boot payload or userdata device unavailable\n");
+-                }
+                 klog("<4>[ct1105-preinit] Internal eMMC partitions verified -> handing off to /init.real\n");
+             } else {
+                 klog("<3>[ct1105-preinit] WARNING: mmcblk0 partitions not seen within 5s; handing off to /init.real\n");

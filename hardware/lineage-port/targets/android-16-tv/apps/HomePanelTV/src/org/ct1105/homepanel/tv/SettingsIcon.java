@@ -16,9 +16,9 @@ final class SettingsIcon extends Drawable {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path plate = new Path();
     private final Shader finish = new LinearGradient(26, 0, 38, 64,
-            0xffa3b1c5, 0xff566580, Shader.TileMode.CLAMP);
+            0xffa2b4cf, 0xff526889, Shader.TileMode.CLAMP);
     private final Shader inset = new LinearGradient(32, 24, 32, 40,
-            0xff495a73, 0xff8391a7, Shader.TileMode.CLAMP);
+            0xff4d668d, 0xff7a90b3, Shader.TileMode.CLAMP);
     private int alpha = 255;
 
     SettingsIcon(int size) {
@@ -37,7 +37,7 @@ final class SettingsIcon extends Drawable {
         c.save();
         c.translate(32, y);
         for (int i = 0; i < 4; i++) {
-            c.drawRoundRect(-4.6f, -22.5f, 4.6f, 22.5f, 2.4f, 2.4f, paint);
+            c.drawRoundRect(-4.3f, -22.9f, 4.3f, 22.9f, 4.3f, 4.3f, paint);
             c.rotate(45);
         }
         c.drawCircle(0, 0, 17.2f, paint);
@@ -53,10 +53,10 @@ final class SettingsIcon extends Drawable {
         paint.setShader(finish);
         c.drawPath(plate, paint);
         paint.setShader(null);
-        gear(c, 33.5f, 0xff53627b);
+        gear(c, 33, 0xff586e92);
         gear(c, 32, 0xffffffff);
         paint.setShader(inset);
-        c.drawCircle(32, 32, 8.1f, paint);
+        c.drawCircle(32, 32, 8.5f, paint);
         c.restore();
     }
 

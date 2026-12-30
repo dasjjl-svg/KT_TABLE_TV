@@ -21,8 +21,8 @@ import android.widget.TextView;
 
 /** Shared dark TV surfaces. Keep keyboard focus distinct from a persistent on/off state. */
 final class VoiceUi {
-    static final int CANVAS=0xff090b10, CARD=0xff191c24, SUB=0xffb4bfd4, TEXT=0xfff6f8ff,
-            ACCENT=0xff9dc5ff, BLUE=0xff3979e6, DARK=0xff102444, BUTTON=0xff2d323e;
+    static final int CANVAS=0xff151922, CARD=0xff202632, SUB=0xffb0bbce, TEXT=0xfff4f6fc,
+            ACCENT=0xff9bc3ff, BLUE=0xff3979e6, DARK=0xff102444, BUTTON=0xff353d50;
     private static final int[][] STATES = {{android.R.attr.state_pressed},
             {android.R.attr.state_focused}, {}};
     private VoiceUi() {}
@@ -163,6 +163,7 @@ final class VoiceUi {
     }
     static class Row extends LinearLayout {
         private final TextView title, hint;
+        private static final int[] HIGHLIGHTS={0xff58c4ff,0xffb48cff,0xff39c9ac,0xff92a9c8,0xff6dadef,0xffab84fe};
         private static final int[] COLORS={0xff367bea,0xff8458dc,0xff168670,0xff52667f,0xff3865ca,0xff7449c6};
         Row(Context c,int icon,String name,String subtitle,Runnable action) {
             super(c);
@@ -178,7 +179,10 @@ final class VoiceUi {
             Glyph g=new Glyph(c,icon);
             LinearLayout disk=new LinearLayout(c);
             disk.setGravity(Gravity.CENTER);
-            disk.setBackground(shape(c,COLORS[icon],18));
+            GradientDrawable tile = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{HIGHLIGHTS[icon], COLORS[icon]});
+            tile.setCornerRadius(dp(c,12));
+            disk.setBackground(tile);
             disk.addView(g,new LayoutParams(dp(c,21),dp(c,21)));
             addView(disk,new LayoutParams(dp(c,34),dp(c,34)));
             LinearLayout words=new LinearLayout(c);

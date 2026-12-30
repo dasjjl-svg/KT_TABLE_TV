@@ -1,5 +1,14 @@
 # CT1105-SB · CT1105-LW CPU26 커널 변경 소스
 
+## v1.1.6의 6개 논리 파티션
+
+빌드 이름은 `#51x1-lp6-cpu26ro`입니다. 아래 CPU26 소스와 패치 순서를 그대로 쓰고 빌드 설정은 [ct1105-lp6-arm64.config](ct1105-lp6-arm64.config)를 사용합니다. 빌드 번호는 `51x1-lp6-cpu26ro`, 시각은 `Thu Dec 31 02:30:00 KST 2026`입니다. 기존 IR·LED·USB·Wi-Fi 변경과 전압 잠금을 유지합니다. F2FS 압축 및 보안 레이블을 내장하고 exFAT과 UVC를 모듈로 구성합니다. `vendor`에는 exFAT, UVC, NTFS3 모듈이 들어갑니다. Android 부팅 시 램디스크의 `fstab.bigfish`와 `androidboot.super_partition` 설정이 필요합니다. **이전 버전의 시스템과 부팅 이미지를 혼합하지 마세요.**
+
+[이미지 구조 및 검증](../../../../../../usb-installer/roles/README.md) · [업데이트 안내](../../../../../../../docs/TV_UPDATE_1.1.6_KO.md)
+
+## v1.1.5 기준 소스
+
+
 USB v1.1.5에 포함한 Android Common Kernel 6.12.96-4k 변경분입니다. 제품과 장치 트리를 공유합니다. [1.1.4에서 업데이트](../../../../../../../docs/TV_UPDATE_1.1.5_KO.md)할 때 이 소스를 USB에 복사할 필요가 없습니다.
 
 ## 소스 적용 순서

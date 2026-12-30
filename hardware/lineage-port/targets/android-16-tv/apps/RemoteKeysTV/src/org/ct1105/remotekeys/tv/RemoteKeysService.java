@@ -32,13 +32,14 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * System shortcuts use IR scan codes. View navigation is limited to two supported clients.
+ * IR and cabinet shortcuts have separate device filters.
  */
 public final class RemoteKeysService extends AccessibilityService {
     private static final String HOME = "org.ct1105.homepanel.tv";
     private static final String TAG = "RemoteKeysTV";
     private final RemotePolicy policy = new RemotePolicy();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final CabinetKeys cabinet = new CabinetKeys(this, main);
     private final Runnable dismissHint = this::hideHint;
     private TextView hint;
     private int heldTrackKeys;
@@ -50,7 +51,7 @@ public final class RemoteKeysService extends AccessibilityService {
     private final MiniPlayback mini = new MiniPlayback(this, this::mediaOwner,
             key -> netflix != null && netflix.miniMedia(key),
             (pkg, command, event) -> live.handle(pkg, command) || playerKeys.handle(pkg, command, event));
-    private VolumeHud volume;
+    private VolumeKeys volume;
     private QuickPanel quick;
     private static final String QUICK_PANEL = HOME + ".action.QUICK_PANEL";
     private static final String PANEL_BOUNDS = HOME + ".action.PANEL_BOUNDS";
@@ -66,7 +67,7 @@ public final class RemoteKeysService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         if (panelWindow == null) panelWindow = new PanelWindow(this, main);
-        if (volume == null) volume = new VolumeHud(this, main);
+        if (volume == null) volume = new VolumeKeys(this, main);
         if (quick == null) {
             quick = new QuickPanel(this, main);
             IntentFilter filter = new IntentFilter(QUICK_PANEL);
@@ -86,6 +87,7 @@ public final class RemoteKeysService extends AccessibilityService {
     }
     @Override public void onInterrupt() {
         cancelExit();
+        cabinet.cancel();
         heldTrackKeys = 0;
         mini.clear();
         playerKeys.reset();
@@ -174,11 +176,15 @@ public final class RemoteKeysService extends AccessibilityService {
     }
 
     void musicHint(String text) {
+        showStatus(text);
+    }
+
+    void showStatus(String text) {
         try {
             if (text == null) hideHint();
             else showHint(SystemClock.uptimeMillis(), text);
         } catch (RuntimeException unavailable) {
-            Log.w(TAG, "Music hint unavailable");
+            Log.w(TAG, "Status hint unavailable");
         }
     }
 
@@ -304,12 +310,21 @@ public final class RemoteKeysService extends AccessibilityService {
                 && !getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
 
+    void prepareCabinetKey() {
+        cancelExit();
+        if (quick != null) quick.hide();
+        if (panelWindow != null) panelWindow.clearSelection();
+        if (musicFocus != null) musicFocus.cancelShuffle();
+    }
+
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
         if (MiniPlayerKeys.translated(event)) return false;
+        if (cabinet.key(event)) return true;
         final boolean first = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
         final int scan = event.getScanCode();
         if (first) playerKeys.userPress(event);
+        if (volume != null && volume.key(event)) return true;
         if (live.beforeKey(event, first)) return true;
         if (mini.key(event)) {
             if (first) {
@@ -318,7 +333,6 @@ public final class RemoteKeysService extends AccessibilityService {
             }
             return true;
         }
-        if (volume != null && volume.key(event)) return true;
         if (scan == RemotePolicy.SETTINGS) {
             InputDevice source = event.getDevice();
             if (source != null && RemotePolicy.handles(source.getName(), scan)) {

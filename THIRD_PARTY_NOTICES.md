@@ -1,3 +1,7 @@
+## USB v1.1.6 · CT1105-SB 및 CT1105-LW
+
+기존 배포판의 라이선스 및 고지가 계속 적용됩니다. CPU26 커널과 UVC, exFAT 및 NTFS3 모듈은 각 커널 소스의 GPL 고지를 따릅니다. [커널 설정과 변경 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.6/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26) 및 [UI9 앱 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.6/hardware/lineage-port/targets/android-16-tv/apps)를 확인하세요.
+
 ## USB v1.1.5 · CT1105-SB 및 CT1105-LW
 
 - 공통 LineageOS 제품과 기존 사용자 공간을 유지하고 CPU26 잠금 커널과 부팅 정책을 통합했습니다. [커널 변경과 빌드 설정](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26), [정책](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.5/hardware/lineage-port/targets/android-16-tv/host/panel-helpers), [설치 도구](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.5/tools/usb-oneclick)를 공개합니다. 커널은 각 파일의 GPL 고지를 따릅니다.

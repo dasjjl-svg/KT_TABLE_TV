@@ -1,3 +1,13 @@
+filegroup {
+    name: "ct1105_voice_popup",
+    srcs: [
+        "src/org/ct1105/voice/tv/VoicePopup.java",
+        "src/org/ct1105/voice/tv/VoiceOrb.java",
+        "src/org/ct1105/voice/tv/VoiceUi.java",
+        "src/org/ct1105/voice/tv/VoiceCommands.java",
+    ],
+}
+
 android_app {
     name: "VoiceServiceTV",
     manifest: "AndroidManifest.xml",

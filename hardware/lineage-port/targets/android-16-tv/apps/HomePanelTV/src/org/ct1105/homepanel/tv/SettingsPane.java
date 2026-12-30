@@ -41,7 +41,7 @@ final class SettingsPane extends FrameLayout {
         column = new LinearLayout(host);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setClickable(true);
-        column.setBackgroundColor(0xff0c0f16);
+        column.setBackgroundColor(0xff10141d);
         addView(column, new FrameLayout.LayoutParams(-1, -1, Gravity.RIGHT));
         title = new TextView(host);
         title.setText(heading);
@@ -52,7 +52,7 @@ final class SettingsPane extends FrameLayout {
         column.addView(title, new LinearLayout.LayoutParams(-1, -2));
         detail = new TextView(host);
         detail.setTextSize(15);
-        detail.setTextColor(0xffbdcadf);
+        detail.setTextColor(0xffb0bbce);
         detail.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         detail.setPadding(0, host.dp(4), 0, host.dp(7));
         column.addView(detail, new LinearLayout.LayoutParams(-1, -2));
@@ -107,9 +107,9 @@ final class SettingsPane extends FrameLayout {
     void styleRow(TextView row) {
         int[][] states = {{android.R.attr.state_pressed}, {android.R.attr.state_focused},
                 {android.R.attr.state_checked}, {}};
-        int[] fills = {0xff9dc5ff, 0xfff8faff, 0xff234f9b, 0xff1a1d24};
+        int[] fills = {0xff9bc3ff, 0xfff8faff, 0xff234f9b, 0xff202632};
         StateListDrawable bg = new StateListDrawable();
-        for (int i = 0; i < fills.length; ++i) bg.addState(states[i], host.rounded(fills[i], 16));
+        for (int i = 0; i < fills.length; ++i) bg.addState(states[i], host.rounded(fills[i], 19));
         row.setBackground(bg);
         row.setTextColor(new ColorStateList(states, new int[] {
                 0xff102444, 0xff102444, 0xffffffff, 0xfff6f8ff}));
