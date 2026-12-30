@@ -45,6 +45,8 @@ final class UsbInstallArm {
             String hint;
             if ("usb_vfat_mount_not_found".equals(res.reason)) {
                 hint = "FAT32 USB 메모리를 찾지 못했습니다.";
+            } else if ("installer_version_mismatch".equals(res.reason) || "installer_payload_missing".equals(res.reason)) {
+                hint = "USB 설치 파일이 누락됐거나 버전이 다릅니다. 빈 USB에 v1.1.5 전체 묶음을 다시 준비하세요.";
             } else if ("install_files_missing".equals(res.reason) || "installer_image_missing".equals(res.reason)) {
                 hint = "USB에 설치 파일(ct1105.img, ct1105 폴더)이 없습니다. 묶음을 USB 맨 위에 다시 풀어 주세요.";
             } else if (res.reason != null && res.reason.startsWith("env_")) {

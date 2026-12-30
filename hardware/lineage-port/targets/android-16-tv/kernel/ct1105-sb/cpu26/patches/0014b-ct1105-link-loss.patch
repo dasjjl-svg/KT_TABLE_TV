@@ -1,0 +1,98 @@
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -4070,6 +4070,7 @@
+ 	struct ieee80211_if_managed *ifmgd = &sdata->u.mgd;
+ 
+ 	if (ifmgd->connection_loss) {
++		ct1105_link_loss_trace(sdata, "connection-loss");
+ 		sdata_info(sdata, "Connection to AP %pM lost\n",
+ 			   sdata->vif.cfg.ap_addr);
+ 		__ieee80211_disconnect(sdata);
+@@ -7935,6 +7936,7 @@
+ 					 max_tries);
+ 				ieee80211_mgd_probe_ap_send(sdata);
+ 			} else {
++				ct1105_link_loss_trace(sdata, "ack-exhausted");
+ 				mlme_dbg(sdata,
+ 					 "No ack for nullfunc frame to AP %pM, disconnecting.\n",
+ 					 bssid);
+@@ -7945,6 +7947,7 @@
+ 		} else if (time_is_after_jiffies(ifmgd->probe_timeout))
+ 			run_again(sdata, ifmgd->probe_timeout);
+ 		else if (ieee80211_hw_check(&local->hw, REPORTS_TX_ACK_STATUS)) {
++			ct1105_link_loss_trace(sdata, "tx-status-timeout");
+ 			mlme_dbg(sdata,
+ 				 "Failed to send nullfunc to AP %pM after %dms, disconnecting\n",
+ 				 bssid, probe_wait_ms);
+@@ -7961,6 +7964,7 @@
+ 			 * We actually lost the connection ... or did we?
+ 			 * Let's make sure!
+ 			 */
++			ct1105_link_loss_trace(sdata, "probe-exhausted");
+ 			mlme_dbg(sdata,
+ 				 "No probe response from AP %pM after %dms, disconnecting.\n",
+ 				 bssid, probe_wait_ms);
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -2477,6 +2477,10 @@
+ 	if (!arvif->is_up)
+ 		return;
+ 
++	if (vif->type == NL80211_IFTYPE_STATION && !vif->p2p &&
++	    ct1105_scan_target(arvif->ar))
++		dev_info_ratelimited(arvif->ar->dev,
++				     "ct1105: link-loss origin=beacon-miss\n");
+ 	ieee80211_beacon_loss(vif);
+ 
+ 	/* Firmware doesn't report beacon loss events repeatedly. If AP probe
+@@ -2505,6 +2509,10 @@
+ 	if (!arvif->is_up)
+ 		return;
+ 
++	if (vif->type == NL80211_IFTYPE_STATION && !vif->p2p &&
++	    ct1105_scan_target(arvif->ar))
++		dev_info_ratelimited(arvif->ar->dev,
++				     "ct1105: link-loss origin=loss-work\n");
+ 	ieee80211_connection_loss(vif);
+ }
+ 
+--- a/net/mac80211/ct1105_auth30.h
++++ b/net/mac80211/ct1105_auth30.h
+@@ -14,4 +14,6 @@
+ void ct1105_auth30_observe(struct ieee80211_sub_if_data *sdata,
+ 			    const struct ieee80211_mgmt *mgmt,
+ 			    size_t len, u32 freq);
++void ct1105_link_loss_trace(struct ieee80211_sub_if_data *sdata,
++				   const char *origin);
+ #endif
+--- a/net/mac80211/ct1105_auth30.c
++++ b/net/mac80211/ct1105_auth30.c
+@@ -293,3 +293,28 @@
+ 	}
+ 	spin_unlock_bh(&ct1105_auth30_lock);
+ }
++
++#ifndef CT1105_HOST_TEST
++/* Existing station loss paths only. No peer identity, frame contents, or
++ * network settings. Use only in managed work context, never in RX/NAPI.
++ */
++void ct1105_link_loss_trace(struct ieee80211_sub_if_data *sdata,
++				   const char *origin)
++{
++	struct device *dev = wiphy_dev(sdata->local->hw.wiphy);
++	struct pci_dev *pci;
++
++	if (sdata->vif.type != NL80211_IFTYPE_STATION || sdata->vif.p2p ||
++	    !dev || !dev_is_pci(dev))
++		return;
++	pci = to_pci_dev(dev);
++	if (pci->vendor != 0x168c || pci->device != 0x003e ||
++	    !of_machine_is_compatible("kaonmedia,ct1105-sb") ||
++	    of_machine_is_compatible("kaonmedia,ct1105-bw") ||
++	    !of_machine_is_compatible("hisilicon,hi3798cv200"))
++		return;
++	dev_info_ratelimited(dev, "ct1105: link-loss origin=%s attempts=%u\n",
++			     origin, (unsigned int)sdata->u.mgd.probe_send_count);
++}
++
++#endif

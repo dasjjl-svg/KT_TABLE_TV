@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0
+// KT NetworkCheckService and speaker_unmute use two active-high outputs.
+// Turn green off first, including on a warm reboot from a running system.
+/ {
+	rear-status-leds {
+		compatible = "gpio-leds";
+
+		led-green {
+			label = "ct1105:green:status";
+			gpios = <&{/soc@f0000000/gpio@8b23000} 6 0>;
+			default-state = "off";
+			retain-state-suspended;
+		};
+
+		led-red {
+			label = "ct1105:red:status";
+			gpios = <&{/soc@f0000000/gpio@8b2c000} 0 0>;
+			default-state = "on";
+			retain-state-suspended;
+		};
+	};
+};

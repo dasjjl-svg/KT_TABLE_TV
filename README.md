@@ -1,4 +1,4 @@
-# KT_TABLE_TV · CT1105-SB용 LineageOS 23.2 (Android 16 TV)
+# KT_TABLE_TV · CT1105-SB 및 CT1105-LW용 LineageOS 23.2 (Android 16 TV)
 
 [USB 설치 및 업데이트](#usb-설치-및-업데이트) · [실제 TV 화면](#실제-tv-화면) · [순정 기능 20개 집계](docs/port-status/progress.md) · [성능 비교](docs/port-status/benchmarks.md)
 
@@ -6,19 +6,21 @@
 | --- | --- | --- |
 | **60%** · 12 / 20개 | **약 76%** · 1,525 / 2,000점 | **8개** · 부분 구현 포함 |
 
-> **[USB 설치 v1.1.4](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4)** · **[설치 매뉴얼](docs/USB_INSTALL_KO.md)** · [변경 내역과 앱별 지원 범위](docs/TV_UPDATE_1.1.4_KO.md) · [통합 커널과 코덱·음향 소스](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
+> **[USB 딸깍툴 v1.1.5](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.5)** · [설치 매뉴얼](docs/USB_INSTALL_KO.md) · [1.1.4에서 업데이트](docs/TV_UPDATE_1.1.5_KO.md) · [CPU26 커널 소스](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/README.md)
 >
-> **v1.1.4**에는 **540p·720p·1080p 하드웨어 영상 가속 확대(C01·C03: VP9 슈퍼프레임·세그멘테이션, H.264 Baseline·CAVLC·다중 슬라이스, VP8 다중 파티션)**, **QBS fix7 및 부팅 1.4초 조기 복원**, **R6·R7 화면·디코더 복구**, **설정 우측 미리보기(설정 2.7)·가전 IR 리모컨 메뉴(홈패널 0.77)·투명 상단바(리모컨 1.30)** 및 HiPQ·W6 Wi-Fi가 포함됩니다.
+> [Windows x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Windows-x64.exe) · [macOS Intel·Apple Silicon](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-macOS.zip) · [Linux x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-x64) · [Linux ARM64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-arm64) · [설치 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/CT1105-SB-LW-USB-Installer-v1.1.5.zip)
+>
+> **v1.1.5**는 SB와 LW에 같은 설치 파일을 사용합니다. CPU26 커널에서 보호 조건을 통과하면 CPU 하한 600 MHz와 전환 간격 10 ms를 적용합니다. 전압 쓰기는 잠겨 있습니다. v1.1.4의 C01·C03 영상 가속, HiPQ, QBS fix7과 W6 Wi-Fi 구성을 유지합니다.
 >
 > **v1.1.1의 설치 파일과 기존에 만든 v1.1.1 USB는 사용하지 마세요.** KT 로고 뒤 내장 화면이 검게 남을 수 있어 v1.1.2부터 LCD 타이밍 강제 변경 코드를 제거했습니다.
 >
-> **CT1105-SB 전용입니다.** 순정에서 설치하면 계정·앱·설정이 모두 지워집니다. 순정 복구에는 본체를 열고 UART를 연결해야 합니다. 기존 LineageOS에서도 업데이트 전 중요한 데이터를 따로 백업하세요.
+> **기기 라벨에서 CT1105-SB 또는 CT1105-LW를 확인하세요.** 순정에서 설치하면 계정·앱·설정이 모두 지워집니다. 순정 복구에는 본체를 열고 UART를 연결해야 합니다. 기존 LineageOS에서도 업데이트 전 중요한 데이터를 따로 백업하세요.
 >
-> **각 기능은 개발기에서 실측 검증했으나, 새로 패키징한 v1.1.4 전체 USB 묶음의 처음부터 끝까지 설치는 아직 별도로 실행하지 않았습니다.** [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)을 먼저 읽어 주세요.
+> **1.1.4 사용자는 빈 USB에 1.1.5 전체를 준비한 뒤 ‘설정 유지하고 설치’를 선택하세요.** 선택지가 없으면 취소하세요. SB에서 CPU26 커널을 시험했고 버전 전환은 파일로 모의 검증했습니다. 새 USB의 전체 설치 과정과 LW 실물은 미검증입니다. [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)
 >
-> 이전 배포본 · [v1.1.3 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3) · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증)
+> 이전 배포본 · [v1.1.4 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4) · [v1.1.3 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3) · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증)
 
-KT 기가지니 테이블TV **CT1105-SB**에 64비트 LineageOS 23.2를 이식하는 프로젝트입니다. 내장 11.6인치 FHD 화면과 하만카돈 스피커, 기존 리모컨으로 스트리밍 앱과 USB 미디어를 이용할 수 있습니다. 홈패널은 Home Assistant와 연결할 수 있습니다.
+KT 기가지니 테이블TV **CT1105-SB와 CT1105-LW**에 64비트 LineageOS 23.2를 이식하는 프로젝트입니다. 내장 11.6인치 FHD 화면과 하만카돈 스피커, 기존 리모컨으로 스트리밍 앱과 USB 미디어를 이용할 수 있습니다. 홈패널은 Home Assistant와 연결할 수 있습니다.
 
 **기기 사양**　HiSilicon Hi3798CV200 · RAM 2 GB · eMMC 8 GB
 
@@ -72,7 +74,7 @@ KT 기가지니 테이블TV **CT1105-SB**에 64비트 LineageOS 23.2를 이식�
 **실기 성능 (`v1.1.4` 반영)**　720p VP9 슈퍼프레임 영상의 소프트웨어 폴백을 해소해 Codec2 CPU 시간이 2,130 → **1,520 ms(28.6% 감소, 1차 1,500 ms · 29.6% 감소)** 로 줄었고, **1080p60 변종 스트림(VP9 슈퍼프레임·세그멘테이션, H.264 CAVLC·다중 슬라이스, VP8 다중 파티션)에서는 동일 파일 소프트웨어 디코딩 대비 Codec2 CPU 시간이 43.8~74.9% 감소**했습니다. [측정 조건과 그래프](docs/port-status/benchmarks.md)
 
 <details>
-<summary><strong>순정과 포팅판 비교 · v1.1.4 및 개발판 지원 범위</strong></summary>
+<summary><strong>순정과 포팅판 비교 · v1.1.5 및 개발판 지원 범위</strong></summary>
 
 ## 어디까지 이식했나
 
@@ -90,6 +92,7 @@ KT 기가지니 테이블TV **CT1105-SB**에 64비트 LineageOS 23.2를 이식�
 
 | 구분 | 포함하거나 확인한 기능 |
 | --- | --- |
+| **v1.1.5 배포판** | SB·LW 공통 USB, 설정 유지 업데이트, CPU26 전압 잠금과 온도 재판독, 600 MHz·10 ms 자동 적용. [검증 내역](docs/TV_UPDATE_1.1.5_KO.md) |
 | **v1.1.4 배포판 (통합)** | 홈패널 **0.77**, 설정 **2.7**(우측 실시간 미리보기·가전 IR 메뉴), 리모컨 **1.30**(투명 상단바), `#35-lcd-c03-qbs7-r7` 커널과 W6 Wi-Fi. HiPQ 화질 4종, 시력 보호 4단계, QBS fix7 음향 7종(부팅 1.4초 조기 복원), R6·R7 화면·디코더 복구, NTFS 읽기 전용 |
 | **C01 · 2번 완료 (`v1.1.4` 포함)** | 기존 1080p60 단일 가속에서 H.264·HEVC 8비트(CTB 16/32/64)·VP8·VP9의 **480p·540p·720p·1080p** 다중 해상도 하드웨어 가속으로 확대 |
 | **C03 · 3번 완료 (`v1.1.4` 포함)** | **VP9 슈퍼프레임·Alt-Ref·`show_existing`·세그멘테이션·`frame_parallel=0`**, **H.264 Baseline·CAVLC·다중 슬라이스·커스텀 양자화 행렬**, **VP8 `1/2/4/8` 다중 토큰 파티션(`VP8_V2`)** 하드웨어 가속. 실기 39개 시험(`12,150`프레임) 연속 통과 |
@@ -174,7 +177,7 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 | 13 | 13 | 전면 LED 바·상태등 | 매우 어려움 | 버튼과 공유하는 통신선 복구 및 실제 점등 |
 | 14 | 12 | 상단 전원·볼륨 버튼 3개 | 매우 어려움 | 전원·풀업 회로와 실제 누름·해제 확인 |
 | 15 | 16 | 내장 마이크 | 최상 | 실제 목소리 수음, 호출·차단·복귀 확인 |
-| 16 | 17 | CPU·GPU DVFS / AVS | 최상 | CPU·GPU 전압 제어와 부하·온도별 안정성 확인 |
+| 16 | 17 | CPU·GPU DVFS / AVS | 최상 | CPU26 자동 클럭과 센서 보호 적용. 전압 쓰기 잠금, 물리 전압 검증과 GPU 전압 제어 미완료 |
 | 17 | 18 | 깊은 절전과 깨우기 | 최상 | 실제 절전 진입 및 정상 복귀 미확인 |
 | 18 | 19 | TrustedCore 연동 | 최상 | 정상 기동 및 커널·사용자 서비스 연동 확인 |
 
@@ -186,7 +189,7 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 ## 참고 자료
 
 - [KT 제품 소개](https://gigagenie.kt.com/tatv/main.do) · [KT 사용 설명서](https://gigagenie.kt.com/storage/upload/contract/KT_TABLE_TV.pdf#page=18)
-- [USB 설치 프로그램 빌드](hardware/usb-installer/README.md) · [USB 매뉴얼](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/docs/USB_INSTALL_KO.md) · [외부 구성 요소 및 권리 고지](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/THIRD_PARTY_NOTICES.md)
+- [USB 설치 프로그램 빌드](hardware/usb-installer/README.md) · [USB 매뉴얼](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/docs/USB_INSTALL_KO.md) · [외부 구성 요소 및 권리 고지](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/THIRD_PARTY_NOTICES.md)
 - HiSilicon SDK 비교 자료　[SPC041](https://github.com/QGB/hi3796mv100) · [SPC060](https://github.com/JasonFreeLab/HiSTBLinuxV100R005C00SPC060) · [SPC070 명칭 저장소](https://github.com/wangyunlin545259389/HiSTBLinuxV100R005C00SPC070)
 - 커뮤니티 BSP　[Linux 6.12.y](https://github.com/HiSilicon-Development/linux-6.12.y) · [Linux 6.18.y](https://github.com/HiSilicon-Development/linux-6.18.y)
 
@@ -200,9 +203,9 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 
 현재 지원하는 방식은 USB 설치 프로그램으로 본체 내장 저장소에 LineageOS 23.2를 설치하거나 업데이트하는 것입니다. 설치가 끝나면 USB를 빼도 부팅됩니다.
 
-[릴리스 v1.1.4](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4)에서 `CT1105-SB-USB-Installer-v1.1.4.zip`(약 820 MB)을 받아 FAT32(MBR) USB 맨 위에 압축을 풉니다. 분해나 납땜 없이 설치합니다.
+[v1.1.5 딸깍툴](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.5)을 열고 빈 MBR·FAT32 USB를 선택하면 설치 파일을 받아 복사한 후 다시 읽어 검증합니다. 수동 설치는 [전체 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/CT1105-SB-LW-USB-Installer-v1.1.5.zip) 약 814 MB를 USB 최상위에 풉니다. 예전 USB의 일부 파일만 바꾸면 설치가 중단될 수 있습니다.
 
-- **KT 순정 TV**는 [매뉴얼 3단계](docs/USB_INSTALL_KO.md)에서 시작합니다. v1.0.1과 같은 `SmartFactory.apk`를 사용합니다. **③ 설치 준비 후에는 순정으로 켜지지 않습니다.** 설치가 끝날 때까지 USB가 필요합니다.
+- **KT 순정 TV**는 [매뉴얼 3단계](docs/USB_INSTALL_KO.md)에서 시작합니다. v1.1.5 묶음의 `SmartFactory.apk`를 사용합니다. **③ 설치 준비 후에는 순정으로 켜지지 않습니다.** 설치가 끝날 때까지 USB가 필요합니다.
 - **이미 이 LineageOS를 쓰는 TV**는 [4단계](docs/USB_INSTALL_KO.md)로 건너뜁니다. **설정 유지하고 설치**도 모든 데이터의 보존을 보장하지 않습니다. **초기화하고 설치**는 계정·앱·설정을 지웁니다.
 - 설치 완료 안내가 나오면 USB를 뽑고 재부팅합니다. **홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요.** 첫 부팅에서 준비한 W6 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
 
@@ -219,6 +222,7 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 | 문서 | 내용 |
 | --- | --- |
 | **[USB 설치 매뉴얼](docs/USB_INSTALL_KO.md)** | USB 만들기부터 설치, 업데이트, 첫 부팅과 문제 해결까지 |
+| [v1.1.5 업데이트와 검증](docs/TV_UPDATE_1.1.5_KO.md) | 두 모델의 공통 설치 방식, 커널 전환과 보호 조건 |
 | [v1.1.4 변경 사항과 지원 범위](docs/TV_UPDATE_1.1.4_KO.md) | 버전별 변경 사항과 앱별 리모컨 조작 |
 | [USB 설치 프로그램 내부](hardware/usb-installer/README.md) | 부팅 설정을 옮기는 방식, 설치 파일·묶음 형식, 빌드 방법 |
 | [CT110X 파티션 구조 & 순정 입력 추출 가이드](docs/CT110X_PARTITION_AND_PORTING_GUIDE_KO.md) | `CT1100`~`CT1105_SB` 듀얼 슬롯(`bootid`) 구조 및 `extract_stock_inputs.py` 사용법 |

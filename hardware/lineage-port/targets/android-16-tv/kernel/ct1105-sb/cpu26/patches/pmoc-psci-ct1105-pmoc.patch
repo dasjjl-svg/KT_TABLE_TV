@@ -1,0 +1,38 @@
+diff --git a/drivers/firmware/psci/psci.c b/drivers/firmware/psci/psci.c
+--- a/drivers/firmware/psci/psci.c
++++ b/drivers/firmware/psci/psci.c
+@@ -524,14 +524,33 @@ static int psci_system_suspend(unsigned long unused)
+ 	return psci_to_linux_errno(err);
+ }
+ 
+-static int psci_system_suspend_enter(suspend_state_t state)
++/* Local C01 build only. Keep the PSCI finisher and cpu_resume unchanged. */
++extern int ct1105_pmoc_psci_enter(int (*enter)(void *), void *arg);
++
++static int psci_system_suspend_raw(void *unused)
+ {
+ 	return cpu_suspend(0, psci_system_suspend);
+ }
+ 
++static int psci_system_suspend_enter(suspend_state_t state)
++{
++	return ct1105_pmoc_psci_enter(psci_system_suspend_raw, NULL);
++}
++
++/* Reject before dpm_prepare() can park the panel or quiesce devices.
++ * Keep the advertised sleep selection: do not silently switch to s2idle.
++ */
++static int ct1105_stage1_begin(suspend_state_t state)
++{
++	if (of_machine_is_compatible("kaonmedia,ct1105-sb"))
++		return -EOPNOTSUPP;
++	return 0;
++}
++
+ static const struct platform_suspend_ops psci_suspend_ops = {
+ 	.valid          = suspend_valid_only_mem,
++	.begin          = ct1105_stage1_begin,
+ 	.enter          = psci_system_suspend_enter,
+ };
+ 
+ static void __init psci_init_system_reset2(void)

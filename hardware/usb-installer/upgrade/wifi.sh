@@ -8,7 +8,7 @@ stage_wifi_w6() (
     marker=/data/system/ct1105-w6-1c0f73ae
     [ ! -e "$marker" ] || exit 0
     case "$(uname -v)" in
-        '#35-bt2-w8-lcd-pq-qbs '*|'#35-lcd-c03-qbs7-r7 '*) ;;
+        '#35-bt2-w8-lcd-pq-qbs '*|'#35-lcd-c03-qbs7-r7 '*|'#51x1-ir4-lk3-cpu26ro '*) ;;
         *) exit 1 ;;
     esac
     current=$(sha256sum "$service") || exit 1

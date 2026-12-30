@@ -1,0 +1,277 @@
+--- a/drivers/soc/hisilicon/hisi_ct1105_usb_init.c
++++ b/drivers/soc/hisilicon/hisi_ct1105_usb_init.c
+@@ -28,7 +28,11 @@
+ #include <linux/usb.h>
+ #include <linux/platform_device.h>
+ #include <linux/types.h>
++#include <linux/spinlock.h>
++#include <linux/suspend.h>
+ #include <linux/workqueue.h>
++
++#include "ct1105_pmoc_panel.h"
+ 
+ #define HI3798CV200_PERI_PHYS		0xf8a20000UL
+ #define HI3798CV200_PERI_SIZE		0x00001000UL
+@@ -747,7 +751,18 @@
+ 	{ "pair", KEY_BLUETOOTH },
+ };
+ 
++enum panel_phase {
++	PANEL_POLLING,
++	PANEL_DRAINED,
++	PANEL_PAUSED,
++	PANEL_CLAIMED,
++	PANEL_RELEASED,
++	PANEL_RESTORED,
++	PANEL_QUARANTINED,
++};
++
+ struct ct1105_keys_state {
++	enum panel_phase phase;
+ 	struct gpio_desc *direct[ARRAY_SIZE(direct_keys)];
+ 	struct panel_button buttons[ARRAY_SIZE(direct_keys)];
+ 	struct gpio_desc *irq, *scl, *sda;
+@@ -841,10 +856,221 @@
+ 	schedule_delayed_work(&st->work, msecs_to_jiffies(PANEL_POLL_MS));
+ }
+ 
++/* Publish only between prepare and complete. The worker never takes this
++ * lock. It runs a whole transfer, STOP included, before prepare returns.
++ */
++static DEFINE_RAW_SPINLOCK(panel_owner_lock);
++static struct ct1105_keys_state *panel_owner;
++
++/* C01 PL061 is non-sleeping. Reject another provider before noirq calls.
++ * GPIO5_2 is active low. SCL/SDA are active-high open-drain descriptors.
++ */
++static bool panel_supported(struct ct1105_keys_state *st)
++{
++	return !gpiod_cansleep(st->scl) && !gpiod_cansleep(st->sda) &&
++	       !gpiod_cansleep(st->irq) && !gpiod_is_active_low(st->scl) &&
++	       !gpiod_is_active_low(st->sda) && gpiod_is_active_low(st->irq);
++}
++
++static bool panel_inputs(struct ct1105_keys_state *st)
++{
++	return panel_supported(st) && gpiod_get_direction(st->scl) == 1 &&
++	       gpiod_get_direction(st->sda) == 1 && gpiod_get_direction(st->irq) == 1;
++}
++
++static int panel_idle(struct ct1105_keys_state *st)
++{
++	if (!panel_inputs(st))
++		return -EIO;
++	if (gpiod_get_raw_value(st->scl) != 1 ||
++	    gpiod_get_raw_value(st->sda) != 1 ||
++	    gpiod_get_raw_value(st->irq) != 1)
++		return -EBUSY;
++	return 0;
++}
++
++/* prepare precedes every PL061 suspend, irrespective of probe order. */
++static int ct1105_keys_prepare(struct device *dev)
++{
++	struct ct1105_keys_state *st = dev_get_drvdata(dev);
++	unsigned long flags;
++	int scl, sda;
++
++	if (pm_suspend_target_state != PM_SUSPEND_MEM)
++		return 0;
++	if (st->phase != PANEL_POLLING)
++		return -EBUSY;
++
++	disable_delayed_work_sync(&st->work);
++	if (!panel_supported(st))
++		goto unsafe;
++	/* Release both lines. This also clears the logical output flag used
++	 * by gpiolib's open-drain emulation, so direction reads reach PL061.
++	 */
++	scl = gpiod_direction_input(st->scl);
++	sda = gpiod_direction_input(st->sda);
++	if (scl || sda || !panel_inputs(st))
++		goto unsafe;
++
++	raw_spin_lock_irqsave(&panel_owner_lock, flags);
++	if (panel_owner) {
++		raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++		goto unsafe;
++	}
++	st->phase = PANEL_DRAINED;
++	panel_owner = st;
++	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++	return 0;
++
++unsafe:
++	st->phase = PANEL_QUARANTINED;
++	dev_err(dev, "unsafe panel GPIO state, polling disabled\n");
++	return -EIO;
++}
++
++static int ct1105_keys_suspend(struct device *dev)
++{
++	struct ct1105_keys_state *st = dev_get_drvdata(dev);
++	unsigned int i;
++	int ret;
++
++	if (pm_suspend_target_state != PM_SUSPEND_MEM)
++		return 0;
++	if (st->phase != PANEL_DRAINED || st->msp.code || st->msp.pending ||
++	    st->msp.irq.held || st->msp.irq.raw)
++		return -EBUSY;
++	for (i = 0; i < ARRAY_SIZE(direct_keys); i++)
++		if (st->buttons[i].held || st->buttons[i].raw ||
++		    gpiod_get_value_cansleep(st->direct[i]) != 0)
++			return -EBUSY;
++	ret = panel_idle(st);
++	if (!ret)
++		st->phase = PANEL_PAUSED;
++	return ret;
++}
++
++int ct1105_panel_claim_late(void)
++{
++	struct ct1105_keys_state *st;
++	unsigned long flags;
++	int ret = -EBUSY;
++
++	raw_spin_lock_irqsave(&panel_owner_lock, flags);
++	st = panel_owner;
++	if (pm_suspend_target_state == PM_SUSPEND_MEM &&
++	    st && st->phase == PANEL_PAUSED) {
++		ret = panel_idle(st);
++		if (!ret)
++			st->phase = PANEL_CLAIMED;
++	}
++	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++	return ret;
++}
++
++int ct1105_panel_ready_noirq(void)
++{
++	struct ct1105_keys_state *st;
++	unsigned long flags;
++	int ret = -EBUSY;
++
++	if (!raw_spin_trylock_irqsave(&panel_owner_lock, flags))
++		return -EBUSY;
++	st = panel_owner;
++	if (pm_suspend_target_state == PM_SUSPEND_MEM &&
++	    st && st->phase == PANEL_CLAIMED)
++		ret = panel_idle(st);
++	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++	return ret;
++}
++
++int ct1105_panel_release_early(bool safe)
++{
++	struct ct1105_keys_state *st;
++	unsigned long flags;
++	int ret = -EINVAL;
++
++	/* No GPIO accesses here. PL061 has yet to restore its snapshot. */
++	raw_spin_lock_irqsave(&panel_owner_lock, flags);
++	st = panel_owner;
++	if (st && (st->phase == PANEL_CLAIMED ||
++		   (!safe && st->phase == PANEL_PAUSED))) {
++		st->phase = safe ? PANEL_RELEASED : PANEL_QUARANTINED;
++		ret = safe ? 0 : -EBUSY;
++	}
++	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++	return ret;
++}
++
++/* Called by GPIO5 before the first PL061 resume write. No GPIO access
++ * if an earlier phase lost ownership. PAUSED/DRAINED mean no handoff.
++ */
++int ct1105_panel_pl061_gate(bool inputs)
++{
++	struct ct1105_keys_state *st;
++	unsigned long flags;
++	int ret = -EBUSY;
++
++	raw_spin_lock_irqsave(&panel_owner_lock, flags);
++	st = panel_owner;
++	if (st && inputs) {
++		if (st->phase == PANEL_DRAINED || st->phase == PANEL_PAUSED)
++			ret = 0;
++		else if (st->phase == PANEL_RELEASED && !panel_idle(st)) {
++			st->phase = PANEL_RESTORED;
++			ret = 0;
++		}
++	}
++	if (ret && st)
++		st->phase = PANEL_QUARANTINED;
++	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++	return ret;
++}
++
++/* complete follows all normal resume callbacks, including aborted trials. */
++static void ct1105_keys_complete(struct device *dev)
++{
++	struct ct1105_keys_state *st = dev_get_drvdata(dev);
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&panel_owner_lock, flags);
++	if (panel_owner != st) {
++		raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++		return;
++	}
++	panel_owner = NULL;
++	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
++
++	if ((st->phase != PANEL_DRAINED && st->phase != PANEL_PAUSED &&
++	     st->phase != PANEL_RESTORED) || !panel_inputs(st)) {
++		st->phase = PANEL_QUARANTINED;
++		dev_err(dev, "panel ownership uncertain, polling disabled\n");
++		return;
++	}
++	if (st->phase == PANEL_RESTORED) {
++		/* Disarm keys held across the handoff until their next release. */
++		st->msp = (struct panel_msp){};
++		memset(st->buttons, 0, sizeof(st->buttons));
++	}
++	st->phase = PANEL_POLLING;
++	enable_delayed_work(&st->work);
++	schedule_delayed_work(&st->work, 0);
++}
++
++static const struct dev_pm_ops ct1105_keys_pm = {
++	.prepare = ct1105_keys_prepare,
++	.suspend = ct1105_keys_suspend,
++	.complete = ct1105_keys_complete,
++};
++
+ static void panel_cancel(void *data)
+ {
+ 	struct ct1105_keys_state *st = data;
+-
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&panel_owner_lock, flags);
++	if (panel_owner == st)
++		panel_owner = NULL;
++	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
+ 	cancel_delayed_work_sync(&st->work);
+ }
+ 
+@@ -892,6 +1118,7 @@
+ 		return err;
+ 	input->rep[REP_DELAY] = 300;
+ 	input->rep[REP_PERIOD] = 80;
++	dev_set_drvdata(dev, st);
+ 	st->input = input;
+ 	INIT_DELAYED_WORK(&st->work, ct1105_keys_poll_work);
+ 	err = devm_add_action_or_reset(dev, panel_cancel, st);
+@@ -904,7 +1131,11 @@
+ 
+ static struct platform_driver ct1105_keys_driver = {
+ 	.probe = ct1105_keys_probe,
+-	.driver = { .name = PANEL_NAME },
++	.driver = {
++		.name = PANEL_NAME,
++		.pm = &ct1105_keys_pm,
++		.suppress_bind_attrs = true,
++	},
+ };
+ 
+ static int __init ct1105_front_keys_init(void)

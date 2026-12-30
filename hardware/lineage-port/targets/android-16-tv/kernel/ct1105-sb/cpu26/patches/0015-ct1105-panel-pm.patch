@@ -1,0 +1,698 @@
+--- a/drivers/soc/hisilicon/hisi_ct1105_usb_init.c
++++ b/drivers/soc/hisilicon/hisi_ct1105_usb_init.c
+@@ -32,6 +32,11 @@
+ #include <linux/suspend.h>
+ #include <linux/workqueue.h>
+ 
++#include <linux/interrupt.h>
++#include <linux/mfd/syscon.h>
++#include <linux/mutex.h>
++#include <linux/regmap.h>
++#include "ct1105_panel_bus.h"
+ #include "ct1105_pmoc_panel.h"
+ 
+ #define HI3798CV200_PERI_PHYS		0xf8a20000UL
+@@ -621,6 +626,10 @@
+ #define PANEL_DEBOUNCE_MS 20
+ #define PANEL_POWER_LIMIT_MS 1800
+ #define PANEL_VOLUME_LIMIT_MS 5000
++#define PANEL_IDLE_MS 40
++#define PANEL_SETTLE_MS 500
++#define PANEL_MIC_LIMIT_MS 1800
++#define PANEL_MIC_GUARD_MS 200
+ 
+ static struct gpiod_lookup_table panel_lookup = {
+ 	.dev_id = PANEL_NAME,
+@@ -629,8 +638,8 @@
+ 		GPIO_LOOKUP("f8b22000.gpio", 6, "mic", GPIO_ACTIVE_LOW),
+ 		GPIO_LOOKUP("f8b22000.gpio", 7, "pair", GPIO_ACTIVE_LOW),
+ 		GPIO_LOOKUP("f8004000.gpio", 2, "interrupt", GPIO_ACTIVE_LOW),
+-		GPIO_LOOKUP("f8004000.gpio", 0, "scl", GPIO_OPEN_DRAIN),
+-		GPIO_LOOKUP("f8004000.gpio", 1, "sda", GPIO_OPEN_DRAIN),
++		GPIO_LOOKUP("f8004000.gpio", 0, "scl", GPIO_ACTIVE_HIGH),
++		GPIO_LOOKUP("f8004000.gpio", 1, "sda", GPIO_ACTIVE_HIGH),
+ 		{}
+ 	},
+ };
+@@ -646,7 +655,7 @@
+ 	unsigned int code;
+ 	int pending;
+ 	u32 started;
+-	bool inhibited;
++	bool inhibited, power_confirmed;
+ };
+ 
+ /* Suppress a button already down at boot, even across the debounce window. */
+@@ -689,6 +698,8 @@
+ static void panel_step(struct panel_msp *m, struct input_dev *input,
+ 		       int irq, int id, bool blocked, u32 now)
+ {
++	bool releasing = m->irq.held && m->irq.raw && !irq;
++	bool reasserted = m->irq.held && !m->irq.raw && irq > 0;
+ 	int edge = panel_edge(&m->irq, irq, now);
+ 	unsigned int code;
+ 	u32 elapsed;
+@@ -697,11 +708,34 @@
+ 	 * until INT# debounces; discard it on a glitch or overlapping key.
+ 	 */
+ 	if (irq <= 0 && !m->irq.held && !edge) {
++		/* Some panels deassert INT# as soon as we read the key. A
++		 * verified volume ID can produce one tap in that window. A
++		 * short or invalid signal must never synthesize POWER.
++		 */
++		code = panel_msp_code(m->pending);
++		if (!irq && !blocked && !m->inhibited && m->irq.armed &&
++		    (code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN)) {
++			input_report_key(input, code, 1);
++			input_sync(input);
++			input_report_key(input, code, 0);
++			input_sync(input);
++		}
+ 		m->pending = 0;
++		m->power_confirmed = false;
+ 		m->inhibited = false;
+ 		return;
+ 	}
+ 	m->inhibited |= blocked || irq < 0;
++	/* The MCU raises INT# on *each* release, including a volume
++	 * release with standby still held. Only an empty, newly read
++	 * bitmap on the first high sample can start a standby release.
++	 */
++	if (m->pending == 1 && ((releasing && id != 0) || reasserted))
++		m->inhibited = true;
++	if (irq > 0 && m->pending && id > 0 && id != m->pending)
++		m->inhibited = true;
++	if (irq > 0 && m->pending == 1 && id == 1)
++		m->power_confirmed = true;
+ 	if (irq > 0 && m->irq.armed && !m->pending && id > 0)
+ 		m->pending = id;
+ 	if (!m->irq.held && !edge)
+@@ -729,7 +763,8 @@
+ 		input_sync(input);
+ 	} else if (!m->inhibited && edge < 0 &&
+ 		   (code == KEY_VIDEO_NEXT ||
+-		    (code == KEY_POWER && elapsed < PANEL_POWER_LIMIT_MS))) {
++		    (code == KEY_POWER && m->power_confirmed &&
++		     elapsed < PANEL_POWER_LIMIT_MS))) {
+ 		input_report_key(input, code, 1);
+ 		input_sync(input);
+ 		input_report_key(input, code, 0);
+@@ -737,6 +772,7 @@
+ 	}
+ 	if (edge < 0) {
+ 		m->pending = 0;
++		m->power_confirmed = false;
+ 		m->inhibited = false;
+ 	}
+ }
+@@ -762,71 +798,260 @@
+ 	PANEL_QUARANTINED,
+ };
+ 
++struct ct1105_keys_state;
++struct panel_irq {
++	struct ct1105_keys_state *st;
++	atomic_t edges;
++};
++
+ struct ct1105_keys_state {
+ 	enum panel_phase phase;
++	struct gpio_desc *scl, *sda;
+ 	struct gpio_desc *direct[ARRAY_SIZE(direct_keys)];
+ 	struct panel_button buttons[ARRAY_SIZE(direct_keys)];
+-	struct gpio_desc *irq, *scl, *sda;
++	struct gpio_desc *irq, *wires[2];
++	struct panel_bus bus;
+ 	struct panel_msp msp;
++	struct regmap *sysctrl;
++	struct panel_irq lines[ARRAY_SIZE(direct_keys) + 1];
++	unsigned int seen_edges[ARRAY_SIZE(direct_keys) + 1];
+ 	struct input_dev *input;
+ 	struct delayed_work work;
++	struct mutex lock;
++	unsigned long next_probe, next_read;
++	unsigned long settle_until;
++	unsigned int checks, reads, errors, attempts, failures, clock_errors;
++	unsigned int version, release_checks, release_rejected;
++	unsigned int passive_low, passive_samples;
++	unsigned int low_events[2], mic_sent, mic_ignored;
++	u32 low_since[2], last_low_ms[2], idle_since;
++	u32 mic_started, mic_last;
++	bool idle_seen, idle_ready, mic_pending, mic_quiet, mic_conflict;
++	int low_mask;
++	int last_id;
++	bool mic_boot_low, settling;
++	int raw[ARRAY_SIZE(direct_keys) + 1];
++	int last_error;
++	bool identified;
++	u8 irq_mask;
+ };
+ 
+-/* SCL and SDA are open drain. Change data while the clock is low. */
+-static void panel_line(struct gpio_desc *line, int high)
+-{
+-	gpiod_set_value_cansleep(line, high);
+-	udelay(6);
+-}
+-
+-static int panel_read_byte(struct ct1105_keys_state *st, bool ack)
+-{
+-	int bit, value = 0, sample;
+-
+-	panel_line(st->sda, 1);
+-	for (bit = 7; bit >= 0; bit--) {
+-		panel_line(st->scl, 1);
+-		sample = gpiod_get_value_cansleep(st->sda);
+-		panel_line(st->scl, 0);
+-		if (sample < 0)
+-			return sample;
+-		value |= sample << bit;
+-	}
+-	panel_line(st->sda, !ack);
+-	panel_line(st->scl, 1);
+-	panel_line(st->scl, 0);
+-	return value;
+-}
+-
+-static int panel_read_id(struct ct1105_keys_state *st)
+-{
+-	int bit, id = -EIO;
+-
+-	/* An idle-low bus must not be mistaken for an ACK. */
+-	if (gpiod_get_value_cansleep(st->sda) != 1 ||
+-	    gpiod_get_value_cansleep(st->scl) != 1)
+-		return -EBUSY;
+-	panel_line(st->sda, 0);
+-	panel_line(st->scl, 0);
+-	/* MSP430 at 7-bit address 0x0a, read two bytes: LED state, key. */
+-	for (bit = 7; bit >= 0; bit--) {
+-		panel_line(st->sda, !!(0x15 & BIT(bit)));
+-		panel_line(st->scl, 1);
+-		panel_line(st->scl, 0);
+-	}
+-	panel_line(st->sda, 1);
+-	panel_line(st->scl, 1);
+-	if (gpiod_get_value_cansleep(st->sda) == 0) {
+-		panel_line(st->scl, 0);
+-		if (panel_read_byte(st, true) >= 0)
+-			id = panel_read_byte(st, false);
+-	} else {
+-		panel_line(st->scl, 0);
+-	}
+-	panel_line(st->sda, 0);
+-	panel_line(st->scl, 1);
+-	panel_line(st->sda, 1);
++static int panel_set(struct panel_bus *bus, enum panel_wire pin, enum panel_level state)
++{
++	struct ct1105_keys_state *st = container_of(bus, struct ct1105_keys_state, bus);
++
++	if (state == PANEL_INPUT)
++		return gpiod_direction_input(st->wires[pin]);
++	if (state != PANEL_LOW)
++		return -EINVAL;
++	return gpiod_direction_output(st->wires[pin], 0);
++}
++
++static int panel_get(struct panel_bus *bus, enum panel_wire pin)
++{
++	struct ct1105_keys_state *st = container_of(bus, struct ct1105_keys_state, bus);
++
++	return gpiod_get_value_cansleep(st->wires[pin]);
++}
++
++static void panel_delay_us(unsigned int usec)
++{
++	udelay(usec);
++}
++
++/* GPIO5 is outside the GPIO2 pad range. SYSCTRL also controls IR, UART
++ * and reset. Only observe SCL, SDA and INT# selection, never write it.
++ */
++static int panel_mux(struct ct1105_keys_state *st, unsigned int *sel)
++{
++	struct regmap *sc = st->sysctrl;
++
++	if (IS_ERR(sc))
++		return PTR_ERR(sc);
++	return regmap_read(sc, 0x44, sel);
++}
++
++static ssize_t panel_status_show(struct device *dev, struct device_attribute *attr,
++				 char *buf)
++{
++	struct ct1105_keys_state *st = dev_get_drvdata(dev);
++	struct device_node *np;
++	void __iomem *pads;
++	unsigned int sel, i;
++	ssize_t n;
++
++	mutex_lock(&st->lock);
++	n = sysfs_emit(buf, "identified=%d checks=%u reads=%u errors=%u last_error=%d irq_mask=%#x\n",
++		       st->identified, st->checks, st->reads, st->errors,
++		       st->last_error, st->irq_mask);
++	n += sysfs_emit_at(buf, n, "settling=%d clock_errors=%u mic_boot_low=%d\n",
++			   st->settling, st->clock_errors, st->mic_boot_low);
++	n += sysfs_emit_at(buf, n, "passive_samples=%u passive_low=%#x version=%#x release_checks=%u release_rejected=%u\n",
++			   st->passive_samples, st->passive_low, st->version,
++			   st->release_checks, st->release_rejected);
++	n += sysfs_emit_at(buf, n, "scl=%d sda=%d last_id=%d failures=%u\n",
++			   panel_get(&st->bus, PANEL_SCL), panel_get(&st->bus, PANEL_SDA),
++			   st->last_id, st->failures);
++	for (i = 0; i < ARRAY_SIZE(st->lines); i++)
++		n += sysfs_emit_at(buf, n, "%s raw=%d edges=%u armed=%d\n",
++				   i < ARRAY_SIZE(direct_keys) ? direct_keys[i].name : "interrupt",
++				   st->raw[i], atomic_read(&st->lines[i].edges),
++				   i < ARRAY_SIZE(direct_keys) ? st->buttons[i].armed :
++				   st->msp.irq.armed);
++	n += sysfs_emit_at(buf, n, "idle_ready=%d low_mask=%d mic_sent=%u mic_ignored=%u mic_pending=%d\n",
++			   st->idle_ready, st->low_mask, st->mic_sent, st->mic_ignored, st->mic_pending);
++	for (i = 0; i < 2; i++)
++		n += sysfs_emit_at(buf, n, "%s low_events=%u low_ms=%u last_low_ms=%u\n",
++				   i == PANEL_SCL ? "scl" : "sda", st->low_events[i],
++				   st->low_mask > 0 && (st->low_mask & BIT(i)) ?
++				   (u32)jiffies_to_msecs(jiffies) - st->low_since[i] : 0,
++				   st->last_low_ms[i]);
++	mutex_unlock(&st->lock);
++	if (!panel_mux(st, &sel))
++		n += sysfs_emit_at(buf, n, "clock_select=%u data_select=%u int_select=%u\n",
++				   (sel >> 2) & 1, (sel >> 3) & 1, (sel >> 6) & 1);
++	np = of_find_node_by_path("/soc@f0000000/pinconf@8a21000");
++	if (!np)
++		return n;
++	pads = of_iomap(np, 0);
++	of_node_put(np);
++	if (!pads)
++		return n;
++	for (i = 21; i <= 23; i++) {
++		u32 pad = readl(pads + 4 * i);
++
++		n += sysfs_emit_at(buf, n, "pad%u mux=%u pull_up=%u pull_down=%u\n",
++				   i, pad & 7, (pad >> 12) & 1, (pad >> 13) & 1);
++	}
++	iounmap(pads);
++	return n;
++}
++static DEVICE_ATTR(panel_status, 0400, panel_status_show, NULL);
++
++static struct attribute *panel_attrs[] = {
++	&dev_attr_panel_status.attr,
++	NULL,
++};
++static const struct attribute_group panel_group = { .attrs = panel_attrs };
++
++static irqreturn_t panel_changed(int irq, void *data)
++{
++	struct panel_irq *line = data;
++
++	atomic_inc(&line->edges);
++	mod_delayed_work(system_wq, &line->st->work, 0);
++	return IRQ_HANDLED;
++}
++
++/* Observe released pins in the existing poll work, never busy-wait for
++ * the hundreds of milliseconds seen on slow boards. Values are sampled
++ * low intervals, not measurements of the analog rise time.
++ */
++static bool panel_link_ready(struct ct1105_keys_state *st, u32 now)
++{
++	unsigned int sel;
++	int i, mask = panel_mux(st, &sel);
++
++	if (!mask)
++		mask = sel & (BIT(2) | BIT(3) | BIT(6)) ? -ENODEV : panel_low_mask(&st->bus);
++	/* Freeze evidence from before this driver first tested SCL.
++	 * An I/O or mux error is not a LOW sample.
++	 */
++	if (!st->checks && mask >= 0) {
++		st->passive_samples++;
++		st->passive_low |= mask;
++	}
++	for (i = 0; i < 2; i++) {
++		bool was_low = st->low_mask > 0 && (st->low_mask & BIT(i));
++		bool low = mask > 0 && (mask & BIT(i));
++
++		if (low && !was_low) {
++			st->low_since[i] = now;
++			st->low_events[i]++;
++		} else if (was_low && !low && mask >= 0) {
++			st->last_low_ms[i] = now - st->low_since[i];
++		}
++	}
++	st->low_mask = mask;
++	if (mask) {
++		st->identified = false;
++		st->idle_seen = false;
++		st->idle_ready = false;
++		st->last_error = mask < 0 ? mask : -EBUSY;
++		return false;
++	}
++	if (!st->idle_seen) {
++		st->idle_since = now;
++		st->idle_seen = true;
++	}
++	if (now - st->idle_since >= PANEL_IDLE_MS)
++		st->idle_ready = true;
++	return st->idle_ready;
++}
++
++/* Idle GPIOs are inputs only. No timer may discharge a line. On the
++ * first armed INT# use the key in the version frame, not a second read
++ * that may lose a short press. A failed probe needs a new press.
++ */
++static int panel_read_key(struct ct1105_keys_state *st)
++{
++	int id, clock_error;
++
++	if (st->identified)
++		return panel_version_key(&st->bus, &st->version);
++	st->checks++;
++	st->version = 0;
++	id = panel_probe_key(&st->bus, &clock_error, &st->version);
++	if (clock_error)
++		st->clock_errors++;
++	if (id < 0) {
++		st->next_probe = jiffies + msecs_to_jiffies(1000);
++		dev_warn_ratelimited(&st->input->dev, "panel identification %u failed (%d)\n",
++				     st->checks, id);
++		return id;
++	}
++	st->identified = true;
++	dev_info(&st->input->dev, "panel version read verified\n");
+ 	return id;
++}
++
++/* GPIO2_6 is a button, not a reset output. Require one clean, isolated
++ * press and release. An input error also makes panel_edge return -1,
++ * so check the raw level before treating that as a physical release.
++ */
++static bool panel_mic(struct ct1105_keys_state *st, int edge, int level,
++		      bool changed, bool conflict, u32 now)
++{
++	/* A second button may disappear before the first debounced DOWN. */
++	if ((level > 0 || st->mic_pending) && conflict)
++		st->mic_conflict = true;
++	if (edge > 0) {
++		st->mic_pending = true;
++		st->mic_started = now;
++	}
++	if (st->mic_pending) {
++		if (level < 0 || st->mic_conflict ||
++		    now - st->mic_started >= PANEL_MIC_LIMIT_MS) {
++			st->mic_pending = false;
++			st->mic_ignored++;
++		} else if (edge < 0 && level == 0) {
++			st->mic_pending = false;
++			st->mic_sent++;
++			input_report_key(st->input, KEY_MICMUTE, 1);
++			input_sync(st->input);
++			input_report_key(st->input, KEY_MICMUTE, 0);
++			input_sync(st->input);
++		}
++	}
++	if (level <= 0 && !st->mic_pending)
++		st->mic_conflict = false;
++	if (level != 0 || edge < 0 || changed) {
++		st->mic_last = now;
++		st->mic_quiet = true;
++	} else if (st->mic_quiet && now - st->mic_last >= PANEL_MIC_GUARD_MS) {
++		st->mic_quiet = false;
++	}
++	return st->mic_quiet;
+ }
+ 
+ static void ct1105_keys_poll_work(struct work_struct *work)
+@@ -834,26 +1059,142 @@
+ 	struct ct1105_keys_state *st = container_of(to_delayed_work(work),
+ 						    struct ct1105_keys_state, work);
+ 	u32 now = jiffies_to_msecs(jiffies);
+-	bool blocked = false;
+-	int i, level, irq, id = -1;
+-
++	bool blocked = false, quiet, ready, mic_changed = false, other_changed = false;
++	bool mic_unarmed = false, verify_release;
++	int i, level, irq, id = -1, mic_edge = 0, mic_level = -1;
++	unsigned int direct = 0;
++
++	mutex_lock(&st->lock);
++	if (st->settling && time_after_eq(jiffies, st->settle_until))
++		st->settling = false;
+ 	for (i = 0; i < ARRAY_SIZE(direct_keys); i++) {
+ 		struct panel_button *b = &st->buttons[i];
++		int edge;
+ 
+ 		level = gpiod_get_value_cansleep(st->direct[i]);
+-		if (panel_edge(b, level, now) > 0) {
+-			input_report_key(st->input, direct_keys[i].code, 1);
+-			input_sync(st->input);
+-			input_report_key(st->input, direct_keys[i].code, 0);
+-			input_sync(st->input);
++		st->raw[i] = level < 0 ? level : !level;
++		edge = panel_edge(b, level, now);
++		if (direct_keys[i].code == KEY_MICMUTE) {
++			/* A pin stuck from boot must not disable the other keys. */
++			mic_unarmed = level > 0 && !b->armed;
++			/* In poll-only mode there is no IRQ count for a
++			 * release of a contact already active at startup.
++			 */
++			mic_changed = st->mic_boot_low && !mic_unarmed;
++			st->mic_boot_low = mic_unarmed;
++			mic_level = mic_unarmed ? 0 : level;
++			mic_edge = edge;
++			continue;
+ 		}
++		if (edge > 0)
++			direct |= BIT(i);
+ 		blocked |= level < 0 || (b->armed && (b->raw || b->held));
+ 	}
+ 	irq = gpiod_get_value_cansleep(st->irq);
+-	if (irq > 0 && st->msp.irq.armed && !st->msp.pending && !blocked &&
+-	    !st->msp.inhibited)
+-		id = panel_read_id(st);
++	st->raw[ARRAY_SIZE(direct_keys)] = irq < 0 ? irq : !irq;
++	/* IRQ work can coalesce a complete pulse into an idle GPIO sample.
++	 * Edges can veto an action but never create a key by themselves.
++	 */
++	for (i = 0; i < ARRAY_SIZE(st->lines); i++) {
++		unsigned int count = atomic_read(&st->lines[i].edges);
++
++		if (count == st->seen_edges[i])
++			continue;
++		st->seen_edges[i] = count;
++		if (i < ARRAY_SIZE(direct_keys) && direct_keys[i].code == KEY_MICMUTE)
++			mic_changed = true;
++		else
++			other_changed = true;
++	}
++	quiet = panel_mic(st, mic_edge, mic_level, mic_changed,
++			  st->settling || other_changed || blocked || irq != 0 ||
++			  st->msp.irq.held, now);
++	/* Decide on the complete sample before sending any adjacent key. */
++	for (i = 0; !mic_level && !mic_edge && i < ARRAY_SIZE(direct_keys); i++) {
++		if (!(direct & BIT(i)))
++			continue;
++		input_report_key(st->input, direct_keys[i].code, 1);
++		input_sync(st->input);
++		input_report_key(st->input, direct_keys[i].code, 0);
++		input_sync(st->input);
++	}
++	ready = panel_link_ready(st, now);
++	blocked |= quiet || !ready || st->settling;
++	verify_release = !irq && st->msp.irq.raw && st->msp.irq.held &&
++		st->msp.pending == 1 && st->msp.power_confirmed &&
++		st->identified && !blocked && !mic_unarmed && !st->msp.inhibited &&
++		now - st->msp.started < PANEL_POWER_LIMIT_MS;
++	if (!irq)
++		st->attempts = 0;
++	if (irq > 0 && !st->identified &&
++	    (time_before(jiffies, st->next_probe) || st->msp.irq.raw ||
++	     st->msp.irq.held))
++		blocked = true;
++	if (verify_release ||
++	    (irq > 0 && st->msp.irq.armed &&
++	     !blocked && !st->msp.inhibited &&
++	     (st->msp.pending || st->attempts < 3) &&
++	     (!st->attempts || time_after_eq(jiffies, st->next_read)))) {
++		/* MSP430 holds the bitmap, including chords. Recheck during
++		 * a hold so POWER followed by volume cannot become standby.
++		 */
++		if (!verify_release)
++			st->attempts++;
++		st->reads++;
++		id = panel_read_key(st);
++		st->last_id = id;
++		st->next_read = jiffies + msecs_to_jiffies(20);
++		if (id < 0) {
++			st->errors++;
++			if (!st->identified || id == -ETIMEDOUT || id == -EBUSY ||
++			    id == -EBADMSG || id == -ENODEV) {
++				st->identified = false;
++				st->idle_ready = false;
++				st->idle_seen = false;
++				blocked = true;
++			}
++			if (++st->failures >= 3) {
++				st->identified = false;
++				st->next_probe = jiffies + msecs_to_jiffies(1000);
++			}
++		} else {
++			st->failures = 0;
++		}
++		st->last_error = id < 0 ? id : 0;
++		/* A retry after an empty or failed first read is not evidence
++		 * of an isolated power press. Keep volume retries available.
++		 */
++		if (id == 1 && st->attempts > 1 && !st->msp.pending)
++			blocked = true;
++		if (verify_release) {
++			st->release_checks++;
++			/* Recheck the inputs after I2C, including edges that
++			 * arrived while this work item owned the lock.
++			 */
++			if (id != 0 || gpiod_get_value_cansleep(st->irq) != 0)
++				blocked = true;
++			for (i = 0; i < ARRAY_SIZE(st->lines); i++) {
++				if (atomic_read(&st->lines[i].edges) != st->seen_edges[i])
++					blocked = true;
++				if (i < ARRAY_SIZE(direct_keys) &&
++				    direct_keys[i].code == KEY_MICMUTE &&
++				    gpiod_get_value_cansleep(st->direct[i]) != 0)
++					blocked = true;
++			}
++			if (blocked)
++				st->release_rejected++;
++		} else if (st->msp.pending && id != st->msp.pending) {
++			blocked = true;
++		}
++	}
++	if (mic_unarmed && (id == 1 || st->msp.pending == 1))
++		blocked = true;
+ 	panel_step(&st->msp, st->input, irq, id, blocked, now);
++	mutex_unlock(&st->lock);
++
++	/* Fallback if a bank has no usable IRQ. Also finish debounce and
++	 * guarantee release of volume keys even when a falling edge is lost.
++	 */
+ 	schedule_delayed_work(&st->work, msecs_to_jiffies(PANEL_POLL_MS));
+ }
+ 
+@@ -879,7 +1220,7 @@
+ 	       gpiod_get_direction(st->sda) == 1 && gpiod_get_direction(st->irq) == 1;
+ }
+ 
+-static int panel_idle(struct ct1105_keys_state *st)
++static int panel_pm_idle(struct ct1105_keys_state *st)
+ {
+ 	if (!panel_inputs(st))
+ 		return -EIO;
+@@ -952,7 +1293,7 @@
+ 		if (st->buttons[i].held || st->buttons[i].raw ||
+ 		    gpiod_get_value_cansleep(st->direct[i]) != 0)
+ 			return -EBUSY;
+-	ret = panel_idle(st);
++	ret = panel_pm_idle(st);
+ 	if (!ret)
+ 		st->phase = PANEL_PAUSED;
+ 	return ret;
+@@ -968,7 +1309,7 @@
+ 	st = panel_owner;
+ 	if (pm_suspend_target_state == PM_SUSPEND_MEM &&
+ 	    st && st->phase == PANEL_PAUSED) {
+-		ret = panel_idle(st);
++		ret = panel_pm_idle(st);
+ 		if (!ret)
+ 			st->phase = PANEL_CLAIMED;
+ 	}
+@@ -987,7 +1328,7 @@
+ 	st = panel_owner;
+ 	if (pm_suspend_target_state == PM_SUSPEND_MEM &&
+ 	    st && st->phase == PANEL_CLAIMED)
+-		ret = panel_idle(st);
++		ret = panel_pm_idle(st);
+ 	raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
+ 	return ret;
+ }
+@@ -1024,7 +1365,7 @@
+ 	if (st && inputs) {
+ 		if (st->phase == PANEL_DRAINED || st->phase == PANEL_PAUSED)
+ 			ret = 0;
+-		else if (st->phase == PANEL_RELEASED && !panel_idle(st)) {
++		else if (st->phase == PANEL_RELEASED && !panel_pm_idle(st)) {
+ 			st->phase = PANEL_RESTORED;
+ 			ret = 0;
+ 		}
+@@ -1112,19 +1453,33 @@
+ 	st->irq = devm_gpiod_get(dev, "interrupt", GPIOD_IN);
+ 	if (IS_ERR(st->irq))
+ 		return dev_err_probe(dev, PTR_ERR(st->irq), "interrupt GPIO\n");
+-	st->scl = devm_gpiod_get(dev, "scl", GPIOD_OUT_HIGH_OPEN_DRAIN);
+-	if (IS_ERR(st->scl))
+-		return dev_err_probe(dev, PTR_ERR(st->scl), "SCL GPIO\n");
+-	st->sda = devm_gpiod_get(dev, "sda", GPIOD_OUT_HIGH_OPEN_DRAIN);
+-	if (IS_ERR(st->sda))
+-		return dev_err_probe(dev, PTR_ERR(st->sda), "SDA GPIO\n");
++	/* Check that both controller lines are idle as inputs before driving
++	 * them. The panel shares these two wires with the front LED device.
++	 */
++	st->wires[PANEL_SCL] = devm_gpiod_get(dev, "scl", GPIOD_IN);
++	if (IS_ERR(st->wires[PANEL_SCL]))
++		return dev_err_probe(dev, PTR_ERR(st->wires[PANEL_SCL]), "SCL GPIO\n");
++	st->wires[PANEL_SDA] = devm_gpiod_get(dev, "sda", GPIOD_IN);
++	if (IS_ERR(st->wires[PANEL_SDA]))
++		return dev_err_probe(dev, PTR_ERR(st->wires[PANEL_SDA]), "SDA GPIO\n");
++	st->scl = st->wires[PANEL_SCL];
++	st->sda = st->wires[PANEL_SDA];
++	mutex_init(&st->lock);
++	st->bus.set = panel_set;
++	st->bus.get = panel_get;
++	st->bus.delay_us = panel_delay_us;
++	st->sysctrl = syscon_regmap_lookup_by_compatible("hisilicon,hi3798cv200-sysctrl");
++	st->settling = true;
++	st->settle_until = jiffies + msecs_to_jiffies(PANEL_SETTLE_MS);
++	st->next_probe = st->settle_until;
++	platform_set_drvdata(pdev, st);
+ 
+ 	input->name = PANEL_NAME;
+ 	input->phys = "ct1105/input0";
+ 	input->id.bustype = BUS_HOST;
+ 	input->id.vendor = 0x0001;
+ 	input->id.product = 0x1105;
+-	input->id.version = 0x0101;
++	input->id.version = 0x0103;
+ 	__set_bit(EV_REP, input->evbit);
+ 	input_set_capability(input, EV_KEY, KEY_POWER);
+ 	input_set_capability(input, EV_KEY, KEY_VOLUMEUP);
+@@ -1134,13 +1489,32 @@
+ 		return err;
+ 	input->rep[REP_DELAY] = 300;
+ 	input->rep[REP_PERIOD] = 80;
+-	dev_set_drvdata(dev, st);
+ 	st->input = input;
+ 	INIT_DELAYED_WORK(&st->work, ct1105_keys_poll_work);
+ 	err = devm_add_action_or_reset(dev, panel_cancel, st);
+ 	if (err)
+ 		return err;
+-	dev_info(dev, "front panel GPIO2 and MSP430 inputs ready\n");
++	/* Managed resources are released in reverse order: first detach IRQs,
++	 * then cancel the work, then release the input device and the GPIOs.
++	 */
++	for (i = 0; i < ARRAY_SIZE(st->lines); i++) {
++		struct gpio_desc *line = i < ARRAY_SIZE(direct_keys) ? st->direct[i] : st->irq;
++		int irq = gpiod_to_irq(line);
++
++		st->lines[i].st = st;
++		if (irq < 0)
++			continue;
++		err = devm_request_irq(dev, irq, panel_changed,
++				       IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
++				       PANEL_NAME, &st->lines[i]);
++		if (!err)
++			st->irq_mask |= BIT(i);
++	}
++	err = devm_device_add_group(dev, &panel_group);
++	if (err)
++		return err;
++	dev_info(dev, "front panel GPIO2 and MSP430 inputs ready (irq_mask=%#x)\n",
++		 st->irq_mask);
+ 	schedule_delayed_work(&st->work, 0);
+ 	return 0;
+ }

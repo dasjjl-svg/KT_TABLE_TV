@@ -1,0 +1,259 @@
+--- a/drivers/media/rc/ir-hix5hd2.c
++++ b/drivers/media/rc/ir-hix5hd2.c
+@@ -4,7 +4,13 @@
+  * Copyright (c) 2014 HiSilicon Limited.
+  */
+ 
++#include <linux/atomic.h>
+ #include <linux/clk.h>
++#include <linux/ct1105_pmoc_ir.h>
++#include <linux/irq.h>
++#include <linux/of_address.h>
++#include <linux/sizes.h>
++#include <linux/suspend.h>
+ #include <linux/delay.h>
+ #include <linux/interrupt.h>
+ #include <linux/mfd/syscon.h>
+@@ -89,7 +95,85 @@
+ 	struct clk		*clock;
+ 	unsigned long		rate;
+ 	const struct hix5hd2_soc_data *socdata;
++	bool ct1105;
+ };
++
++/* The single controller is exclusively reserved by platform_ioremap_resource.
++ * The board checks the live mux/clock and MCU status at both noirq gates.
++ * No RC pointer or sleeping lock crosses into the PSCI callback.
++ */
++/* Linux raw mode at 24 MHz, threshold 1. C51 uses a different threshold. */
++#define CT_IR_LINUX_CONFIG 0x3e800097
++
++enum ct_ir_state {
++	CT_IR_RUNNING,
++	CT_IR_PAUSED,
++	CT_IR_CLAIMED,
++	CT_IR_RELEASED,
++	CT_IR_QUARANTINED,
++};
++
++static atomic_t ct_ir_state = ATOMIC_INIT(CT_IR_RUNNING);
++
++static bool ct_ir_blocked(struct hix5hd2_ir_priv *priv)
++{
++	return priv->ct1105 && atomic_read(&ct_ir_state) != CT_IR_RUNNING;
++}
++
++static bool ct_ir_target(struct platform_device *pdev)
++{
++	struct device_node *np = pdev->dev.of_node, *sys;
++	struct resource ctrl, *res;
++	const char *keymap;
++	u32 irq[3], clocks[2];
++	bool ok;
++
++	if (!of_machine_is_compatible("kaonmedia,ct1105-sb") ||
++	    !of_machine_is_compatible("hisilicon,hi3798cv200") ||
++	    !of_device_is_compatible(np, "hisilicon,hix5hd2-ir") ||
++	    of_property_read_string(np, "linux,rc-map-name", &keymap) ||
++	    strcmp(keymap, "rc-kt-ct1105"))
++		return false;
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!res || res->start != 0xf8001000 || resource_size(res) != SZ_4K ||
++	    of_property_read_u32_array(np, "interrupts", irq, 3) ||
++	    irq[0] || irq[1] != 47 || irq[2] != IRQ_TYPE_LEVEL_HIGH ||
++	    of_property_read_u32_array(np, "clocks", clocks, 2))
++		return false;
++
++	sys = of_parse_phandle(np, "hisilicon,power-syscon", 0);
++	ok = sys && of_device_is_compatible(sys, "hisilicon,hi3798cv200-sysctrl") &&
++	     clocks[0] == sys->phandle && clocks[1] == 2 &&
++	     !of_address_to_resource(sys, 0, &ctrl) &&
++	     ctrl.start == 0xf8000000 && resource_size(&ctrl) == SZ_4K;
++	of_node_put(sys);
++	return ok;
++}
++
++int ct1105_ir_claim_late(void)
++{
++	if (pm_suspend_target_state != PM_SUSPEND_MEM ||
++	    atomic_cmpxchg(&ct_ir_state, CT_IR_PAUSED, CT_IR_CLAIMED) != CT_IR_PAUSED)
++		return -EBUSY;
++	return 0;
++}
++
++int ct1105_ir_ready_noirq(void)
++{
++	return pm_suspend_target_state == PM_SUSPEND_MEM &&
++	       atomic_read(&ct_ir_state) == CT_IR_CLAIMED ? 0 : -EBUSY;
++}
++
++int ct1105_ir_release_early(bool safe)
++{
++	int next = safe ? CT_IR_RELEASED : CT_IR_QUARANTINED;
++
++	if (!safe && atomic_cmpxchg(&ct_ir_state, CT_IR_PAUSED, next) == CT_IR_PAUSED)
++		return -EBUSY;
++	if (atomic_cmpxchg(&ct_ir_state, CT_IR_CLAIMED, next) != CT_IR_CLAIMED)
++		return -EINVAL;
++	return safe ? 0 : -EBUSY;
++}
+ 
+ static int hix5hd2_ir_clk_enable(struct hix5hd2_ir_priv *dev, bool on)
+ {
+@@ -164,6 +248,9 @@
+ 	struct hix5hd2_ir_priv *priv = rdev->priv;
+ 	int ret;
+ 
++	/* rc-core serializes open and close with rdev->lock. */
++	if (ct_ir_blocked(priv))
++		return -EBUSY;
+ 	ret = hix5hd2_ir_clk_enable(priv, true);
+ 	if (ret)
+ 		return ret;
+@@ -180,7 +267,8 @@
+ {
+ 	struct hix5hd2_ir_priv *priv = rdev->priv;
+ 
+-	hix5hd2_ir_clk_enable(priv, false);
++	if (!ct_ir_blocked(priv))
++		hix5hd2_ir_clk_enable(priv, false);
+ }
+ 
+ static irqreturn_t hix5hd2_ir_rx_interrupt(int irq, void *data)
+@@ -261,6 +349,9 @@
+ 	if (!priv)
+ 		return -ENOMEM;
+ 
++	priv->ct1105 = ct_ir_target(pdev);
++	if (ct_ir_blocked(priv))
++		return -EBUSY;
+ 	priv->socdata = device_get_match_data(dev);
+ 	if (!priv->socdata) {
+ 		dev_err(dev, "Unable to initialize IR data\n");
+@@ -356,14 +447,103 @@
+ {
+ 	struct hix5hd2_ir_priv *priv = platform_get_drvdata(pdev);
+ 
++	if (!ct_ir_blocked(priv))
++		clk_disable_unprepare(priv->clock);
++	rc_unregister_device(priv->rdev);
++}
++
++#ifdef CONFIG_PM_SLEEP
++static int ct_ir_gate(struct hix5hd2_ir_priv *priv, bool on)
++{
++	u32 mask = IR_CLK_ENABLE | IR_CLK_RESET;
++	u32 val = on ? IR_CLK_ENABLE : IR_CLK_RESET;
++	u32 actual;
++	int ret;
++
++	ret = regmap_update_bits(priv->regmap, 0x48, mask, val);
++	if (ret)
++		return ret;
++	ret = regmap_read(priv->regmap, 0x48, &actual);
++	if (ret)
++		return ret;
++	return (actual & mask) == val ? 0 : -EIO;
++}
++
++/* Called with rdev->lock held, IRQ disabled and clock reference dropped.
++ * Only restore on a pre-handoff abort or confirmed return from the board.
++ */
++static int ct_ir_restore(struct hix5hd2_ir_priv *priv)
++{
++	int ret = -EBUSY;
++
++	if (!priv->rdev->users)
++		goto fault;
++	ret = clk_prepare_enable(priv->clock);
++	if (ret)
++		goto fault;
++	ret = ct_ir_gate(priv, true);
++	if (!ret && clk_get_rate(priv->clock) != priv->rate)
++		ret = -EIO;
++	if (!ret)
++		ret = hix5hd2_ir_config(priv);
++	if (!ret && (!(readl(priv->base + IR_ENABLE) & IR_ENABLE_EN) ||
++		     readl(priv->base + IR_CONFIG) != CT_IR_LINUX_CONFIG))
++		ret = -EIO;
++	if (ret) {
++		ct_ir_gate(priv, false);
++		clk_disable_unprepare(priv->clock);
++		goto fault;
++	}
++
++	atomic_set(&ct_ir_state, CT_IR_RUNNING);
++	enable_irq(priv->irq);
++	return 0;
++fault:
++	atomic_set(&ct_ir_state, CT_IR_QUARANTINED);
++	dev_err(priv->dev, "IR restore failed (%d), keeping IRQ disabled\n", ret);
++	return ret;
++}
++
++static int ct_ir_pause(struct hix5hd2_ir_priv *priv)
++{
++	u32 sc;
++	int ret;
++
++	guard(mutex)(&priv->rdev->lock);
++	if (!priv->regmap || priv->socdata != &hix5hd2_data ||
++	    priv->rate != 24000000 || clk_get_rate(priv->clock) != priv->rate ||
++	    !priv->rdev->users || ct_ir_blocked(priv))
++		return -EBUSY;
++	ret = regmap_read(priv->regmap, 0x48, &sc);
++	if (ret)
++		return ret;
++	if ((sc & (IR_CLK_ENABLE | IR_CLK_RESET)) != IR_CLK_ENABLE)
++		return -EBUSY;
++
++	/* disable_irq synchronizes our non-shared handler before clock loss. */
++	disable_irq(priv->irq);
++	if (!(readl(priv->base + IR_ENABLE) & IR_ENABLE_EN) ||
++	    readl(priv->base + IR_BUSY) || readl(priv->base + IR_INTS) ||
++	    readl(priv->base + IR_CONFIG) != CT_IR_LINUX_CONFIG) {
++		enable_irq(priv->irq);
++		return -EBUSY;
++	}
+ 	clk_disable_unprepare(priv->clock);
+-	rc_unregister_device(priv->rdev);
+-}
+-
+-#ifdef CONFIG_PM_SLEEP
++	ret = ct_ir_gate(priv, false);
++	if (ret)
++		return ct_ir_restore(priv) ?: ret;
++	atomic_set(&ct_ir_state, CT_IR_PAUSED);
++	return 0;
++}
++
+ static int hix5hd2_ir_suspend(struct device *dev)
+ {
+ 	struct hix5hd2_ir_priv *priv = dev_get_drvdata(dev);
++
++	if (ct_ir_blocked(priv))
++		return -EBUSY;
++	if (priv->ct1105 && pm_suspend_target_state == PM_SUSPEND_MEM)
++		return ct_ir_pause(priv);
+ 
+ 	clk_disable_unprepare(priv->clock);
+ 	hix5hd2_ir_clk_enable(priv, false);
+@@ -375,6 +555,18 @@
+ {
+ 	struct hix5hd2_ir_priv *priv = dev_get_drvdata(dev);
+ 	int ret;
++
++	if (ct_ir_blocked(priv)) {
++		int state;
++
++		guard(mutex)(&priv->rdev->lock);
++		state = atomic_read(&ct_ir_state);
++		if (state == CT_IR_PAUSED || state == CT_IR_RELEASED)
++			return ct_ir_restore(priv);
++		atomic_set(&ct_ir_state, CT_IR_QUARANTINED);
++		dev_err(dev, "IR ownership uncertain, keeping IRQ disabled\n");
++		return -EBUSY;
++	}
+ 
+ 	ret = hix5hd2_ir_clk_enable(priv, true);
+ 	if (ret)

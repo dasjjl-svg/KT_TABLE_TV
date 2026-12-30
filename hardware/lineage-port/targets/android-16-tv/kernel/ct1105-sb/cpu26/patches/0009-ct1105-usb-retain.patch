@@ -1,0 +1,112 @@
+--- a/drivers/usb/host/ehci-platform.c
++++ b/drivers/usb/host/ehci-platform.c
+@@ -37,6 +37,7 @@
+ #include <linux/usb/of.h>
+ 
+ #include "ehci.h"
++#include "ct1105-s2idle.h"
+ 
+ #define DRIVER_DESC "EHCI generic platform driver"
+ #define EHCI_MAX_CLKS 4
+@@ -441,7 +442,10 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	if (pdata->power_suspend)
++	if (pdata == &ehci_platform_defaults && ct1105_usb_keep_power(dev))
++		dev_info(dev, "CT1105 s2idle: retained EHCI clocks, wake=%d\n",
++			 do_wakeup);
++	else if (pdata->power_suspend)
+ 		pdata->power_suspend(pdev);
+ 
+ 	return ret;
+@@ -454,8 +458,10 @@
+ 	struct platform_device *pdev = to_platform_device(dev);
+ 	struct ehci_platform_priv *priv = hcd_to_ehci_priv(hcd);
+ 	struct device *companion_dev;
+-
+-	if (pdata->power_on) {
++	int lost_power;
++	bool keep_power = pdata == &ehci_platform_defaults && ct1105_usb_keep_power(dev);
++
++	if (!keep_power && pdata->power_on) {
+ 		int err = pdata->power_on(pdev);
+ 		if (err < 0)
+ 			return err;
+@@ -467,7 +473,9 @@
+ 		put_device(companion_dev);
+ 	}
+ 
+-	ehci_resume(hcd, priv->reset_on_resume);
++	lost_power = ehci_resume(hcd, priv->reset_on_resume);
++	if (keep_power)
++		dev_info(dev, "CT1105 s2idle: EHCI lost_power=%d\n", lost_power);
+ 
+ 	pm_runtime_disable(dev);
+ 	pm_runtime_set_active(dev);
+--- a/drivers/usb/host/ohci-platform.c
++++ b/drivers/usb/host/ohci-platform.c
+@@ -31,6 +31,7 @@
+ #include <linux/usb/of.h>
+ 
+ #include "ohci.h"
++#include "ct1105-s2idle.h"
+ 
+ #define DRIVER_DESC "OHCI generic platform driver"
+ #define OHCI_MAX_CLKS 4
+@@ -278,7 +279,10 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	if (pdata->power_suspend)
++	if (pdata == &ohci_platform_defaults && ct1105_usb_keep_power(dev))
++		dev_info(dev, "CT1105 s2idle: retained OHCI clocks, wake=%d\n",
++			 do_wakeup);
++	else if (pdata->power_suspend)
+ 		pdata->power_suspend(pdev);
+ 
+ 	return ret;
+@@ -289,8 +293,9 @@
+ 	struct usb_hcd *hcd = dev_get_drvdata(dev);
+ 	struct usb_ohci_pdata *pdata = dev_get_platdata(dev);
+ 	struct platform_device *pdev = to_platform_device(dev);
+-
+-	if (pdata->power_on) {
++	bool keep_power = pdata == &ohci_platform_defaults && ct1105_usb_keep_power(dev);
++
++	if (!keep_power && pdata->power_on) {
+ 		int err = pdata->power_on(pdev);
+ 		if (err < 0)
+ 			return err;
+--- a/drivers/usb/host/xhci-histb.c
++++ b/drivers/usb/host/xhci-histb.c
+@@ -17,6 +17,7 @@
+ #include <linux/reset.h>
+ 
+ #include "xhci.h"
++#include "ct1105-s2idle.h"
+ 
+ #define GTXTHRCFG		0xc108
+ #define GRXTHRCFG		0xc10c
+@@ -347,6 +348,12 @@
+ 	int ret;
+ 
+ 	ret = xhci_suspend(xhci, device_may_wakeup(dev));
++	if (ct1105_usb_keep_power(dev)) {
++		if (!ret)
++			dev_info(dev, "CT1105 s2idle: retained xHC clocks and reset, wake=%d\n",
++				 device_may_wakeup(dev));
++		return ret;
++	}
+ 
+ 	if (!device_may_wakeup(dev))
+ 		xhci_histb_host_disable(histb);
+@@ -360,7 +367,7 @@
+ 	struct usb_hcd *hcd = histb->hcd;
+ 	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
+ 
+-	if (!device_may_wakeup(dev))
++	if (!ct1105_usb_keep_power(dev) && !device_may_wakeup(dev))
+ 		xhci_histb_host_enable(histb);
+ 
+ 	return xhci_resume(xhci, PMSG_RESUME);

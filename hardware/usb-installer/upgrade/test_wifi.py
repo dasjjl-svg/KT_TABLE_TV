@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 SOURCE = Path(__file__).with_name('wifi.sh')
-KERNEL = '#35-lcd-c03-qbs7-r7 SMP PREEMPT'
+KERNEL = '#51x1-ir4-lk3-cpu26ro SMP PREEMPT'
 ORIGINAL = '9c42a3cbf224e5c4436c2b20a92c334899273ecaeaf3f91238b80a9baf05cf93'
 ACTIVE = '7c56dcd14d94af52c9c6eef3c8fe77b390ea6153478c66c569900533d5511fc5'
 FACTORY = '9b050026b603eccf8eb24dbef068c7b7a47e43d545c72621666925a279715f12'

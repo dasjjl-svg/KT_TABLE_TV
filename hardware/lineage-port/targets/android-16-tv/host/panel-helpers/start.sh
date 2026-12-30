@@ -6,6 +6,13 @@ export PATH
 [ "$(id -u)" = 0 ] && [ "$(getprop ro.product.device)" = ct1105_sb_android16 ] || exit 1
 dir=/data/local/ct1105-panel
 [ "$(stat -c %u:%a "$dir")" = 0:755 ] || exit 1
+# CPU21 runs after the steady-state tuner. Keep panel helpers independent.
+cpu21="$dir/ct1105_cpu21.sh"
+if [ ! -L "$dir" ] && [ -f "$cpu21" ] && [ ! -L "$cpu21" ] &&
+    [ "$(stat -c %u:%g:%a "$cpu21")" = 0:0:755 ]; then
+    /system/bin/sh "$cpu21" </dev/null >/dev/null 2>&1 ||
+        log -t CT1105CPU21 "profile skipped rc=$?" || :
+fi
 home_uid="$(cmd package list packages -U --user 0 org.ct1105.homepanel.tv |
     sed -n 's/^package:org\.ct1105\.homepanel\.tv uid:\(1[0-9][0-9][0-9][0-9]\)$/\1/p')"
 case "$home_uid" in

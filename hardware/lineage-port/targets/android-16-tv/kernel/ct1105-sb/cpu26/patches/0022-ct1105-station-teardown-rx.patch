@@ -1,0 +1,72 @@
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -309,6 +309,9 @@
+ 	return ath10k_wmi_vdev_install_key(arvif->ar, &arg);
+ }
+ 
++static unsigned long ct1105_wmi_wait(struct ath10k *ar, struct completion *done,
++				     unsigned long limit, bool start);
++
+ static int ath10k_install_key(struct ath10k_vif *arvif,
+ 			      struct ieee80211_key_conf *key,
+ 			      enum set_key_cmd cmd,
+@@ -329,9 +332,21 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	time_left = wait_for_completion_timeout(&ar->install_key_done, 3 * HZ);
+-	if (time_left == 0)
++	/* Only an in-service station disabling an entry can use the
++	 * existing bounded CE2 checks. The firmware completion is the
++	 * only success condition. Keep the original three-second budget.
++	 */
++	if (cmd == DISABLE_KEY && arvif->vif &&
++	    arvif->vif->type == NL80211_IFTYPE_STATION)
++		time_left = ct1105_wmi_wait(ar, &ar->install_key_done, 3 * HZ, false);
++	else
++		time_left = wait_for_completion_timeout(&ar->install_key_done, 3 * HZ);
++	if (time_left == 0) {
++		dev_info_ratelimited(ar->dev,
++				     "ct1105: station response timeout disable=%u\n",
++				     (unsigned int)(cmd == DISABLE_KEY));
+ 		return -ETIMEDOUT;
++	}
+ 
+ 	return 0;
+ }
+@@ -1349,10 +1364,16 @@
+ 			queued = true;
+ 		}
+ 	}
+-	dev_info_ratelimited(ar->dev,
+-			     "ct1105: ctrl check start=%u left_j=%lu why=%d/%d ce=%#x/%#x poll=%u\n",
+-			     (unsigned int)start, ct1105_remaining(deadline),
+-			     why, why2, first, again, (unsigned int)queued);
++	if (done == &ar->install_key_done)
++		dev_info_ratelimited(ar->dev,
++				     "ct1105: teardown check left_j=%lu why=%d/%d ce=%#x/%#x poll=%u\n",
++				     ct1105_remaining(deadline),
++				     why, why2, first, again, (unsigned int)queued);
++	else
++		dev_info_ratelimited(ar->dev,
++				     "ct1105: ctrl check start=%u left_j=%lu why=%d/%d ce=%#x/%#x poll=%u\n",
++				     (unsigned int)start, ct1105_remaining(deadline),
++				     why, why2, first, again, (unsigned int)queued);
+ #if IS_BUILTIN(CONFIG_ATH10K_PCI)
+ 	if (why == 1 && !first && ct1105_wait_live(ar))
+ 		return ath10k_ct1105_ctrl_head(ar, done, deadline);
+@@ -1388,8 +1409,12 @@
+ #if IS_BUILTIN(CONFIG_ATH10K_PCI)
+ 	ath10k_ct1105_ctrl_end(ar);
+ #endif
+-	dev_info_ratelimited(ar->dev, "ct1105: ctrl start=%u completed=%u\n",
+-			     (unsigned int)start, (unsigned int)!!left);
++	if (done == &ar->install_key_done)
++		dev_info_ratelimited(ar->dev, "ct1105: teardown completed=%u\n",
++				     (unsigned int)!!left);
++	else
++		dev_info_ratelimited(ar->dev, "ct1105: ctrl start=%u completed=%u\n",
++				     (unsigned int)start, (unsigned int)!!left);
+ 	return left;
+ }
+ 

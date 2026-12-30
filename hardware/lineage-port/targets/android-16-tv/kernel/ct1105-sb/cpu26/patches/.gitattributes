@@ -1,0 +1,2 @@
+# Preserve context spaces and kernel tabs in unified diffs.
+*.patch -whitespace

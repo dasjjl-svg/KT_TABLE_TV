@@ -1,0 +1,85 @@
+--- a/drivers/soc/hisilicon/hisi_ct1105_usb_init.c
++++ b/drivers/soc/hisilicon/hisi_ct1105_usb_init.c
+@@ -753,6 +753,7 @@
+ 
+ enum panel_phase {
+ 	PANEL_POLLING,
++	PANEL_S2IDLE,
+ 	PANEL_DRAINED,
+ 	PANEL_PAUSED,
+ 	PANEL_CLAIMED,
+@@ -896,12 +897,20 @@
+ 	unsigned long flags;
+ 	int scl, sda;
+ 
+-	if (pm_suspend_target_state != PM_SUSPEND_MEM)
++	if (pm_suspend_target_state != PM_SUSPEND_MEM &&
++	    pm_suspend_target_state != PM_SUSPEND_TO_IDLE)
+ 		return 0;
+ 	if (st->phase != PANEL_POLLING)
+ 		return -EBUSY;
+ 
+ 	disable_delayed_work_sync(&st->work);
++	/* S2idle keeps Linux ownership. Wait through STOP and suppress all
++	 * polling until every GPIO controller has finished its resume.
++	 */
++	if (pm_suspend_target_state == PM_SUSPEND_TO_IDLE) {
++		st->phase = PANEL_S2IDLE;
++		return 0;
++	}
+ 	if (!panel_supported(st))
+ 		goto unsafe;
+ 	/* Release both lines. This also clears the logical output flag used
+@@ -1032,6 +1041,13 @@
+ 	struct ct1105_keys_state *st = dev_get_drvdata(dev);
+ 	unsigned long flags;
+ 
++	/* A failed or cancelled transition also calls complete(). */
++	if (st->phase == PANEL_S2IDLE) {
++		st->phase = PANEL_POLLING;
++		enable_delayed_work(&st->work);
++		schedule_delayed_work(&st->work, 0);
++		return;
++	}
+ 	raw_spin_lock_irqsave(&panel_owner_lock, flags);
+ 	if (panel_owner != st) {
+ 		raw_spin_unlock_irqrestore(&panel_owner_lock, flags);
+--- a/drivers/media/rc/ir-hix5hd2.c
++++ b/drivers/media/rc/ir-hix5hd2.c
+@@ -542,6 +542,12 @@
+ 
+ 	if (ct_ir_blocked(priv))
+ 		return -EBUSY;
++	/* No MCU handoff in s2idle. Keep the existing clock reference and
++	 * receiver state across both normal and aborted transitions. The PM
++	 * core handles system IRQ masking while the receiver stays powered.
++	 */
++	if (priv->ct1105 && pm_suspend_target_state == PM_SUSPEND_TO_IDLE)
++		return 0;
+ 	if (priv->ct1105 && pm_suspend_target_state == PM_SUSPEND_MEM)
+ 		return ct_ir_pause(priv);
+ 
+@@ -556,6 +562,8 @@
+ 	struct hix5hd2_ir_priv *priv = dev_get_drvdata(dev);
+ 	int ret;
+ 
++	if (priv->ct1105 && pm_suspend_target_state == PM_SUSPEND_TO_IDLE)
++		return ct_ir_blocked(priv) ? -EBUSY : 0;
+ 	if (ct_ir_blocked(priv)) {
+ 		int state;
+ 
+--- a/drivers/gpio/gpio-pl061.c
++++ b/drivers/gpio/gpio-pl061.c
+@@ -389,6 +389,12 @@
+ 	pl061->csave_regs.gpio_iev = readb(pl061->base + GPIOIEV);
+ 	pl061->csave_regs.gpio_ie = readb(pl061->base + GPIOIE);
+ 	pl061->ct1105_deep = pl061->ct1105_panel && pm_suspend_target_state == PM_SUSPEND_MEM;
++	/* The panel worker is drained. Never save an output for replay
++	 * on the two open-drain lines or the panel interrupt in s2idle.
++	 */
++	if (pl061->ct1105_panel && pm_suspend_target_state == PM_SUSPEND_TO_IDLE &&
++	    (pl061->csave_regs.gpio_dir & 7))
++		return -EBUSY;
+ 	if (pl061->ct1105_deep && ((pl061->csave_regs.gpio_dir |
+ 				    pl061->csave_regs.gpio_ie) & 7)) {
+ 		pl061->ct1105_deep = false;

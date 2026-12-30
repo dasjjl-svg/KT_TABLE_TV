@@ -1,0 +1,190 @@
+--- a/drivers/soc/hisilicon/hisi_ct1105_vdec.c
++++ b/drivers/soc/hisilicon/hisi_ct1105_vdec.c
+@@ -37,8 +37,10 @@
+ #include <linux/of.h>
+ #include <linux/of_reserved_mem.h>
+ #include <linux/platform_device.h>
++#include <linux/rwsem.h>
+ #include <linux/scatterlist.h>
+ #include <linux/slab.h>
++#include <linux/suspend.h>
+ #include <linux/types.h>
+ #include <linux/uaccess.h>
+ 
+@@ -341,6 +343,11 @@
+ 	unsigned int active_contexts;
+ 	bool needs_reset;
+ 	struct ct1105_vdec_stall stall;
++	/* io_gate -> ctx_lock -> hw_lock. The IRQ takes none of these. */
++	struct rw_semaphore io_gate;
++	bool deep_suspended;
++	bool idle_confirmed;
++	bool deep_fault; /* Inhibit deep sleep until reprobe, not R7 recovery. */
+ 	struct miscdevice misc;
+ };
+ 
+@@ -444,8 +451,10 @@
+ 	u32 crg30 = readl(vdec->crg + PERI_CRG30);
+ 	unsigned int i;
+ 
+-	if (!(crg30 & CRG30_VDH_CKEN))
++	if (!(crg30 & CRG30_VDH_CKEN)) {
++		vdec->deep_fault = true;
+ 		return -EIO;
++	}
+ 
+ 	crg30 = (crg30 & ~CRG30_VDH_CLK_SEL_MASK) | CRG30_VDH_CLK_SEL_SAFE;
+ 	writel(crg30, vdec->crg + PERI_CRG30);
+@@ -461,8 +470,10 @@
+ 
+ 	/* The caller gates the engine on failure. Keep reset asserted and
+ 	 * do not program the decoder until the controller acknowledges. */
+-	if (i == 1000U)
++	if (i == 1000U) {
++		vdec->deep_fault = true;
+ 		return -ETIMEDOUT;
++	}
+ 
+ 	crg30 &= ~CRG30_VDH_ALL_SRST_REQ;
+ 	writel(crg30, vdec->crg + PERI_CRG30);
+@@ -545,8 +556,12 @@
+ 	vdec->needs_reset = true;
+ 	writel((crg30 & ~clocks) | resets, vdec->crg + PERI_CRG30);
+ 	udelay(30);
+-	if ((readl(vdec->crg + PERI_CRG30) & (clocks | resets)) != resets)
++	if ((readl(vdec->crg + PERI_CRG30) & (clocks | resets)) != resets) {
++		vdec->deep_fault = true;
+ 		dev_err_ratelimited(vdec->dev, "VDH clock gate unconfirmed\n");
++	}
++	vdec->idle_confirmed = !vdec->deep_fault && !vdec->active_contexts &&
++		!vdec->stall.halmem && !vdec->stall.large && !vdec->stall.count;
+ }
+ 
+ static int ct1105_vdec_start_locked(struct ct1105_vdec_dev *vdec)
+@@ -557,6 +572,7 @@
+ 	if (vdec->active_contexts && !vdec->needs_reset)
+ 		return 0;
+ 
++	vdec->idle_confirmed = false;
+ 	crg30 = readl(vdec->crg + PERI_CRG30);
+ 	crg30 = (crg30 & ~CRG30_OPEN_CLEAR_MASK) | CRG30_VDH_CKEN;
+ 	writel(crg30, vdec->crg + PERI_CRG30);
+@@ -608,6 +624,7 @@
+ 	struct ct1105_vdec_dev *vdec = ctx->vdec;
+ 	int ret = ct1105_vdec_glb_reset_locked(vdec);
+ 
++	vdec->deep_fault = true;
+ 	if (!ret)
+ 		return -ETIMEDOUT;
+ 	dev_err_ratelimited(vdec->dev, "VDH frame timed out, reset failed: %d\n", ret);
+@@ -1765,6 +1782,7 @@
+ 
+ 	(void)inode;
+ 
++	down_read(&vdec->io_gate);
+ 	if (ctx->hw_acquired) {
+ 		mutex_lock(&vdec->hw_lock);
+ 		ct1105_vdec_power_off_locked(vdec);
+@@ -1779,11 +1797,12 @@
+ 		dma_free_coherent(vdec->dev, HALMEM_TOTAL_BYTES,
+ 				  ctx->halmem_virt, ctx->halmem_phys);
+ 	}
++	up_read(&vdec->io_gate);
+ 	kfree(ctx);
+ 	return 0;
+ }
+ 
+-static long ct1105_vdec_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
++static long ct1105_vdec_do_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ {
+ 	struct ct1105_vdec_ctx *ctx = filp->private_data;
+ 	struct ct1105_vdec_dev *vdec = ctx->vdec;
+@@ -1946,6 +1965,18 @@
+ 	}
+ }
+ 
++static long ct1105_vdec_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
++{
++	struct ct1105_vdec_ctx *ctx = filp->private_data;
++	struct ct1105_vdec_dev *vdec = ctx->vdec;
++	long ret;
++
++	down_read(&vdec->io_gate);
++	ret = vdec->deep_suspended ? -EBUSY : ct1105_vdec_do_ioctl(filp, cmd, arg);
++	up_read(&vdec->io_gate);
++	return ret;
++}
++
+ static const struct file_operations ct1105_vdec_fops = {
+ 	.owner = THIS_MODULE,
+ 	.open = ct1105_vdec_open,
+@@ -1965,6 +1996,7 @@
+ 		return -ENOMEM;
+ 
+ 	vdec->dev = dev;
++	init_rwsem(&vdec->io_gate);
+ 	mutex_init(&vdec->hw_lock);
+ 	init_completion(&vdec->irq_done);
+ 
+@@ -2017,6 +2049,53 @@
+ 	misc_deregister(&vdec->misc);
+ 	of_reserved_mem_device_release(&pdev->dev);
+ }
++
++/*
++ * Require a confirmed final close since probe or the previous deep attempt.
++ * A clean R7 clock gate leaves needs_reset set for the next cold start.
++ */
++static int ct1105_vdec_suspend(struct device *dev)
++{
++	struct ct1105_vdec_dev *vdec = dev_get_drvdata(dev);
++	int ret = 0;
++
++	if (pm_suspend_target_state != PM_SUSPEND_MEM)
++		return 0;
++	if (!down_write_trylock(&vdec->io_gate))
++		return -EBUSY;
++	if (vdec->deep_fault)
++		ret = -EIO;
++	else if (vdec->active_contexts || !vdec->idle_confirmed ||
++		 !vdec->needs_reset || vdec->deep_suspended ||
++		 vdec->stall.halmem || vdec->stall.large || vdec->stall.count)
++		ret = -EBUSY;
++	else {
++		/* IRQF_NO_AUTOEN. Only wait_locked changes the disable depth. */
++		synchronize_irq(vdec->irq);
++		vdec->idle_confirmed = false;
++		vdec->deep_suspended = true;
++	}
++	up_write(&vdec->io_gate);
++	return ret;
++}
++
++static int ct1105_vdec_resume(struct device *dev)
++{
++	struct ct1105_vdec_dev *vdec = dev_get_drvdata(dev);
++
++	if (pm_suspend_target_state != PM_SUSPEND_MEM)
++		return 0;
++	/* Also used on rollback. Keep the IRQ disabled and require cold reset. */
++	down_write(&vdec->io_gate);
++	vdec->deep_suspended = false;
++	up_write(&vdec->io_gate);
++	return 0;
++}
++
++static const struct dev_pm_ops ct1105_vdec_pm = {
++	.suspend = ct1105_vdec_suspend,
++	.resume = ct1105_vdec_resume,
++};
+ 
+ static const struct of_device_id ct1105_vdec_of_match[] = {
+ 	{ .compatible = "hisilicon,hi3798cv200-vdec" },
+@@ -2030,6 +2109,7 @@
+ 	.driver = {
+ 		.name = DRIVER_NAME,
+ 		.of_match_table = ct1105_vdec_of_match,
++		.pm = pm_sleep_ptr(&ct1105_vdec_pm),
+ 	},
+ };
+ module_platform_driver(ct1105_vdec_driver);

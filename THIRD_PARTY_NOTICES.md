@@ -1,3 +1,8 @@
+## USB v1.1.5 · CT1105-SB 및 CT1105-LW
+
+- 공통 LineageOS 제품과 기존 사용자 공간을 유지하고 CPU26 잠금 커널과 부팅 정책을 통합했습니다. [커널 변경과 빌드 설정](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26), [정책](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.5/hardware/lineage-port/targets/android-16-tv/host/panel-helpers), [설치 도구](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.5/tools/usb-oneclick)를 공개합니다. 커널은 각 파일의 GPL 고지를 따릅니다.
+- PC용 USB 준비 도구는 Go 표준 라이브러리를 사용합니다. Go 라이선스는 [GO-LICENSE](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.5/tools/usb-oneclick/GO-LICENSE)에 보존했습니다. 설치 화면은 기존 Noto Sans CJK 글꼴의 일부를 사용합니다.
+
 ## USB v1.1.4
 
 - 통합 커널(`#35-lcd-c03-qbs7-r7`)에 C01 다중 해상도·C03 변종 스트림 VDEC 드라이버, QBS fix7 오디오 드라이버, R7 디코더 복구를 반영했습니다. [커널 변경분](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.4/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd)과 [Codec2 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.4/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/tools), [패널·적외선 도우미](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.4/hardware/lineage-port/targets/android-16-tv/host/panel-helpers)는 각 파일의 라이선스 표기를 따릅니다.

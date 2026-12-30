@@ -1,0 +1,351 @@
+--- a/drivers/soc/hisilicon/ct1105_hdmi.h
++++ b/drivers/soc/hisilicon/ct1105_hdmi.h
+@@ -24,5 +24,7 @@
+ struct device;
+ int ct_hdmi_register(struct device *dev, void *data, int (*resize)(void *, bool));
+ void ct_hdmi_unregister(struct device *dev);
++int ct_hdmi_deep_hold(struct device *dev, bool hold);
++bool ct_hdmi_deep_ready(struct device *dev);
+ #endif
+ #endif
+--- a/drivers/soc/hisilicon/ct1105_hdmi.c
++++ b/drivers/soc/hisilicon/ct1105_hdmi.c
+@@ -27,7 +27,7 @@
+ 	u8 edid[CT_HDMI_EDID_MAX];
+ 	unsigned long expire, heartbeat;
+ 	u32 sequence;
+-	bool restoring;
++	bool restoring, deep_held;
+ };
+ 
+ static DEFINE_MUTEX(output_lock);
+@@ -68,7 +68,7 @@
+ static void ct_check_link(struct work_struct *work)
+ {
+ 	mutex_lock(&output_lock);
+-	if (output) {
++	if (output && !output->deep_held) {
+ 		if (output->restoring)
+ 			ct_lcd(output, -EIO);
+ 		else
+@@ -157,7 +157,7 @@
+ 		return -EFAULT;
+ 	mutex_lock(&output_lock);
+ 	if (output && owner == file)
+-		ret = ct_command(output, cmd, value, &result);
++		ret = output->deep_held ? -EBUSY : ct_command(output, cmd, value, &result);
+ 	mutex_unlock(&output_lock);
+ 	if (!ret && cmd == CT_HDMI_STATUS && copy_to_user(ptr, &result, sizeof(result)))
+ 		return -EFAULT;
+@@ -183,7 +183,7 @@
+ {
+ 	mutex_lock(&output_lock);
+ 	if (file == owner) {
+-		if (output && (output->state.vic || output->restoring))
++		if (output && !output->deep_held && (output->state.vic || output->restoring))
+ 			ct_lcd(output, 0);
+ 		owner = NULL;
+ 	}
+@@ -237,6 +237,43 @@
+ 	return ret;
+ }
+ 
++/* No routing, timing or EDID changes during a system sleep transition. */
++static bool ct_deep_lcd(struct device *dev)
++{
++	return output && dev == ct_control.parent &&
++	       !output->state.vic && !output->state.trial && !output->restoring &&
++	       !output->timing.scaled && output->timing.vic == 16 &&
++	       ctm_clocks(&output->timing) && ct_link_hpd(&output->link, false) &&
++	       ctm_locked(&output->timing, &ct_timings[0]);
++}
++
++int ct_hdmi_deep_hold(struct device *dev, bool hold)
++{
++	int ret = 0;
++
++	mutex_lock(&output_lock);
++	if (!output || dev != ct_control.parent)
++		ret = -ENODEV;
++	else if (hold && (output->deep_held || !ct_deep_lcd(dev)))
++		ret = -EBUSY;
++	else
++		output->deep_held = hold;
++	mutex_unlock(&output_lock);
++	if (!ret && hold)
++		cancel_delayed_work_sync(&watchdog);
++	return ret;
++}
++
++bool ct_hdmi_deep_ready(struct device *dev)
++{
++	bool ready;
++
++	mutex_lock(&output_lock);
++	ready = output && output->deep_held && ct_deep_lcd(dev);
++	mutex_unlock(&output_lock);
++	return ready;
++}
++
+ void ct_hdmi_unregister(struct device *dev)
+ {
+ 	mutex_lock(&output_lock);
+--- a/drivers/soc/hisilicon/drm_ct1105_vdp.c
++++ b/drivers/soc/hisilicon/drm_ct1105_vdp.c
+@@ -49,6 +49,7 @@
+ #include <linux/of_reserved_mem.h>
+ #include <linux/platform_device.h>
+ #include <linux/spinlock.h>
++#include <linux/suspend.h>
+ #include <linux/types.h>
+ 
+ #include <drm/drm_atomic.h>
+@@ -413,6 +414,10 @@
+ 
+ 	spinlock_t reg_lock;
+ 	bool dhd0_hw_active;
++	bool deep_blocked, deep_quiet;
++	struct task_struct *deep_owner;
++	struct drm_atomic_state *deep_state;
++	void __iomem *deep_crg;
+ 	bool vblank_enabled;
+ 	struct ct1105_vblank_clock vblank_clock;
+ 	struct hrtimer vblank_timer;
+@@ -1487,6 +1492,10 @@
+ 
+ 	mutex_lock(&ct1105_pq_lock);
+ 	vdp = ct1105_pq_vdp;
++	if (vdp && vdp->deep_blocked) {
++		mutex_unlock(&ct1105_pq_lock);
++		return -EBUSY;
++	}
+ 	if (!vdp || !vdp->dhd0_hw_active) {
+ 		mutex_unlock(&ct1105_pq_lock);
+ 		return -ENODEV;
+@@ -2068,7 +2077,7 @@
+ 	u32 sta;
+ 	bool handle = false;
+ 
+-	if (!vdp->dhd0_hw_active)
++	if (READ_ONCE(vdp->deep_quiet) || !vdp->dhd0_hw_active)
+ 		return IRQ_NONE;
+ 
+ 	sta = readl(vdp->regs + VDP_INTSTA);
+@@ -2094,6 +2103,10 @@
+ 	unsigned long flags;
+ 
+ 	spin_lock_irqsave(&vdp->reg_lock, flags);
++	if (vdp->deep_quiet) {
++		spin_unlock_irqrestore(&vdp->reg_lock, flags);
++		return -EBUSY;
++	}
+ 	vdp->vblank_clock.last_irq_ns = 0;
+ 	vdp->vblank_enabled = true;
+ 	if (vdp->dhd0_hw_active && vdp->irq > 0) {
+@@ -2117,7 +2130,7 @@
+ 
+ 	spin_lock_irqsave(&vdp->reg_lock, flags);
+ 	vdp->vblank_enabled = false;
+-	if (vdp->dhd0_hw_active && vdp->irq > 0) {
++	if (!vdp->deep_quiet && vdp->dhd0_hw_active && vdp->irq > 0) {
+ 		writel(readl(vdp->regs + VDP_INTMSK) & ~VDP_INT_DHD0_MASK,
+ 		       vdp->regs + VDP_INTMSK);
+ 	}
+@@ -2313,10 +2326,21 @@
+ 	.minor			= DRIVER_MINOR,
+ };
+ 
++/* Only allow the synchronous DRM sleep helper through the commit gate. */
++static int ct1105_vdp_commit(struct drm_device *drm, struct drm_atomic_state *state,
++			     bool nonblock)
++{
++	struct ct1105_vdp_device *vdp = to_ct1105_vdp(drm);
++
++	if (READ_ONCE(vdp->deep_blocked) && READ_ONCE(vdp->deep_owner) != current)
++		return -EBUSY;
++	return drm_atomic_helper_commit(drm, state, nonblock);
++}
++
+ static const struct drm_mode_config_funcs ct1105_vdp_mode_config_funcs = {
+ 	.fb_create	= drm_gem_fb_create,
+ 	.atomic_check	= drm_atomic_helper_check,
+-	.atomic_commit	= drm_atomic_helper_commit,
++	.atomic_commit	= ct1105_vdp_commit,
+ };
+ 
+ /*
+@@ -2581,6 +2605,10 @@
+ 
+ 	vblanks = drm_crtc_vblank_count(&vdp->crtc);
+ 	spin_lock_irqsave(&vdp->reg_lock, flags);
++	if (vdp->deep_blocked) {
++		spin_unlock_irqrestore(&vdp->reg_lock, flags);
++		return -EBUSY;
++	}
+ 	irq_ns = vdp->vblank_clock.last_irq_ns;
+ 	sw = vdp->v0_enabled;
+ 	dirty = vdp->v0_dirty;
+@@ -2644,6 +2672,10 @@
+ 		return -ENODEV;
+ 
+ 	spin_lock_irqsave(&vdp->reg_lock, flags);
++	if (vdp->deep_blocked) {
++		spin_unlock_irqrestore(&vdp->reg_lock, flags);
++		return -EBUSY;
++	}
+ 	ct1105_vdp_ensure_pq_init(vdp);
+ 	pq = vdp->pq;
+ 	pq.flags = ct1105_vdp_pq_status_flags(vdp);
+@@ -2717,7 +2749,7 @@
+ 	 * (matching stock DISP_ResetCRG @ 0xa0610c0c) before touching 0x3400+.
+ 	 */
+ 	{
+-		void __iomem *crg = ioremap(HISI_PERI_CRG_BASE, HISI_PERI_CRG_SIZE);
++		void __iomem *crg = devm_ioremap(dev, HISI_PERI_CRG_BASE, HISI_PERI_CRG_SIZE);
+ 
+ 		if (crg) {
+ 			u32 crg211 = readl(crg + PERI_CRG211_OFFSET);
+@@ -2730,7 +2762,7 @@
+ 			}
+ 			dev_info(dev, "VDP PERI_CRG211: 0x%08x -> 0x%08x\n",
+ 				 crg211, readl(crg + PERI_CRG211_OFFSET));
+-			iounmap(crg);
++			vdp->deep_crg = crg;
+ 		}
+ 	}
+ 
+@@ -2893,6 +2925,124 @@
+ 	of_reserved_mem_device_release(&pdev->dev);
+ }
+ 
++#ifdef CT1105_HDMI_INTEGRATED
++/* Check existing clock dependencies before accessing any VDP surface. */
++static bool ct1105_vdp_lcd_ready(struct ct1105_vdp_device *vdp)
++{
++	u32 mask = PERI_CRG211_VDP_CLKS_EN | PERI_CRG211_VDP_HDR_SRST;
++
++	return vdp->deep_crg && vdp->dhd0_hw_active &&
++	       (readl(vdp->deep_crg + PERI_CRG211_OFFSET) & mask) == PERI_CRG211_VDP_CLKS_EN &&
++	       ct_hdmi_deep_ready(vdp->dev) &&
++	       (readl(vdp->regs + VDP_DHD0_CTRL) & DHD0_CTRL_INTF_EN);
++}
++
++static void ct1105_vdp_deep_gate(struct ct1105_vdp_device *vdp, bool block)
++{
++	unsigned long flags;
++
++	mutex_lock(&ct1105_pq_lock);
++	spin_lock_irqsave(&vdp->reg_lock, flags);
++	WRITE_ONCE(vdp->deep_blocked, block);
++	spin_unlock_irqrestore(&vdp->reg_lock, flags);
++	mutex_unlock(&ct1105_pq_lock);
++}
++
++/* No locks held here. A failed restore leaves display operations blocked. */
++static int ct1105_vdp_resume(struct device *dev)
++{
++	struct ct1105_vdp_device *vdp = dev_get_drvdata(dev);
++	struct drm_atomic_state *state = vdp->deep_state;
++	unsigned long flags;
++	int ret;
++
++	if (!state)
++		return 0;
++	vdp->deep_state = NULL;
++	if (!ct1105_vdp_lcd_ready(vdp)) {
++		drm_atomic_state_put(state);
++		return -EIO;
++	}
++	spin_lock_irqsave(&vdp->reg_lock, flags);
++	WRITE_ONCE(vdp->deep_quiet, false);
++	spin_unlock_irqrestore(&vdp->reg_lock, flags);
++	WRITE_ONCE(vdp->deep_owner, current);
++	ret = drm_atomic_helper_resume(&vdp->drm, state);
++	WRITE_ONCE(vdp->deep_owner, NULL);
++	if (ret)
++		return ret;
++	ct1105_vdp_deep_gate(vdp, false);
++	return ct_hdmi_deep_hold(dev, false);
++}
++
++static int ct1105_vdp_suspend(struct device *dev)
++{
++	struct ct1105_vdp_device *vdp = dev_get_drvdata(dev);
++	struct drm_modeset_acquire_ctx ctx;
++	struct drm_atomic_state *state;
++	struct drm_device *drm = &vdp->drm;
++	unsigned long flags;
++	bool off;
++	int ret;
++
++	if (pm_suspend_target_state != PM_SUSPEND_MEM)
++		return 0;
++	if (!vdp->hdmi_registered || vdp->deep_blocked)
++		return -EBUSY;
++	ret = ct_hdmi_deep_hold(dev, true);
++	if (ret)
++		return ret;
++	ct1105_vdp_deep_gate(vdp, true);
++	if (vdp->hd720 || !ct1105_vdp_lcd_ready(vdp)) {
++		ret = -EBUSY;
++		goto release;
++	}
++
++	/* Drain any commit that crossed the gate. Reject firmware-only scanout. */
++	DRM_MODESET_LOCK_ALL_BEGIN(drm, ctx, 0, ret);
++	if (!vdp->crtc.state->active || !vdp->crtc.state->commit)
++		ret = -EBUSY;
++	else
++		ret = drm_crtc_commit_wait(vdp->crtc.state->commit);
++	DRM_MODESET_LOCK_ALL_END(drm, ctx, ret);
++	if (ret)
++		goto release;
++	WRITE_ONCE(vdp->deep_owner, current);
++	state = drm_atomic_helper_suspend(drm);
++	WRITE_ONCE(vdp->deep_owner, NULL);
++	if (IS_ERR(state)) {
++		ret = PTR_ERR(state);
++		goto release;
++	}
++
++	vdp->deep_state = state;
++	hrtimer_cancel(&vdp->vblank_timer);
++	spin_lock_irqsave(&vdp->reg_lock, flags);
++	/* Surface control readback cannot establish bus-level DMA idle. */
++	off = !vdp->g0_enabled && !vdp->v0_enabled &&
++	      !vdp->g0_dirty && !vdp->v0_dirty && !vdp->vblank_enabled &&
++	      !(readl(vdp->regs + VDP_G0_CTRL) & G0_CTRL_SURFACE_EN) &&
++	      !(readl(vdp->regs + VDP_V0_CTRL) & V0_CTRL_SURFACE_EN);
++	WRITE_ONCE(vdp->deep_quiet, true);
++	spin_unlock_irqrestore(&vdp->reg_lock, flags);
++	if (vdp->irq > 0)
++		synchronize_irq(vdp->irq);
++	if (off && ct_hdmi_deep_ready(dev))
++		return 0;
++	ret = ct1105_vdp_resume(dev);
++	return ret ?: -EBUSY;
++release:
++	ct1105_vdp_deep_gate(vdp, false);
++	ct_hdmi_deep_hold(dev, false);
++	return ret;
++}
++
++static const struct dev_pm_ops ct1105_vdp_pm = {
++	.suspend = ct1105_vdp_suspend,
++	.resume = ct1105_vdp_resume,
++};
++#endif
++
+ static const struct of_device_id ct1105_vdp_of_match[] = {
+ 	{ .compatible = "hisilicon,hi3798cv200-vdp" },
+ 	{ /* sentinel */ }
+@@ -2905,6 +3055,9 @@
+ 	.driver		= {
+ 		.name		= DRIVER_NAME,
+ 		.of_match_table	= ct1105_vdp_of_match,
++#ifdef CT1105_HDMI_INTEGRATED
++		.pm		= pm_sleep_ptr(&ct1105_vdp_pm),
++#endif
+ 	},
+ };
+ /*

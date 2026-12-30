@@ -1,0 +1,66 @@
+--- a/drivers/gpio/gpio-pl061.c
++++ b/drivers/gpio/gpio-pl061.c
+@@ -9,6 +9,9 @@
+  * Data sheet: ARM DDI 0190B, September 2000
+  */
+ #include <linux/amba/bus.h>
++#include <linux/ct1105_pmoc_panel.h>
++#include <linux/of.h>
++#include <linux/suspend.h>
+ #include <linux/bitops.h>
+ #include <linux/device.h>
+ #include <linux/errno.h>
+@@ -57,6 +60,8 @@
+ 
+ #ifdef CONFIG_PM
+ 	struct pl061_context_save_regs csave_regs;
++	bool ct1105_panel;
++	bool ct1105_deep;
+ #endif
+ };
+ 
+@@ -359,6 +364,12 @@
+ 	if (ret)
+ 		return ret;
+ 
++#ifdef CONFIG_PM
++	pl061->ct1105_panel = adev->res.start == 0xf8004000 &&
++		resource_size(&adev->res) == 0x1000 &&
++		of_machine_is_compatible("kaonmedia,ct1105-sb") &&
++		of_machine_is_compatible("hisilicon,hi3798cv200");
++#endif
+ 	amba_set_drvdata(adev, pl061);
+ 	dev_info(dev, "PL061 GPIO chip registered\n");
+ 
+@@ -377,6 +388,12 @@
+ 	pl061->csave_regs.gpio_ibe = readb(pl061->base + GPIOIBE);
+ 	pl061->csave_regs.gpio_iev = readb(pl061->base + GPIOIEV);
+ 	pl061->csave_regs.gpio_ie = readb(pl061->base + GPIOIE);
++	pl061->ct1105_deep = pl061->ct1105_panel && pm_suspend_target_state == PM_SUSPEND_MEM;
++	if (pl061->ct1105_deep && ((pl061->csave_regs.gpio_dir |
++				    pl061->csave_regs.gpio_ie) & 7)) {
++		pl061->ct1105_deep = false;
++		return -EBUSY;
++	}
+ 
+ 	for (offset = 0; offset < PL061_GPIO_NR; offset++) {
+ 		if (pl061->csave_regs.gpio_dir & (BIT(offset)))
+@@ -392,7 +409,17 @@
+ 	struct pl061 *pl061 = dev_get_drvdata(dev);
+ 	int offset;
+ 
+-	for (offset = 0; offset < PL061_GPIO_NR; offset++) {
++	/* Leave the entire bank untouched on an uncertain handback. Do not
++	 * replay direction or data for the three open-drain/input lines.
++	 */
++	if (pl061->ct1105_deep) {
++		bool inputs = !((pl061->csave_regs.gpio_dir |
++				 pl061->csave_regs.gpio_ie) & 7);
++
++		if (ct1105_panel_pl061_gate(inputs))
++			return -EBUSY;
++	}
++	for (offset = pl061->ct1105_deep ? 3 : 0; offset < PL061_GPIO_NR; offset++) {
+ 		if (pl061->csave_regs.gpio_dir & (BIT(offset)))
+ 			pl061_direction_output(&pl061->gc, offset,
+ 					pl061->csave_regs.gpio_data &

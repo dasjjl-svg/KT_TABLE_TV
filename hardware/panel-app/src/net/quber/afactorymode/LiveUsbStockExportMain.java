@@ -32,7 +32,7 @@ public final class LiveUsbStockExportMain {
                 reason = "helper_args_invalid";
             } else if (callerUid != 0) {
                 reason = "helper_uid_invalid";
-            } else if (!"CT1105_SB".equals(Build.MODEL)) {
+            } else if (!UsbInstallerModels.supports(Build.MODEL)) {
                 reason = "unsupported_device_model";
             } else {
                 JSONObject exported = performExport();

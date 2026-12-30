@@ -1,8 +1,8 @@
-# KT Table TV (CT1105-SB) one-click tool launcher for Windows 10/11 x64.
+# KT Table TV (CT1105-SB / CT1105-LW) one-click tool launcher for Windows 10/11 x64.
 #
 #   irm https://github.com/dasjjl-svg/KT_TABLE_TV/releases/latest/download/KT-TableTV.ps1 | iex
 #
-# Downloads the standalone one-click executable from the latest release, checks its SHA-256
+# Downloads the standalone one-click executable from v1.1.5, checks its SHA-256
 # and starts it. This launcher only downloads and runs: it does not touch any disk and does
 # not elevate. The executable asks before it writes to a USB drive.
 # ASCII source with JSON-escaped Korean strings for Windows PowerShell 5.1 over HTTP.
@@ -14,8 +14,7 @@
     Set-StrictMode -Version 2.0
     $ErrorActionPreference = 'Stop'
     $RepoUrl = 'https://github.com/dasjjl-svg/KT_TABLE_TV'
-    # Used when the latest release carries no executable. Raise it when publishing one under a new tag.
-    $FallbackTag = 'v0.33-liveusb'
+    $ReleaseTag = 'v1.1.5'
     $Asset = 'KT-TableTV-OneClick-Windows-x64.exe'
     $Words = ConvertFrom-Json -InputObject @'
 {
@@ -60,7 +59,7 @@
 
     if ($env:CT1105_RELEASE_BASE_URL) { $bases = @($env:CT1105_RELEASE_BASE_URL) }
     elseif ($env:CT1105_RELEASE_TAG) { $bases = @("$RepoUrl/releases/download/$($env:CT1105_RELEASE_TAG)") }
-    else { $bases = @("$RepoUrl/releases/latest/download", "$RepoUrl/releases/download/$FallbackTag") }
+    else { $bases = @("$RepoUrl/releases/download/$ReleaseTag") }
     $base = $null
     foreach ($candidate in $bases) {
         if (Get-Ct1105File "$candidate/$Asset.sha256" $shaFile) { $base = $candidate; break }

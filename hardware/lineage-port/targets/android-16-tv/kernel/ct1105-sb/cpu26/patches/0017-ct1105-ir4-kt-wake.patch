@@ -1,0 +1,455 @@
+--- a/include/linux/ct1105_timer3.h
++++ b/include/linux/ct1105_timer3.h
+@@ -3,4 +3,10 @@
+ #define _LINUX_CT1105_TIMER3_H
+ /* Private built-in diagnostic. No module export, no selectable sleep state. */
+ int ct1105_s2idle_timer3(void);
++int ct1105_s2idle_ir4(void);
++bool ct1105_ir4_present(void);
++bool ct1105_ir4_requested(void);
++bool ct1105_ir4_accepting(void);
++void ct1105_ir4_ready(bool ready);
++void ct1105_ir4_event(bool overflow, bool matched);
+ #endif
+--- a/drivers/media/rc/ir-hix5hd2.c
++++ b/drivers/media/rc/ir-hix5hd2.c
+@@ -6,6 +6,7 @@
+ 
+ #include <linux/atomic.h>
+ #include <linux/clk.h>
++#include <linux/ct1105_timer3.h>
+ #include <linux/ct1105_pmoc_ir.h>
+ #include <linux/irq.h>
+ #include <linux/of_address.h>
+@@ -96,6 +97,7 @@
+ 	unsigned long		rate;
+ 	const struct hix5hd2_soc_data *socdata;
+ 	bool ct1105;
++	bool ct4_capture, ct4_masked;
+ };
+ 
+ /* The single controller is exclusively reserved by platform_ioremap_resource.
+@@ -271,6 +273,96 @@
+ 		hix5hd2_ir_clk_enable(priv, false);
+ }
+ 
++/* Raw symbols in units of 10 us, low 16 bits mark, high 16 bits gap.
++ * CT1105-SB extended NEC 39 15 00 ff, each octet least significant bit first.
++ * Ignore repeats, passive power, other addresses, broken frames and overflow.
++ * The receiver may issue TIMEOUT with the last data bit and omit the trailer.
++ */
++struct ct4_nec {
++	u32 word;
++	unsigned int bits;
++	bool started;
++};
++
++static inline void ct4_reset(struct ct4_nec *f)
++{
++	f->word = 0;
++	f->bits = 0;
++	f->started = false;
++}
++
++static inline bool ct4_symbol(struct ct4_nec *f, u32 sym)
++{
++	u32 mark = sym & 0xffff, gap = sym >> 16;
++	bool one;
++
++	if (mark >= 760 && mark <= 1040 && gap >= 380 && gap <= 520) {
++		ct4_reset(f);
++		f->started = true;
++		return false;
++	}
++	if (!f->started)
++		return false;
++	one = gap >= 130 && gap <= 205;
++	if (mark < 38 || mark > 76 || (!one && (gap < 35 || gap > 80)) ||
++	    f->bits >= 32) {
++		ct4_reset(f);
++		return false;
++	}
++	if (one)
++		f->word |= 1U << f->bits;
++	if (++f->bits != 32)
++		return false;
++
++	one = f->word == 0xff001539U;
++	ct4_reset(f);
++	return one;
++}
++
++/* A dedicated, non-shared IRQ. Never send test data to rc-core.
++ * The normal path keeps the old IRQ mask semantics through driver PM.
++ * disable_irq() serializes both changes of the capture flag with the ISR.
++ */
++static bool ct4_present;
++static struct ct4_nec ct4_frame;
++
++bool ct1105_ir4_present(void)
++{
++	return READ_ONCE(ct4_present);
++}
++
++static irqreturn_t ct4_interrupt(struct hix5hd2_ir_priv *priv, u32 status)
++{
++	u32 i, n, clear = 0;
++	bool accept, overflow, matched = false;
++
++	if (!(status & (INTMS_SYMBRCV | INTMS_TIMEOUT | INTMS_OVERFLOW)))
++		return IRQ_HANDLED;
++	n = readl_relaxed(priv->base + IR_DATAH);
++	overflow = (status & INTMS_OVERFLOW) || n > 64;
++	accept = !overflow && ct1105_ir4_accepting();
++	if (!accept)
++		ct4_reset(&ct4_frame);
++	/* Drain overflow without parsing any symbol from that interrupt. */
++	for (i = 0; i < min_t(u32, n, 64); i++) {
++		u32 symbol = readl_relaxed(priv->base + IR_DATAL);
++
++		if (accept && ct4_symbol(&ct4_frame, symbol))
++			matched = true;
++	}
++	if (overflow)
++		clear |= INT_CLR_OVERFLOW;
++	if (status & INTMS_TIMEOUT) {
++		clear |= INT_CLR_TIMEOUT;
++		ct4_reset(&ct4_frame);
++	}
++	if (status & INTMS_SYMBRCV)
++		clear |= INT_CLR_RCV;
++	writel_relaxed(clear, priv->base + IR_INTC);
++	ct1105_ir4_event(overflow, matched);
++	return IRQ_HANDLED;
++}
++
+ static irqreturn_t hix5hd2_ir_rx_interrupt(int irq, void *data)
+ {
+ 	u32 symb_num, symb_val, symb_time;
+@@ -279,6 +371,8 @@
+ 	struct hix5hd2_ir_priv *priv = data;
+ 
+ 	irq_sr = readl_relaxed(priv->base + IR_INTS);
++	if (unlikely(READ_ONCE(priv->ct4_capture)))
++		return ct4_interrupt(priv, irq_sr);
+ 	if (irq_sr & INTMS_OVERFLOW) {
+ 		/*
+ 		 * we must read IR_DATAL first, then we can clean up
+@@ -424,12 +518,14 @@
+ 		goto clkerr;
+ 
+ 	if (devm_request_irq(dev, priv->irq, hix5hd2_ir_rx_interrupt,
+-			     0, pdev->name, priv) < 0) {
++			     priv->ct1105 ? IRQF_NO_SUSPEND : 0, pdev->name, priv) < 0) {
+ 		dev_err(dev, "IRQ %d register failed\n", priv->irq);
+ 		ret = -EINVAL;
+ 		goto regerr;
+ 	}
+ 
++	if (priv->ct1105)
++		WRITE_ONCE(ct4_present, true);
+ 	return ret;
+ 
+ regerr:
+@@ -447,6 +543,8 @@
+ {
+ 	struct hix5hd2_ir_priv *priv = platform_get_drvdata(pdev);
+ 
++	if (priv->ct1105)
++		WRITE_ONCE(ct4_present, false);
+ 	if (!ct_ir_blocked(priv))
+ 		clk_disable_unprepare(priv->clock);
+ 	rc_unregister_device(priv->rdev);
+@@ -536,6 +634,51 @@
+ 	return 0;
+ }
+ 
++/* Only the private, bounded sysfs request can use this path. Regular
++ * suspend, PM tests and timer3 never route interrupts through the decoder.
++ */
++static int ct4_ir_suspend(struct hix5hd2_ir_priv *priv)
++{
++	int ret = 0;
++
++	guard(mutex)(&priv->rdev->lock);
++	disable_irq(priv->irq);
++	if (!ct1105_ir4_requested()) {
++		priv->ct4_masked = true;
++		return 0;
++	}
++	if (!priv->rdev->users || priv->rate != 24000000 ||
++	    clk_get_rate(priv->clock) != priv->rate ||
++	    !(readl(priv->base + IR_ENABLE) & IR_ENABLE_EN) ||
++	    readl(priv->base + IR_CONFIG) != CT_IR_LINUX_CONFIG ||
++	    readl(priv->base + IR_INTM) || readl(priv->base + IR_INTS) ||
++	    readl(priv->base + IR_DATAH)) {
++		ret = -EBUSY;
++	} else {
++		ct4_reset(&ct4_frame);
++		WRITE_ONCE(priv->ct4_capture, true);
++		ct1105_ir4_ready(true);
++	}
++	enable_irq(priv->irq);
++	return ret;
++}
++
++static int ct4_ir_resume(struct hix5hd2_ir_priv *priv)
++{
++	guard(mutex)(&priv->rdev->lock);
++	if (READ_ONCE(priv->ct4_capture)) {
++		disable_irq(priv->irq);
++		ct4_reset(&ct4_frame);
++		WRITE_ONCE(priv->ct4_capture, false);
++		ct1105_ir4_ready(false);
++		enable_irq(priv->irq);
++	} else if (priv->ct4_masked) {
++		priv->ct4_masked = false;
++		enable_irq(priv->irq);
++	}
++	return ct_ir_blocked(priv) ? -EBUSY : 0;
++}
++
+ static int hix5hd2_ir_suspend(struct device *dev)
+ {
+ 	struct hix5hd2_ir_priv *priv = dev_get_drvdata(dev);
+@@ -544,12 +687,14 @@
+ 		return -EBUSY;
+ 	/* No MCU handoff in s2idle. Keep the existing clock reference and
+ 	 * receiver state across both normal and aborted transitions. The PM
+-	 * core handles system IRQ masking while the receiver stays powered.
++	 * driver masks its IRQ outside the explicit listening window.
+ 	 */
+ 	if (priv->ct1105 && pm_suspend_target_state == PM_SUSPEND_TO_IDLE)
+-		return 0;
++		return ct4_ir_suspend(priv);
+ 	if (priv->ct1105 && pm_suspend_target_state == PM_SUSPEND_MEM)
+ 		return ct_ir_pause(priv);
++	if (priv->ct1105)
++		return -EOPNOTSUPP;
+ 
+ 	clk_disable_unprepare(priv->clock);
+ 	hix5hd2_ir_clk_enable(priv, false);
+@@ -563,7 +708,7 @@
+ 	int ret;
+ 
+ 	if (priv->ct1105 && pm_suspend_target_state == PM_SUSPEND_TO_IDLE)
+-		return ct_ir_blocked(priv) ? -EBUSY : 0;
++		return ct4_ir_resume(priv);
+ 	if (ct_ir_blocked(priv)) {
+ 		int state;
+ 
+--- a/kernel/power/suspend.c
++++ b/kernel/power/suspend.c
+@@ -102,6 +102,92 @@
+ static u64 ct_timer_elapsed;
+ static atomic_t ct_timer_used = ATOMIC_INIT(0);
+ 
++/* One IR trial, after the same-boot timer3 self-test. The suspend
++ * mutex owns the request, the s2idle lock owns the real listening window.
++ * A delayed IRQ, another wake source, or a timeout cannot claim a key.
++ */
++static bool ct4_used_timer, ct4_active, ct4_receiver, ct4_listen;
++static bool ct4_hit, ct4_entered, ct4_released;
++static unsigned int ct4_irqs, ct4_overflows;
++static atomic_t ct4_used = ATOMIC_INIT(0);
++static struct task_struct *ct4_owner;
++
++bool ct1105_ir4_requested(void)
++{
++	return READ_ONCE(ct4_active);
++}
++
++void ct1105_ir4_ready(bool ready)
++{
++	if (ct1105_ir4_requested()) {
++		if (!ready && READ_ONCE(ct4_receiver))
++			WRITE_ONCE(ct4_released, true);
++		WRITE_ONCE(ct4_receiver, ready);
++	}
++}
++
++bool ct1105_ir4_accepting(void)
++{
++	return READ_ONCE(ct4_listen);
++}
++
++void ct1105_ir4_event(bool overflow, bool matched)
++{
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&s2idle_lock, flags);
++	if (ct4_listen && s2idle_state == S2IDLE_STATE_ENTER) {
++		ct4_irqs++;
++		if (overflow)
++			ct4_overflows++;
++		else if (matched) {
++			ct4_hit = true;
++			WRITE_ONCE(ct4_listen, false);
++			s2idle_state = S2IDLE_STATE_WAKE;
++			swake_up_one(&s2idle_wait_head);
++		}
++	}
++	raw_spin_unlock_irqrestore(&s2idle_lock, flags);
++}
++
++int ct1105_s2idle_ir4(void)
++{
++	bool idle_driver;
++	int err;
++
++	if (!IS_ENABLED(CONFIG_PM_DEBUG) ||
++	    !of_machine_is_compatible("kaonmedia,ct1105-sb") ||
++	    !ct1105_ir4_present())
++		return -ENODEV;
++	if (!smp_load_acquire(&ct4_used_timer))
++		return -EAGAIN;
++	if (pm_test_level != TEST_NONE || READ_ONCE(s2idle_ops))
++		return -EBUSY;
++	preempt_disable();
++	idle_driver = !!cpuidle_get_driver();
++	preempt_enable();
++	if (idle_driver)
++		return -EOPNOTSUPP;
++	if (atomic_cmpxchg(&ct4_used, 0, 1))
++		return -EALREADY;
++	ct_timer_expired = false;
++	ct_timer_elapsed = 0;
++	WRITE_ONCE(ct4_owner, current);
++	err = pm_suspend(PM_SUSPEND_TO_IDLE);
++	WRITE_ONCE(ct4_owner, NULL);
++	if (!err && (!ct4_entered || !READ_ONCE(ct4_released) ||
++		     READ_ONCE(ct4_receiver) || ct4_hit == ct_timer_expired))
++		err = -EAGAIN;
++	if (!err && (ct_timer_elapsed > 5500 * NSEC_PER_MSEC ||
++		     (ct_timer_expired && ct_timer_elapsed < 4990 * NSEC_PER_MSEC)))
++		err = -ETIME;
++	pr_info("CT1105 ir4: source=%s wait_ns=%llu entered=%u released=%u irqs=%u overflow=%u rc=%d reset=0 mcu=0\n",
++		err ? "abort" : ct4_hit ? "kt-power" : "timer",
++		ct_timer_elapsed, ct4_entered, ct4_released,
++		ct4_irqs, ct4_overflows, err);
++	return err;
++}
++
+ int ct1105_s2idle_timer3(void)
+ {
+ 	bool idle_driver;
+@@ -132,6 +218,7 @@
+ 	if (ct_timer_elapsed < 2990 * NSEC_PER_MSEC ||
+ 	    ct_timer_elapsed > 3500 * NSEC_PER_MSEC)
+ 		return -ETIME;
++	smp_store_release(&ct4_used_timer, true);
+ 	return 0;
+ }
+ 
+@@ -144,6 +231,12 @@
+ 		goto out;
+ 
+ 	s2idle_state = S2IDLE_STATE_ENTER;
++	if (unlikely(READ_ONCE(ct4_owner) == current)) {
++		if (!READ_ONCE(ct4_receiver))
++			goto out;
++		ct4_entered = true;
++		WRITE_ONCE(ct4_listen, true);
++	}
+ 	raw_spin_unlock_irq(&s2idle_lock);
+ 
+ 	cpus_read_lock();
+@@ -151,13 +244,20 @@
+ 	/* Push all the CPUs into the idle loop. */
+ 	wake_up_all_idle_cpus();
+ 	/* Make the current CPU wait so it can enter the idle loop too. */
+-	if (unlikely(READ_ONCE(ct_timer_owner) == current)) {
++	if (unlikely(READ_ONCE(ct_timer_owner) == current ||
++		     READ_ONCE(ct4_owner) == current)) {
++		bool ir = READ_ONCE(ct4_owner) == current;
+ 		u64 start = ktime_get_ns();
+ 		long left;
+ 
+ 		left = swait_event_timeout_exclusive(s2idle_wait_head,
+ 				READ_ONCE(s2idle_state) == S2IDLE_STATE_WAKE,
+-				3 * HZ);
++				(ir ? 5 : 3) * HZ);
++		if (ir) {
++			raw_spin_lock_irq(&s2idle_lock);
++			WRITE_ONCE(ct4_listen, false);
++			raw_spin_unlock_irq(&s2idle_lock);
++		}
+ 		ct_timer_elapsed = ktime_get_ns() - start;
+ 		ct_timer_expired = !left &&
+ 			READ_ONCE(s2idle_state) == S2IDLE_STATE_ENTER &&
+@@ -212,7 +312,8 @@
+ 
+ 		s2idle_enter();
+ 		/* An early event or a spurious wake ends this one trial too. */
+-		if (unlikely(READ_ONCE(ct_timer_owner) == current))
++		if (unlikely(READ_ONCE(ct_timer_owner) == current ||
++			     READ_ONCE(ct4_owner) == current))
+ 			break;
+ 	}
+ 
+@@ -662,7 +763,8 @@
+ 	/* Recheck after acquiring the transition mutex. Never fall through
+ 	 * into another mode if a debug selector changed concurrently.
+ 	 */
+-	if (unlikely(READ_ONCE(ct_timer_owner) == current) &&
++	if (unlikely(READ_ONCE(ct_timer_owner) == current ||
++		     READ_ONCE(ct4_owner) == current) &&
+ 	    (state != PM_SUSPEND_TO_IDLE || pm_test_level != TEST_NONE ||
+ 	     s2idle_ops)) {
+ 		error = -EBUSY;
+@@ -693,7 +795,10 @@
+ 	trace_suspend_resume(TPS("suspend_enter"), state, false);
+ 	pm_pr_dbg("Suspending system (%s)\n", mem_sleep_labels[state]);
+ 	pm_restrict_gfp_mask();
++	if (unlikely(READ_ONCE(ct4_owner) == current))
++		WRITE_ONCE(ct4_active, true);
+ 	error = suspend_devices_and_enter(state);
++	WRITE_ONCE(ct4_active, false);
+ 	pm_restore_gfp_mask();
+ 
+  Finish:
+--- a/drivers/soc/hisilicon/ct1105_pmoc.c
++++ b/drivers/soc/hisilicon/ct1105_pmoc.c
+@@ -517,10 +517,42 @@
+ }
+ static DEVICE_ATTR_WO(timer3);
+ 
++static ssize_t ir4_store(struct device *dev, struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	struct pmoc_linux *p = dev_get_drvdata(dev);
++	u32 done, late;
++	int err;
++
++	if (!capable(CAP_SYS_ADMIN))
++		return -EPERM;
++	if (count != 5 || memcmp(buf, "ir 5\n", 5))
++		return -EINVAL;
++	if (!target_board || !p || p->dev != dev || p->ram ||
++	    p->t.firmware || p->sram || p->mcu_status || p->dma.sample ||
++	    READ_ONCE(p->armed))
++		return -EOPNOTSUPP;
++	/* Require a previous late/early round trip on this boot. */
++	done = READ_ONCE(p->freeze.complete);
++	late = READ_ONCE(p->freeze.late);
++	if (!late || late != READ_ONCE(p->freeze.early) || late > done ||
++	    done != READ_ONCE(p->freeze.prepare) ||
++	    done != READ_ONCE(p->freeze.suspend) ||
++	    done != READ_ONCE(p->freeze.resume))
++		return -EAGAIN;
++	err = ct1105_s2idle_ir4();
++	if (err)
++		return err;
++	return count;
++}
++static DEVICE_ATTR_WO(ir4);
++
++
+ static struct attribute *pmoc_stage1_attrs[] = {
+ 	&dev_attr_stage1_status.attr,
+ 	&dev_attr_freeze_stats.attr,
+ 	&dev_attr_timer3.attr,
++	&dev_attr_ir4.attr,
+ 	NULL,
+ };
+ ATTRIBUTE_GROUPS(pmoc_stage1);

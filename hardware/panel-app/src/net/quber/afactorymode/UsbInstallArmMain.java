@@ -13,7 +13,7 @@ import java.util.Arrays;
 import org.json.JSONObject;
 
 /**
- * Root helper for a stock CT1105-SB: makes the next start boot ct1105.img from the USB stick.
+ * Root helper for a stock CT1105-SB or CT1105-LW: makes the next start boot ct1105.img from the USB stick.
  *
  * It writes the USB-first boot settings from the stick to bootargs2 and a command to misc. On the
  * next start the stock bootloader copies those settings to its SPI flash and clears misc. Nothing
@@ -36,7 +36,7 @@ public final class UsbInstallArmMain {
                 reason = "helper_args_invalid";
             } else if (callerUid != 0) {
                 reason = "helper_uid_invalid";
-            } else if (!"CT1105_SB".equals(Build.MODEL)) {
+            } else if (!UsbInstallerModels.supports(Build.MODEL)) {
                 reason = "unsupported_device_model";
             } else {
                 evidence += arm();
@@ -76,7 +76,9 @@ public final class UsbInstallArmMain {
         File stick = new File(usb.mountPoint);
         byte[] env = readFile(new File(stick, "ct1105/env.bin").getPath(), UsbInstallArmPolicy.ENV_BYTES);
         UsbInstallArmPolicy.validateEnv(env);
-        String manifest = new String(readFile(new File(stick, "ct1105/manifest.txt").getPath(), 16384), UTF8);
+        byte[] payload = readFile(new File(stick, "ct1105/manifest.txt").getPath(), 16384);
+        UsbInstallerRelease.check(stick, payload);
+        String manifest = new String(payload, UTF8);
         UsbInstallArmPolicy.requireListed(manifest, LiveUsbStockExportPolicy.sha256Hex(env));
         byte[] magic = readPrefix(new File(stick, "ct1105.img").getPath(), 8);
         if (!"ANDROID!".equals(new String(magic, UTF8))) throw new IOException("installer_image_missing");

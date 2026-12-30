@@ -1,0 +1,163 @@
+--- a/drivers/firmware/psci/psci.c
++++ b/drivers/firmware/psci/psci.c
+@@ -537,19 +537,21 @@
+ 	return ct1105_pmoc_psci_enter(psci_system_suspend_raw, NULL);
+ }
+ 
+-/* Reject before dpm_prepare() can park the panel or quiesce devices.
+- * Keep the advertised sleep selection: do not silently switch to s2idle.
++/* S2IDLE may fall through to the platform begin hook. It does not call
++ * the PSCI system-suspend finisher. Keep CT deep and unknown states
++ * blocked here even when PMOC registration or device probe failed.
+  */
+-static int ct1105_stage1_begin(suspend_state_t state)
+-{
+-	if (of_machine_is_compatible("kaonmedia,ct1105-sb"))
++static int ct1105_pmoc_begin(suspend_state_t state)
++{
++	if (of_machine_is_compatible("kaonmedia,ct1105-sb") &&
++	    state != PM_SUSPEND_TO_IDLE)
+ 		return -EOPNOTSUPP;
+ 	return 0;
+ }
+ 
+ static const struct platform_suspend_ops psci_suspend_ops = {
+ 	.valid          = suspend_valid_only_mem,
+-	.begin          = ct1105_stage1_begin,
++	.begin          = ct1105_pmoc_begin,
+ 	.enter          = psci_system_suspend_enter,
+ };
+ 
+--- a/drivers/soc/hisilicon/ct1105_pmoc.c
++++ b/drivers/soc/hisilicon/ct1105_pmoc.c
+@@ -70,6 +70,12 @@
+ 	int (*confirm)(struct pmoc_linux *);
+ 	struct ct1105_dma_guard dma;
+ 	bool armed;
++	/* Per-device, one PM-core writer per counter.  Reads do not touch
++	 * hardware. Compare snapshots only outside of a transition.
++	 */
++	struct {
++		u32 prepare, suspend, resume, complete, late, early;
++	} freeze;
+ };
+ 
+ static bool target_board __ro_after_init;
+@@ -311,6 +317,46 @@
+ 	return enter(arg);
+ }
+ 
++/* Count only S2IDLE callbacks on the resource-free CT device, never the
++ * virt fixture.  These counters confer no permission to enter suspend.
++ */
++static bool pmoc_observe_freeze(struct pmoc_linux *p)
++{
++	return target_board && !p->ram &&
++		pm_suspend_target_state == PM_SUSPEND_TO_IDLE;
++}
++
++static void pmoc_count(u32 *n)
++{
++	WRITE_ONCE(*n, READ_ONCE(*n) + 1U);
++}
++
++static int pmoc_freeze_suspend(struct device *dev)
++{
++	struct pmoc_linux *p = dev_get_drvdata(dev);
++
++	if (pmoc_observe_freeze(p))
++		pmoc_count(&p->freeze.suspend);
++	return 0;
++}
++
++static int pmoc_freeze_resume(struct device *dev)
++{
++	struct pmoc_linux *p = dev_get_drvdata(dev);
++
++	if (pmoc_observe_freeze(p))
++		pmoc_count(&p->freeze.resume);
++	return 0;
++}
++
++static void pmoc_freeze_complete(struct device *dev)
++{
++	struct pmoc_linux *p = dev_get_drvdata(dev);
++
++	if (pmoc_observe_freeze(p))
++		pmoc_count(&p->freeze.complete);
++}
++
+ /* Stop unqualified boards before normal device suspend. The final PSCI
+  * hook independently refuses a missing driver or failed registration.
+  */
+@@ -319,6 +365,8 @@
+ 	struct pmoc_linux *p = dev_get_drvdata(dev);
+ 	int ret;
+ 
++	if (pmoc_observe_freeze(p))
++		pmoc_count(&p->freeze.prepare);
+ 	p->armed = false;
+ 	if (pm_suspend_target_state != PM_SUSPEND_MEM)
+ 		return 0;
+@@ -348,6 +396,8 @@
+ {
+ 	struct pmoc_linux *p = dev_get_drvdata(dev);
+ 
++	if (pmoc_observe_freeze(p))
++		pmoc_count(&p->freeze.late);
+ 	if (pm_suspend_target_state != PM_SUSPEND_MEM)
+ 		return 0;
+ 	return p->armed ? ct1105_claim_late(&p->control) : -EOPNOTSUPP;
+@@ -358,6 +408,8 @@
+ 	struct pmoc_linux *p = dev_get_drvdata(dev);
+ 	int ret;
+ 
++	if (pmoc_observe_freeze(p))
++		pmoc_count(&p->freeze.early);
+ 	if (!p->control.gen)
+ 		return 0;
+ 	p->armed = false;
+@@ -388,6 +440,9 @@
+ 
+ static const struct dev_pm_ops pmoc_ops = {
+ 	.prepare = pmoc_prepare,
++	.complete = pmoc_freeze_complete,
++	.suspend = pmoc_freeze_suspend,
++	.resume = pmoc_freeze_resume,
+ 	.suspend_late = pmoc_suspend_late,
+ 	.resume_early = pmoc_resume_early,
+ };
+@@ -412,8 +467,24 @@
+ 			  !!p->dma.sample, !!READ_ONCE(p->armed), !!p->ram);
+ }
+ static DEVICE_ATTR_RO(stage1_status);
++
++static ssize_t freeze_stats_show(struct device *dev, struct device_attribute *attr,
++				 char *buf)
++{
++	struct pmoc_linux *p = dev_get_drvdata(dev);
++
++	if (!target_board || !p || p->dev != dev || p->ram)
++		return -ENODEV;
++	return sysfs_emit(buf, "prepare=%u suspend=%u resume=%u complete=%u late=%u early=%u\n",
++			  READ_ONCE(p->freeze.prepare), READ_ONCE(p->freeze.suspend),
++			  READ_ONCE(p->freeze.resume), READ_ONCE(p->freeze.complete),
++			  READ_ONCE(p->freeze.late), READ_ONCE(p->freeze.early));
++}
++static DEVICE_ATTR_RO(freeze_stats);
++
+ static struct attribute *pmoc_stage1_attrs[] = {
+ 	&dev_attr_stage1_status.attr,
++	&dev_attr_freeze_stats.attr,
+ 	NULL,
+ };
+ ATTRIBUTE_GROUPS(pmoc_stage1);
+@@ -431,7 +502,7 @@
+ 		return -ENOMEM;
+ 	/* No firmware request, watch page, SRAM or MCU mapping in this build. */
+ 	pmoc_connect(p, dev, board);
+-	dev_info(dev, "stage1 observation only, deep sleep blocked\n");
++	dev_info(dev, "stage1 observation only, deep sleep blocked, freeze stats available\n");
+ 	return 0;
+ }
+ 

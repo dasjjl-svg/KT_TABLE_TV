@@ -17,7 +17,8 @@ HASHES = {
     'ct1105_ir': '88954435dc724edac0e2e574a87b678a77fae1c7b5f890de592f1c61a8681142',
     'ct1105_ird': '27e6a9c3f62c9a1dcc69786dd75d95f535796fa1a73c69da32b33dda1abd7090',
     'ntfs3.ko': 'a4e62ef94e0bfe222ec698d7142e547e5126be4a5eab249619c3c065ad8070bf',
-    'start.sh': 'fd96b95adb70f885acff540f62c1d73aa397f6550084efbf53eef0c034cdd4dd',
+    'ct1105_cpu21.sh': '5d6cadc2be78b7f9dd81691f2b4d5ae538b2df4551a835dd5ced2f61eab05fa7',
+    'start.sh': '4af32567af2b3a90569b696b7710941f887462c543e905611db4e9da8f6f1adf',
 }
 
 MOCK = r"""
@@ -79,6 +80,21 @@ class PanelInstall(unittest.TestCase):
             path = self.dst / name
             self.assertEqual(sha256(path.read_bytes()).digest(), sha256((self.src / name).read_bytes()).digest())
             self.assertEqual(path.stat().st_mode & 0o7777, 0o600 if name == 'ntfs3.ko' else 0o755)
+
+    def test_keep_114_installs_policy_before_start(self):
+        self.sync()
+        profile = self.dst / 'ct1105_cpu21.sh'
+        start = self.dst / 'start.sh'
+        profile.unlink()
+        start.write_bytes(b'1.1.4')
+        account = self.root / 'data/user-settings'
+        account.write_bytes(b'keep')
+        self.assertEqual(self.sync(False, profile.name), [])
+        self.assertFalse(profile.exists())
+        self.assertEqual(start.read_bytes(), b'1.1.4')
+        self.assertEqual(self.sync(), [profile.name, start.name])
+        self.assertEqual(self.sync(), [])
+        self.assertEqual(account.read_bytes(), b'keep')
 
     def test_partial_copy_and_retry(self):
         self.sync()

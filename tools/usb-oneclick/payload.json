@@ -1,0 +1,56 @@
+{
+  "version": "1.1.5",
+  "models": [
+    "CT1105-SB",
+    "CT1105-LW"
+  ],
+  "archive": "CT1105-SB-LW-USB-Installer-v1.1.5.zip",
+  "bytes": 813635294,
+  "sha256": "e9a3b1d42711f84ecf0ba5607f12b9ae6676545001df940b7724db36997f35fb",
+  "files": {
+    "README.txt": {
+      "bytes": 16185,
+      "sha256": "87f1601a5bc521157c5668d25632940281feb7dacda7a2dd46adaec72fa48509"
+    },
+    "SmartFactory.apk": {
+      "bytes": 215373,
+      "sha256": "e639940f2263ee27ca3add3c18143cc77bff3f51508275a011af4af1b36f1ec9"
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "bytes": 11226,
+      "sha256": "0d36a240c696e9c78561b4afd1b4656ea02bfa48867910255437e43b77ba8fc3"
+    },
+    "ct1105/boot.img": {
+      "bytes": 33554432,
+      "sha256": "f46527d39920b682b1728a74db6b83d570c81d7a71cdaf83c8b01933669cc082"
+    },
+    "ct1105/cache.pack": {
+      "bytes": 16777264,
+      "sha256": "57d1be0523b1cd09266ed80b59035635ec110ba7e862b540198703ed7cb7908f"
+    },
+    "ct1105/env.bin": {
+      "bytes": 65536,
+      "sha256": "c1ba50ce0a701c9dc72b7288425728fcfa6ee9e4372a92af351e1cd08f82c82a"
+    },
+    "ct1105/manifest.txt": {
+      "bytes": 590,
+      "sha256": "0dd436e323ba701c817d31b8554360cb696e7857a53af2113cb437783e9f1191"
+    },
+    "ct1105/system.img": {
+      "bytes": 838860800,
+      "sha256": "b7b1dc5f234006fb1f5c7d40d847b2531b08dfe7f287a0fe8b7a4eac610b17ce"
+    },
+    "ct1105/tmpdata.pack": {
+      "bytes": 4194340,
+      "sha256": "19f4ff5903eb7780baf55626bb59f99905a07248d1033fea62a77f8d031ab668"
+    },
+    "ct1105/userdata.pack": {
+      "bytes": 306184516,
+      "sha256": "061d6ccef68b4c1a88fef204b7d3c90d06d834755b4b810c9e43e215e7b4c164"
+    },
+    "ct1105.img": {
+      "bytes": 29048832,
+      "sha256": "89f5e7382a9e732f3d68e89b7e08627910cd4a96f9dc94eca5c71ecb427c9d7e"
+    }
+  }
+}

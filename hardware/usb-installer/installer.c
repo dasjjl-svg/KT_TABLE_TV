@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * CT1105-SB USB installer: boot from the USB stick, draw on the panel, take the remote, report
+ * CT1105-SB / CT1105-LW USB installer: boot from the USB stick, draw on the panel, take the remote, report
  * what is on the TV, back the internal storage up to the stick and install the system from it.
  *
  * The TV is written in one place only, through target_open() in the install section, and only
@@ -11,6 +11,8 @@
  * devtmpfs, so device nodes are made from sysfs.
  */
 #define _GNU_SOURCE
+#include "usb_model.h"
+#include "usb_layout.h"
 #include <dirent.h>
 #include <drm/drm.h>
 #include <drm/drm_mode.h>
@@ -734,7 +736,7 @@ static void main_body(void)
 {
 	int y = 250;
 
-	page("CT1105-SB USB 설치 프로그램", "백업은 USB에만 저장합니다. 설치는 확인을 거친 뒤에만 TV에 씁니다.");
+	page("CT1105-SB / LW USB 설치 v1.1.5", "백업은 USB에만 저장합니다. 설치는 확인을 거친 뒤에만 TV에 씁니다.");
 	for (int i = 0; i < report_count; i++, y += 62) {
 		text(120, y, 34, C_DIM, report[i].label);
 		text(520, y, 34, report[i].color, report[i].value);
@@ -1137,15 +1139,30 @@ static const struct item *item_for(const char *target)
 	return NULL;
 }
 
+/* Pin the entire set, including the kernel/system pair, before opening
+ * any target. Parse the same bytes we hashed, never a second USB read. */
+#ifndef CT1105_MANIFEST_SHA256
+#define CT1105_MANIFEST_SHA256 "0dd436e323ba701c817d31b8554360cb696e7857a53af2113cb437783e9f1191"
+#endif
+
 static int payload_read(void)
 {
-	char line[256];
-	FILE *f = fopen(PAYLOAD_DIR "/manifest.txt", "r");
+	char line[256], manifest[2048], hash[65];
+	FILE *f = fopen(PAYLOAD_DIR "/manifest.txt", "rb");
 	int count = 0;
 
 	item_count = 0;
 	if (!f)
 		return fail("USB에 설치 파일(ct1105 폴더)이 없습니다");
+	size_t len = fread(manifest, 1, sizeof(manifest), f);
+	int complete = !ferror(f) && feof(f) && len && len < sizeof(manifest);
+	fclose(f);
+	sha256_hex((uint8_t *)manifest, len, hash);
+	if (!complete || strcmp(hash, CT1105_MANIFEST_SHA256))
+		return fail("설치 버전이 다릅니다. 같은 버전의 USB 전체를 다시 준비하세요");
+	f = fmemopen(manifest, len, "r");
+	if (!f)
+		return fail("설치 파일 목록을 읽을 수 없습니다");
 	memset(items, 0, sizeof(items));
 	while (fgets(line, sizeof(line), f)) {
 		unsigned long long bytes;
@@ -1169,6 +1186,17 @@ static int payload_read(void)
 	return 0;
 }
 
+static int check_partition(const char *name, uint64_t need)
+{
+	int n = part_by_name(name);
+	char part[32];
+
+	snprintf(part, sizeof(part), "mmcblk0p%d", n);
+	if (!ct1105_target_ok(name, n, sys_number(part, "start"), sys_number(part, "size"), need))
+		return fail("%s 파티션 배치가 다릅니다. 설치를 중단합니다", name);
+	return 0;
+}
+
 static int target_open(const char *name, uint64_t need)
 {
 	static const char *const allowed[] = { "system", "fastplay", "bootargs2", "misc", "tmpdata", "cache", "userdata" };
@@ -1181,7 +1209,7 @@ static int target_open(const char *name, uint64_t need)
 	if (!n)
 		return fail("%s 파티션을 찾지 못했습니다", name);
 	snprintf(part, sizeof(part), "mmcblk0p%d", n);
-	if (sys_number(part, "size") < need)
+	if (!ct1105_target_ok(name, n, sys_number(part, "start"), sys_number(part, "size"), need))
 		return fail("%s 파티션이 설치 파일보다 작습니다", name);
 	snprintf(path, sizeof(path), "/dev/%s", part);
 	fd = open(path, O_RDWR | O_CLOEXEC);
@@ -1441,8 +1469,10 @@ static int install_run(int wipe)
 	    (!block2 && posix_memalign((void **)&block2, 4096, BLOCK)))
 		return fail("메모리가 부족합니다");
 	slurp("/proc/device-tree/model", model, sizeof(model));
-	if (!strstr(model, "CT1105-SB"))
-		return fail("이 설치 파일은 CT1105-SB 전용입니다");
+	/* Both finishes use the same SB device tree. An installer DT alone
+	 * does not identify the cabinet. Keep all storage checks below. */
+	if (!ct1105_usb_model(model))
+		return fail("CT1105-SB 또는 CT1105-LW에서만 설치할 수 있습니다");
 	if (!usb_dev[0])
 		return fail("USB가 보이지 않습니다");
 	if (payload_read())
@@ -1450,6 +1480,24 @@ static int install_run(int wipe)
 	for (int i = 0; wipe && i < 3; i++)
 		if (!item_for(reset[i]))
 			return fail("이 설치 파일로는 초기화 설치를 할 수 없습니다 (%s 파일 없음)", reset[i]);
+	/* Preflight all destinations before system.img, including the backup
+	 * boundary. fastplaybak is checked for geometry but never writable. */
+	if (check_partition("bootargs2", ENV_BYTES) || check_partition("misc", sizeof(bcb)) ||
+	    check_partition("fastplay", item_for("fastplay")->bytes) ||
+	    check_partition("fastplaybak", 1) || check_partition("system", item_for("system")->bytes))
+		return -1;
+	for (int i = 0; wipe && i < 3; i++) {
+		struct pack_head h;
+		uint32_t *numbers;
+		snprintf(path, sizeof(path), PAYLOAD_DIR "/%s", item_for(reset[i])->file);
+		int fd = pack_open(path, &h, &numbers);
+		if (fd < 0)
+			return -1;
+		close(fd);
+		free(numbers);
+		if (check_partition(reset[i], h.bytes))
+			return -1;
+	}
 	for (int i = 0; i < item_count; i++)
 		total += items[i].bytes;
 
@@ -1463,6 +1511,11 @@ static int install_run(int wipe)
 		src = open(path, O_RDONLY | O_CLOEXEC);
 		if (src < 0)
 			return fail("%s 열기 실패: %s", items[i].file, strerror(errno));
+		struct stat st;
+		if (fstat(src, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != items[i].bytes) {
+			close(src);
+			return fail("%s 파일 크기가 다릅니다", items[i].file);
+		}
 		if (stream(src, 0, items[i].bytes, -1, hex)) {
 			close(src);
 			return -1;

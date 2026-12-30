@@ -85,7 +85,7 @@ class OneLineLauncherTests(unittest.TestCase):
         text = (ROOT / 'KT-TableTV.ps1').read_bytes()
         text.decode('ascii')
         shell = (ROOT / 'KT-TableTV.sh').read_text(encoding='utf-8')
-        for needle in ('https://github.com/dasjjl-svg/KT_TABLE_TV', 'v0.33-liveusb'):
+        for needle in ('https://github.com/dasjjl-svg/KT_TABLE_TV', 'v1.1.5'):
             self.assertIn(needle.encode(), text)
             self.assertIn(needle, shell)
 

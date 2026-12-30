@@ -1,0 +1,279 @@
+--- /dev/null
++++ b/include/linux/ct1105_gen12.h
+@@ -0,0 +1,17 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef _LINUX_CT1105_GEN12_H
++#define _LINUX_CT1105_GEN12_H
++
++#include <linux/types.h>
++
++struct device;
++
++/* Built-in CT1105 PMOC only. Keep owner alive from claim through release. */
++int ct1105_gen12_claim(struct device *owner);
++int ct1105_gen12_release(struct device *owner);
++int ct1105_gen12_read(struct device *owner, u32 *value);
++int ct1105_gen16_read(struct device *owner, u32 *tag);
++int ct1105_gen12_write(struct device *owner, u32 value);
++int ct1105_gen12_snapshot(struct device *owner, u32 *reuse44, u32 *clk48);
++
++#endif
+--- a/drivers/clk/hisilicon/reset.h
++++ b/drivers/clk/hisilicon/reset.h
+@@ -8,6 +8,7 @@
+ 
+ struct device_node;
+ struct hisi_reset_controller;
++void hisi_ct1105_gen12_publish(struct hisi_reset_controller *rstc);
+ 
+ #ifdef CONFIG_RESET_CONTROLLER
+ struct hisi_reset_controller *hisi_reset_init(struct platform_device *pdev);
+--- a/drivers/clk/hisilicon/crg-hi3798cv200.c
++++ b/drivers/clk/hisilicon/crg-hi3798cv200.c
+@@ -364,6 +364,9 @@
+ 	}
+ 
+ 	platform_set_drvdata(pdev, crg);
++	if (IS_BUILTIN(CONFIG_COMMON_CLK_HI3798CV200) &&
++	    crg->funcs == &hi3798cv200_sysctrl_funcs)
++		hisi_ct1105_gen12_publish(crg->rstc);
+ 	return 0;
+ }
+ 
+@@ -386,6 +389,10 @@
+ 
+ static int __init hi3798cv200_crg_init(void)
+ {
++	/* Keep the built-in CT1105 clock/reset provider bound across sleep. */
++	if (IS_BUILTIN(CONFIG_COMMON_CLK_HI3798CV200) &&
++	    of_machine_is_compatible("kaonmedia,ct1105-sb"))
++		hi3798cv200_crg_driver.driver.suppress_bind_attrs = true;
+ 	return platform_driver_register(&hi3798cv200_crg_driver);
+ }
+ core_initcall(hi3798cv200_crg_init);
+--- a/drivers/clk/hisilicon/reset.c
++++ b/drivers/clk/hisilicon/reset.c
+@@ -5,10 +5,13 @@
+  * Copyright (c) 2015-2016 HiSilicon Technologies Co., Ltd.
+  */
+ 
++#include <linux/ct1105_gen12.h>
+ #include <linux/io.h>
++#include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/platform_device.h>
+ #include <linux/reset-controller.h>
++#include <linux/sizes.h>
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
+ #include "reset.h"
+@@ -23,6 +26,132 @@
+ 	struct reset_controller_dev	rcdev;
+ };
+ 
++#define CT1105_SC_IO_REUSE	0x044
++#define CT1105_SC_CLKGATE	0x048
++#define CT1105_SC_GEN12		0x0b0
++#define CT1105_SC_SYSID		0xee0
++#define CT1105_CV200_ID		0x37980200
++
++/* Serializes publication, removal and noirq accesses to the existing mapping. */
++static DEFINE_RAW_SPINLOCK(gen12_lock);
++static void __iomem *gen12_base;
++static struct device *gen12_owner;
++
++static bool ct1105_is_sysctrl(struct platform_device *pdev)
++{
++	struct resource *res;
++
++	if (!IS_BUILTIN(CONFIG_COMMON_CLK_HI3798CV200) ||
++	    !of_machine_is_compatible("kaonmedia,ct1105-sb") ||
++	    !of_machine_is_compatible("hisilicon,hi3798cv200") ||
++	    !of_device_is_compatible(pdev->dev.of_node, "hisilicon,hi3798cv200-sysctrl"))
++		return false;
++
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	return res && res->start == 0xf8000000 && resource_size(res) == SZ_4K;
++}
++
++int ct1105_gen12_claim(struct device *owner)
++{
++	guard(raw_spinlock_irqsave)(&gen12_lock);
++	if (!owner)
++		return -EINVAL;
++	if (!gen12_base)
++		return -EPROBE_DEFER;
++	if (gen12_owner)
++		return -EBUSY;
++	if (readl(gen12_base + CT1105_SC_SYSID) != CT1105_CV200_ID)
++		return -ENODEV;
++	gen12_owner = owner;
++	return 0;
++}
++
++static int gen12_check_locked(struct device *owner)
++{
++	lockdep_assert_held(&gen12_lock);
++	if (!owner)
++		return -EINVAL;
++	if (!gen12_base)
++		return -ENODEV;
++	return gen12_owner == owner ? 0 : -EPERM;
++}
++
++int ct1105_gen12_release(struct device *owner)
++{
++	int ret;
++
++	guard(raw_spinlock_irqsave)(&gen12_lock);
++	ret = gen12_check_locked(owner);
++	if (!ret)
++		gen12_owner = NULL;
++	return ret;
++}
++
++int ct1105_gen12_read(struct device *owner, u32 *value)
++{
++	int ret;
++
++	guard(raw_spinlock_irqsave)(&gen12_lock);
++	if (!value)
++		return -EINVAL;
++	ret = gen12_check_locked(owner);
++	if (!ret)
++		*value = readl(gen12_base + CT1105_SC_GEN12);
++	return ret;
++}
++
++int ct1105_gen12_write(struct device *owner, u32 value)
++{
++	int ret;
++
++	guard(raw_spinlock_irqsave)(&gen12_lock);
++	ret = gen12_check_locked(owner);
++	if (ret)
++		return ret;
++	writel(value, gen12_base + CT1105_SC_GEN12);
++	return readl(gen12_base + CT1105_SC_GEN12) == value ? 0 : -EIO;
++}
++
++int ct1105_gen12_snapshot(struct device *owner, u32 *reuse44, u32 *clk48)
++{
++	int ret;
++
++	guard(raw_spinlock_irqsave)(&gen12_lock);
++	if (!reuse44 || !clk48 || reuse44 == clk48)
++		return -EINVAL;
++	ret = gen12_check_locked(owner);
++	if (ret)
++		return ret;
++	if (readl(gen12_base + CT1105_SC_SYSID) != CT1105_CV200_ID)
++		return -ENODEV;
++	*reuse44 = readl(gen12_base + CT1105_SC_IO_REUSE);
++	*clk48 = readl(gen12_base + CT1105_SC_CLKGATE);
++	return 0;
++}
++
++/* GEN16 is a firmware-supplied tag, never an address to dereference. */
++int ct1105_gen16_read(struct device *owner, u32 *tag)
++{
++	int ret;
++
++	guard(raw_spinlock_irqsave)(&gen12_lock);
++
++	if (!tag)
++		return -EINVAL;
++	ret = gen12_check_locked(owner);
++	if (!ret)
++		*tag = readl(gen12_base + 0xc0);
++	return ret;
++}
++
++/* Reject reset aliases, including unaligned accesses spanning GEN12. */
++static bool ct1105_reset_reserved(unsigned long id)
++{
++	u32 offset = (id & HISI_RESET_OFFSET_MASK) >> HISI_RESET_OFFSET_SHIFT;
++
++	return offset < CT1105_SC_GEN12 + sizeof(u32) &&
++	       offset + sizeof(u32) > CT1105_SC_GEN12;
++}
+ 
+ #define to_hisi_reset_controller(rcdev)  \
+ 	container_of(rcdev, struct hisi_reset_controller, rcdev)
+@@ -38,6 +167,22 @@
+ 	bit = reset_spec->args[1] & HISI_RESET_BIT_MASK;
+ 
+ 	return (offset | bit);
++}
++
++static int ct1105_sysctrl_xlate(struct reset_controller_dev *rcdev,
++			       const struct of_phandle_args *spec)
++{
++	int id = hisi_reset_of_xlate(rcdev, spec);
++
++	return ct1105_reset_reserved(id) ? -EINVAL : id;
++}
++
++/* Only after both reset and sysctrl clock registration succeeded. */
++void hisi_ct1105_gen12_publish(struct hisi_reset_controller *rstc)
++{
++	guard(raw_spinlock_irqsave)(&gen12_lock);
++	if (rstc->rcdev.of_xlate == ct1105_sysctrl_xlate && !gen12_base)
++		gen12_base = rstc->membase;
+ }
+ 
+ static int hisi_reset_assert(struct reset_controller_dev *rcdev,
+@@ -49,6 +194,8 @@
+ 	u8 bit;
+ 
+ 	offset = (id & HISI_RESET_OFFSET_MASK) >> HISI_RESET_OFFSET_SHIFT;
++	if (rcdev->of_xlate == ct1105_sysctrl_xlate && ct1105_reset_reserved(id))
++		return -EINVAL;
+ 	bit = id & HISI_RESET_BIT_MASK;
+ 
+ 	spin_lock_irqsave(&rstc->lock, flags);
+@@ -70,6 +217,8 @@
+ 	u8 bit;
+ 
+ 	offset = (id & HISI_RESET_OFFSET_MASK) >> HISI_RESET_OFFSET_SHIFT;
++	if (rcdev->of_xlate == ct1105_sysctrl_xlate && ct1105_reset_reserved(id))
++		return -EINVAL;
+ 	bit = id & HISI_RESET_BIT_MASK;
+ 
+ 	spin_lock_irqsave(&rstc->lock, flags);
+@@ -91,7 +240,7 @@
+ {
+ 	struct hisi_reset_controller *rstc;
+ 
+-	rstc = devm_kmalloc(&pdev->dev, sizeof(*rstc), GFP_KERNEL);
++	rstc = devm_kzalloc(&pdev->dev, sizeof(*rstc), GFP_KERNEL);
+ 	if (!rstc)
+ 		return NULL;
+ 
+@@ -104,8 +253,10 @@
+ 	rstc->rcdev.ops = &hisi_reset_ops;
+ 	rstc->rcdev.of_node = pdev->dev.of_node;
+ 	rstc->rcdev.of_reset_n_cells = 2;
+-	rstc->rcdev.of_xlate = hisi_reset_of_xlate;
+-	reset_controller_register(&rstc->rcdev);
++	rstc->rcdev.of_xlate = ct1105_is_sysctrl(pdev) ?
++			       ct1105_sysctrl_xlate : hisi_reset_of_xlate;
++	if (reset_controller_register(&rstc->rcdev))
++		return NULL;
+ 
+ 	return rstc;
+ }
+@@ -113,6 +264,13 @@
+ 
+ void hisi_reset_exit(struct hisi_reset_controller *rstc)
+ {
++	if (rstc->rcdev.of_xlate == ct1105_sysctrl_xlate) {
++		guard(raw_spinlock_irqsave)(&gen12_lock);
++		if (gen12_base == rstc->membase) {
++			gen12_base = NULL;
++			gen12_owner = NULL;
++		}
++	}
+ 	reset_controller_unregister(&rstc->rcdev);
+ }
+ EXPORT_SYMBOL_GPL(hisi_reset_exit);

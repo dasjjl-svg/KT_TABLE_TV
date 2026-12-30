@@ -1,0 +1,48 @@
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -1237,7 +1237,12 @@
+ 			queued = true;
+ 		}
+ 	}
+-	if (!tx)
++	if (tx)
++		dev_info_ratelimited(ar->dev,
++			"ct1105: tx check left_j=%lu why=%d/%d ce=%#x/%#x poll=%u\n",
++			ct1105_remaining(deadline), why, why2, first, again,
++			(unsigned int)queued);
++	else
+ 		dev_info_ratelimited(ar->dev,
+ 			"ct1105: w8 check left_j=%lu why=%d/%d ce=%#x/%#x poll=%u\n",
+ 			ct1105_remaining(deadline), why, why2, first, again,
+@@ -8502,10 +8507,27 @@
+ 				  ct1105_tx_ready(ar, &skip),
+ 				  msecs_to_jiffies(200));
+ 	if (!left) {
+-		ct1105_check_stop(ar, true, deadline);
+-		left = wait_event_timeout(ar->htt.empty_tx_wq,
+-					  ct1105_tx_ready(ar, &skip),
+-					  ct1105_remaining(deadline));
++		unsigned long retry = deadline - ATH10K_FLUSH_TIMEOUT_HZ + HZ;
++		bool queued;
++
++		/* Station teardown only. A missing completion at 200 ms
++		 * can be followed by a pending HTT RX interrupt. Recheck
++		 * once at 1 s, never issue two local NAPI schedules. The
++		 * original deadline, real completion and error paths stand.
++		 */
++		queued = ct1105_check_stop(ar, true, deadline);
++		if (!queued && ct1105_tx_pending(ar) > 0 &&
++		    ct1105_wait_live(ar) && ct1105_remaining(retry)) {
++			left = wait_event_timeout(ar->htt.empty_tx_wq,
++						  ct1105_tx_ready(ar, &skip),
++						  ct1105_remaining(retry));
++			if (!left)
++				ct1105_check_stop(ar, true, deadline);
++		}
++		if (!left)
++			left = wait_event_timeout(ar->htt.empty_tx_wq,
++						  ct1105_tx_ready(ar, &skip),
++						  ct1105_remaining(deadline));
+ 		dev_info_ratelimited(ar->dev,
+ 				     "ct1105: w7 tx drained=%u pending=%d\n",
+ 				     (unsigned int)(left && !skip),

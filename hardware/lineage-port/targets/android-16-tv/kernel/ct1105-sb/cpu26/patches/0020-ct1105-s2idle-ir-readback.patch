@@ -1,0 +1,47 @@
+--- a/drivers/media/rc/ir-hix5hd2.c
++++ b/drivers/media/rc/ir-hix5hd2.c
+@@ -641,23 +641,30 @@
+  */
+ static int ct47_ir_check(struct hix5hd2_ir_priv *priv, bool request)
+ {
+-	u32 mask, status, count, cfg, en, rate, problem = 0;
++	u32 mask, status, count, cfg, en, latch = 0, rate, problem = 0;
+ 	const u32 causes = INTMS_SYMBRCV | INTMS_TIMEOUT | INTMS_OVERFLOW;
+ 	int users = priv->rdev->users;
+ 
+ 	rate = clk_get_rate(priv->clock);
+ 	if (!users || priv->rate != 24000000 || rate != priv->rate ||
+ 	    ct_ir_blocked(priv)) {
+-		pr_info("CT47 IR check request=%u users=%d base=%u rate=%u owner=%d offline\n",
++		pr_info("CT49 IR check request=%u users=%d base=%u rate=%u owner=%d offline\n",
+ 			request, users, (u32)priv->rate, rate, ct_ir_blocked(priv));
+ 		return -EBUSY;
+ 	}
+ 	en = readl(priv->base + IR_ENABLE);
++	/* This board's probe already reads bit zero at +0x44 when the
++	 * enable write port returns zero. Check it under the same RC
++	 * ownership and IRQ exclusion, without changing receiver state.
++	 */
++	if (!en)
++		latch = readl(priv->base + 0x44);
+ 	cfg = readl(priv->base + IR_CONFIG);
+ 	mask = readl(priv->base + IR_INTM);
+ 	status = readl(priv->base + IR_INTS);
+ 	count = readl(priv->base + IR_DATAH);
+-	if (!(en & IR_ENABLE_EN) || en == ~0U)
++	if (en == ~0U || latch == ~0U ||
++		!((en | latch) & IR_ENABLE_EN))
+ 		problem |= BIT(0);
+ 	if (cfg != CT_IR_LINUX_CONFIG)
+ 		problem |= BIT(1);
+@@ -667,8 +674,8 @@
+ 		problem |= BIT(3);
+ 	if (count)
+ 		problem |= BIT(4);
+-	pr_info("CT47 IR check request=%u users=%d rate=%u enable=%08x cfg=%08x mask=%08x status=%08x count=%u problem=%02x\n",
+-		request, users, rate, en, cfg, mask, status, count, problem);
++	pr_info("CT49 IR check request=%u users=%d rate=%u enable=%08x latch=%08x cfg=%08x mask=%08x status=%08x count=%u problem=%02x\n",
++		request, users, rate, en, latch, cfg, mask, status, count, problem);
+ 	return problem ? -EBUSY : 0;
+ }
+ 

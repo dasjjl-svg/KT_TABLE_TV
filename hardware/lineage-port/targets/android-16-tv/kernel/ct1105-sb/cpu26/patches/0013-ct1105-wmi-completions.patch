@@ -1,0 +1,101 @@
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -1316,6 +1316,80 @@
+ 	return 0;
+ }
+ 
++/* Two bounded checks for the internal monitor start and scan cancellation.
++ * These are WMI replies on CE2. Keep the original completion as sole owner
++ * of the result. Never signal it, reissue a command or service rings here.
++ */
++static bool ct1105_wmi_recheck(struct ath10k *ar, struct completion *done,
++			       unsigned long deadline, bool start)
++{
++	u32 first, again = 0;
++	int why, why2 = 0;
++	bool queued = false;
++
++	if (!ct1105_remaining(deadline) || completion_done(done))
++		return false;
++	first = ct1105_rx_pending(ar, &why);
++	if (first & BIT(2)) {
++		usleep_range(1000, 1500);
++		if (!ct1105_remaining(deadline) || completion_done(done))
++			return false;
++		again = ct1105_rx_pending(ar, &why2);
++		if (first & again & BIT(2) && ct1105_wait_live(ar) &&
++		    !completion_done(done) && ct1105_remaining(deadline) &&
++		    napi_schedule_prep(&ar->napi)) {
++			__napi_schedule(&ar->napi);
++			queued = true;
++		}
++	}
++	dev_info_ratelimited(ar->dev,
++			     "ct1105: ctrl check start=%u left_j=%lu why=%d/%d ce=%#x/%#x poll=%u\n",
++			     (unsigned int)start, ct1105_remaining(deadline),
++			     why, why2, first, again, (unsigned int)queued);
++	return queued;
++}
++
++static unsigned long ct1105_wmi_wait(struct ath10k *ar, struct completion *done,
++				     unsigned long limit, bool start)
++{
++	unsigned long begin, deadline, retry, left;
++	bool queued;
++
++	lockdep_assert_held(&ar->conf_mutex);
++	if (!ct1105_wait_live(ar))
++		return wait_for_completion_timeout(done, limit);
++
++	begin = jiffies;
++	deadline = begin + limit;
++	retry = begin + HZ;
++	left = wait_for_completion_timeout(done, msecs_to_jiffies(200));
++	if (left)
++		return left;
++
++	queued = ct1105_wmi_recheck(ar, done, deadline, start);
++	if (!queued && ct1105_remaining(retry)) {
++		left = wait_for_completion_timeout(done, ct1105_remaining(retry));
++		if (!left)
++			ct1105_wmi_recheck(ar, done, deadline, start);
++	}
++	if (!left)
++		left = wait_for_completion_timeout(done, ct1105_remaining(deadline));
++	dev_info_ratelimited(ar->dev, "ct1105: ctrl start=%u completed=%u\n",
++			     (unsigned int)start, (unsigned int)!!left);
++	return left;
++}
++
++static int ct1105_monitor_sync(struct ath10k *ar)
++{
++	lockdep_assert_held(&ar->conf_mutex);
++	if (test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags))
++		return -ESHUTDOWN;
++	if (!ct1105_wmi_wait(ar, &ar->vdev_setup_done,
++			     ATH10K_VDEV_SETUP_TIMEOUT_HZ, true))
++		return -ETIMEDOUT;
++	return ar->last_wmi_vdev_start_status;
++}
++
+ static int ath10k_monitor_vdev_start(struct ath10k *ar, int vdev_id)
+ {
+ 	struct cfg80211_chan_def *chandef = NULL;
+@@ -1360,7 +1434,7 @@
+ 		return ret;
+ 	}
+ 
+-	ret = ath10k_vdev_setup_sync(ar);
++	ret = ct1105_monitor_sync(ar);
+ 	if (ret) {
+ 		ath10k_warn(ar, "failed to synchronize setup for monitor vdev %i start: %d\n",
+ 			    vdev_id, ret);
+@@ -4849,7 +4923,7 @@
+ 		goto out;
+ 	}
+ 
+-	ret = wait_for_completion_timeout(&ar->scan.completed, 3 * HZ);
++	ret = ct1105_wmi_wait(ar, &ar->scan.completed, 3 * HZ, false);
+ 	if (ret == 0) {
+ 		ath10k_warn(ar, "failed to receive scan abortion completion: timed out\n");
+ 		ret = -ETIMEDOUT;

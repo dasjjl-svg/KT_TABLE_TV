@@ -1,4 +1,4 @@
-# CT1105-SB USB 설치 프로그램
+# CT1105-SB 및 CT1105-LW USB 설치 프로그램
 
 > 설치하려는 분은 **[USB 설치 매뉴얼](../../docs/USB_INSTALL_KO.md)** 을 보세요. 이 문서는 동작 방식과 파일 형식, 빌드 방법을 적은 것입니다.
 
@@ -104,6 +104,19 @@ ANDROID_NDK_HOME=/path/to/android-ndk FONT=/path/to/NotoSansKR-Regular.ttf ./bui
 묶음 인자는 선택입니다. 빼면 "설정 유지" 설치만 되는 설치 파일이 됩니다.
 
 글꼴은 빌드할 때만 읽습니다. 글리프가 실행 파일에 들어가므로 배포본에는 Noto Sans KR(OFL 1.1)처럼 임베딩이 허용된 글꼴을 쓰세요.
+
+## v1.1.5 커널 업데이트
+
+[1.1.4에서 업데이트](../../docs/TV_UPDATE_1.1.5_KO.md) · [딸깍툴 빌드](../../tools/usb-oneclick/README.md)
+
+`usb_model.h`는 두 기종의 장치 트리 문자열을 정확히 대조합니다. `usb_layout.h`는 USB 부팅 후의 파티션 번호, 시작 주소와 용량을 확인합니다. 순정 부팅 시의 파티션 번호를 사용하지 않습니다. 출시 빌드는 `CT1105_MANIFEST_SHA256`으로 여섯 파일의 목록을 고정하고, 순정 앱의 `UsbInstallerRelease.java`는 이 목록과 완성된 설치 이미지의 해시와 크기를 대조합니다. 별도로 다시 빌드하면 새 목록을 만든 뒤 C의 목록 해시, 설치 이미지, 앱에 넣은 해시와 크기, 최종 설치 ZIP 및 딸깍툴의 `payload.json` 순으로 갱신해야 합니다.
+
+`system.img`에는 아래 v1.1.4 파일에 더해 `ct1105_cpu21.sh`와 갱신한 `start.sh`가 들어갑니다. `upgrade/panel.sh`와 `upgrade/wifi.sh`는 램디스크와 초기화용 사용자 영역의 `voice_boot.sh`에 모두 반영합니다. 배포본 두 개를 각각 푼 뒤 아래 명령으로 호스트에서 파일 기반 시험을 실행할 수 있습니다.
+
+    python3 -B upgrade/verify_114.py /path/to/1.1.4 /path/to/1.1.5
+    python3 -B -m unittest discover -s upgrade
+
+이 시험은 임시 일반 파일을 대상으로 `install_run(0)`을 실행합니다. 화면과 장치, 캐시 비우기, 초기화 쓰기는 대역으로 교체합니다. 메모리 카드나 TV가 필요하지 않습니다.
 
 ## v1.1.4 구성
 

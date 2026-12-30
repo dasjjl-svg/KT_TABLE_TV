@@ -1,0 +1,153 @@
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -2330,6 +2330,48 @@
+ 	return num;
+ }
+ 
++/*
++ * Keep a new CT1105-SB station awake through its first DTIMs and IP
++ * setup. cfg.ps and arvif->ps stay owned by mac80211. The original
++ * firmware policy is recalculated when the bounded hold ends. Do not
++ * defer, suppress or fabricate beacon/connection loss notifications.
++ * The private extension preserves ath10k_vif and its exported ABI.
++ */
++struct ct51_vif {
++	struct ath10k_vif base;
++	struct delayed_work restore;
++	unsigned long deadline;
++	bool hold;
++	bool deferred;
++};
++
++static bool ct51_sta(struct ath10k_vif *av)
++{
++	return av->vif->type == NL80211_IFTYPE_STATION && !av->vif->p2p &&
++		av->is_started && av->is_up && av->vif->cfg.assoc &&
++		ct1105_wait_live(av->ar);
++}
++
++static bool ct51_defer(struct ath10k_vif *av)
++{
++	struct ct51_vif *v = container_of(av, struct ct51_vif, base);
++
++	if (!v->hold || !time_before(jiffies, v->deadline) || !ct51_sta(av))
++		return false;
++	v->deferred = true;
++	return true;
++}
++
++static void ct51_stop(struct ath10k_vif *av)
++{
++	struct ct51_vif *v = container_of(av, struct ct51_vif, base);
++
++	lockdep_assert_held(&av->ar->conf_mutex);
++	v->hold = false;
++	v->deferred = false;
++	cancel_delayed_work(&v->restore);
++}
++
+ static int ath10k_mac_vif_setup_ps(struct ath10k_vif *arvif)
+ {
+ 	struct ath10k *ar = arvif->ar;
+@@ -2346,7 +2388,7 @@
+ 	if (arvif->vif->type != NL80211_IFTYPE_STATION)
+ 		return 0;
+ 
+-	enable_ps = arvif->ps;
++	enable_ps = arvif->ps && !ct51_defer(arvif);
+ 
+ 	if (enable_ps && ath10k_mac_num_vifs_started(ar) > 1 &&
+ 	    !test_bit(ATH10K_FW_FEATURE_MULTI_VIF_PS_SUPPORT,
+@@ -2396,6 +2438,51 @@
+ 	}
+ 
+ 	return 0;
++}
++
++static void ct51_restore(struct work_struct *work)
++{
++	struct ct51_vif *v = container_of(to_delayed_work(work),
++					 struct ct51_vif, restore);
++	struct ath10k_vif *av = &v->base;
++	struct ath10k *ar = av->ar;
++	int ret = 0;
++
++	mutex_lock(&ar->conf_mutex);
++	/* A reassociation can move the deadline while this work waits. */
++	if (!v->hold || time_before(jiffies, v->deadline))
++		goto out;
++	v->hold = false;
++	if (ct51_sta(av)) {
++		if (av->ps && v->deferred)
++			ret = ath10k_mac_vif_setup_ps(av);
++		dev_info(ar->dev, "ct51: station restore requested=%u deferred=%u rc=%d\n",
++			 (unsigned int)av->ps, (unsigned int)v->deferred, ret);
++	}
++	v->deferred = false;
++out:
++	mutex_unlock(&ar->conf_mutex);
++}
++
++static void ct51_start(struct ath10k_vif *av)
++{
++	struct ct51_vif *v = container_of(av, struct ct51_vif, base);
++	int ret = 0;
++
++	lockdep_assert_held(&av->ar->conf_mutex);
++	if (!ct51_sta(av))
++		return;
++	v->deadline = jiffies + 12 * HZ;
++	v->hold = true;
++	v->deferred = false;
++	if (av->ps)
++		ret = ath10k_mac_vif_setup_ps(av);
++	if (ret)
++		ct51_stop(av);
++	else
++		mod_delayed_work(system_freezable_wq, &v->restore, 12 * HZ);
++	dev_info(av->ar->dev, "ct51: station guard ps=%u rc=%d\n",
++		 (unsigned int)av->ps, ret);
+ }
+ 
+ static int ath10k_mac_vif_disable_keepalive(struct ath10k_vif *arvif)
+@@ -3577,6 +3664,7 @@
+ 			    arvif->bssid, arvif->vdev_id, ret);
+ 		return;
+ 	}
++	ct51_start(arvif);
+ }
+ 
+ static void ath10k_bss_disassoc(struct ieee80211_hw *hw,
+@@ -3589,6 +3677,7 @@
+ 
+ 	lockdep_assert_held(&ar->conf_mutex);
+ 
++	ct51_stop(arvif);
+ 	ath10k_dbg(ar, ATH10K_DBG_MAC, "mac vdev %i disassoc bssid %pM\n",
+ 		   arvif->vdev_id, arvif->bssid);
+ 
+@@ -5968,6 +6057,7 @@
+ 	arvif->ar = ar;
+ 	arvif->vif = vif;
+ 
++	INIT_DELAYED_WORK(&container_of(arvif, struct ct51_vif, base)->restore, ct51_restore);
+ 	INIT_LIST_HEAD(&arvif->list);
+ 	INIT_WORK(&arvif->ap_csa_work, ath10k_mac_vif_ap_csa_work);
+ 	INIT_DELAYED_WORK(&arvif->connection_loss_work,
+@@ -6327,6 +6417,7 @@
+ 	int ret;
+ 	int i;
+ 
++	cancel_delayed_work_sync(&container_of(arvif, struct ct51_vif, base)->restore);
+ 	cancel_work_sync(&arvif->ap_csa_work);
+ 	cancel_delayed_work_sync(&arvif->connection_loss_work);
+ 
+@@ -10691,7 +10782,7 @@
+ 		ar->hw->wiphy->features |= NL80211_FEATURE_ND_RANDOM_MAC_ADDR;
+ 	}
+ 
+-	ar->hw->vif_data_size = sizeof(struct ath10k_vif);
++	ar->hw->vif_data_size = sizeof(struct ct51_vif);
+ 	ar->hw->sta_data_size = sizeof(struct ath10k_sta);
+ 	ar->hw->txq_data_size = sizeof(struct ath10k_txq);
+ 

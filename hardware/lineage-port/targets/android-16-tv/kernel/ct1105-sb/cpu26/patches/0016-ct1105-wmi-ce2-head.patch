@@ -1,0 +1,178 @@
+--- a/drivers/net/wireless/ath/ath10k/pci.c
++++ b/drivers/net/wireless/ath/ath10k/pci.c
+@@ -3284,6 +3284,129 @@
+ 	return IRQ_HANDLED;
+ }
+ 
++/*
++ * SB/QCA6174: only for a pending WMI control completion with a valid,
++ * empty CE IRQ summary. A nonzero CE32 destination nbytes is the same
++ * readiness criterion as _ath10k_ce_completed_recv_next_nolock().
++ * No register access, acknowledgement, ownership change or RX in the
++ * waiter. Give one matching, still posted head back to normal NAPI.
++ */
++bool ath10k_ct1105_ctrl_head(struct ath10k *ar, struct completion *done,
++			    unsigned long deadline);
++void ath10k_ct1105_ctrl_end(struct ath10k *ar);
++
++static DEFINE_SPINLOCK(ct1105_head_lock);
++static struct ath10k *ct1105_head_owner;
++static u32 ct1105_head_tag;
++
++static bool ct1105_head_live(struct ath10k *ar)
++{
++	return ct1105_wifi(ar) && READ_ONCE(ar->state) == ATH10K_STATE_ON &&
++	       !test_bit(ATH10K_FLAG_CRASH_FLUSH, &ar->dev_flags) &&
++	       !atomic_read(&ar->pending_recovery) &&
++	       test_bit(ATH10K_FLAG_NAPI_ENABLED, &ar->dev_flags) &&
++	       !ar->hw_params.rri_on_ddr;
++}
++
++/* Only read coherent descriptor metadata under the normal CE lock.
++ * Zero is an invalid/empty tag. Indices are never used without bounds.
++ */
++static u32 ct1105_head_read(struct ath10k *ar)
++{
++	struct ath10k_ce *ce = ath10k_ce_priv(ar);
++	struct ath10k_ce_pipe *pipe = &ce->ce_states[2];
++	struct ath10k_ce_ring *ring;
++	struct ce_desc *desc;
++	unsigned int idx;
++	u32 tag = 0;
++	u16 len;
++
++	if (!ct1105_head_live(ar) || pipe->id != 2 ||
++	    pipe->recv_cb != ath10k_pci_htc_rx_cb || pipe->send_cb ||
++	    pipe->attr_flags & (CE_ATTR_POLL | CE_ATTR_DIS_INTR))
++		return 0;
++
++	spin_lock_bh(&ce->ce_lock);
++	ring = pipe->dest_ring;
++	if (!ring || !ring->base_addr_owner_space ||
++	    ring->nentries != 128 || ring->nentries_mask != 127)
++		goto out;
++	idx = ring->sw_index;
++	if (idx > 127 || ring->write_index > 127 ||
++	    idx == ring->write_index || !ring->per_transfer_context[idx])
++		goto out;
++	desc = CE_DEST_RING_TO_DESC(ring->base_addr_owner_space, idx);
++	len = le16_to_cpu(READ_ONCE(desc->nbytes));
++	if (len && len <= 2048 && len <= pipe->src_sz_max)
++		tag = idx << 16 | len;
++out:
++	spin_unlock_bh(&ce->ce_lock);
++	return tag;
++}
++
++void ath10k_ct1105_ctrl_end(struct ath10k *ar)
++{
++	spin_lock_bh(&ct1105_head_lock);
++	if (ct1105_head_owner == ar) {
++		WRITE_ONCE(ct1105_head_owner, NULL);
++		ct1105_head_tag = 0;
++	}
++	spin_unlock_bh(&ct1105_head_lock);
++}
++
++bool ath10k_ct1105_ctrl_head(struct ath10k *ar, struct completion *done,
++			    unsigned long deadline)
++{
++	u32 tag;
++	bool queued = false;
++
++	lockdep_assert_held(&ar->conf_mutex);
++	if (!ct1105_head_live(ar) || completion_done(done) ||
++	    test_bit(NAPI_STATE_SCHED, &ar->napi.state) ||
++	    time_after_eq(jiffies, deadline))
++		return false;
++	tag = ct1105_head_read(ar);
++	if (tag) {
++		usleep_range(1000, 1500);
++		if (tag == ct1105_head_read(ar) && ct1105_head_live(ar)) {
++			spin_lock_bh(&ct1105_head_lock);
++			if (!ct1105_head_owner && time_before(jiffies, deadline) &&
++			    !completion_done(done) && napi_schedule_prep(&ar->napi)) {
++				ct1105_head_tag = tag;
++				WRITE_ONCE(ct1105_head_owner, ar);
++				queued = true;
++			}
++			spin_unlock_bh(&ct1105_head_lock);
++			if (queued)
++				__napi_schedule(&ar->napi);
++		}
++	}
++	dev_info_ratelimited(ar->dev,
++			     "ct1105: CE2 check ready=%u queued=%u\n",
++			     !!tag, (unsigned int)queued);
++	return queued;
++}
++
++static void ct1105_ctrl_poll(struct ath10k *ar)
++{
++	u32 tag = 0;
++
++	if (READ_ONCE(ct1105_head_owner) != ar)
++		return;
++	spin_lock_bh(&ct1105_head_lock);
++	if (ct1105_head_owner == ar) {
++		tag = ct1105_head_tag;
++		ct1105_head_tag = 0;
++		WRITE_ONCE(ct1105_head_owner, NULL);
++	}
++	spin_unlock_bh(&ct1105_head_lock);
++	if (tag && tag == ct1105_head_read(ar)) {
++		dma_rmb();
++		ath10k_pci_htc_rx_cb(&ath10k_ce_priv(ar)->ce_states[2]);
++		dev_info_ratelimited(ar->dev, "ct1105: CE2 NAPI receive\n");
++	}
++}
++
+ static int ath10k_pci_napi_poll(struct napi_struct *ctx, int budget)
+ {
+ 	struct ath10k *ar = container_of(ctx, struct ath10k, napi);
+@@ -3299,6 +3422,8 @@
+ 	if (IS_BUILTIN(CONFIG_ATH10K_PCI))
+ 		ath10k_ct1105_note(ar, CT1105_W8_POLL);
+ 	ath10k_ce_per_engine_service_any(ar);
++	if (budget > 0)
++		ct1105_ctrl_poll(ar);
+ 
+ 	done = ath10k_htt_txrx_compl_task(ar, budget);
+ 
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -1316,6 +1316,13 @@
+ 	return 0;
+ }
+ 
++#if IS_BUILTIN(CONFIG_ATH10K_PCI)
++bool ath10k_ct1105_ctrl_head(struct ath10k *ar, struct completion *done,
++			    unsigned long deadline);
++void ath10k_ct1105_ctrl_end(struct ath10k *ar);
++
++#endif
++
+ /* Two bounded checks for the internal monitor start and scan cancellation.
+  * These are WMI replies on CE2. Keep the original completion as sole owner
+  * of the result. Never signal it, reissue a command or service rings here.
+@@ -1346,6 +1353,10 @@
+ 			     "ct1105: ctrl check start=%u left_j=%lu why=%d/%d ce=%#x/%#x poll=%u\n",
+ 			     (unsigned int)start, ct1105_remaining(deadline),
+ 			     why, why2, first, again, (unsigned int)queued);
++#if IS_BUILTIN(CONFIG_ATH10K_PCI)
++	if (why == 1 && !first && ct1105_wait_live(ar))
++		return ath10k_ct1105_ctrl_head(ar, done, deadline);
++#endif
+ 	return queued;
+ }
+ 
+@@ -1374,6 +1385,9 @@
+ 	}
+ 	if (!left)
+ 		left = wait_for_completion_timeout(done, ct1105_remaining(deadline));
++#if IS_BUILTIN(CONFIG_ATH10K_PCI)
++	ath10k_ct1105_ctrl_end(ar);
++#endif
+ 	dev_info_ratelimited(ar->dev, "ct1105: ctrl start=%u completed=%u\n",
+ 			     (unsigned int)start, (unsigned int)!!left);
+ 	return left;

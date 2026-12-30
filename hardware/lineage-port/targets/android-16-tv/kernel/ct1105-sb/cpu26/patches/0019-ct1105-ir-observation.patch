@@ -1,0 +1,68 @@
+--- a/drivers/media/rc/ir-hix5hd2.c
++++ b/drivers/media/rc/ir-hix5hd2.c
+@@ -634,6 +634,44 @@
+ 	return 0;
+ }
+ 
++/*
++ * All other IRQ status bits are outside the raw-symbol protocol. The
++ * controller exposes the enable bits at the low end and the three raw
++ * causes in each status bank. Never read IR_DATAL during a preflight.
++ */
++static int ct47_ir_check(struct hix5hd2_ir_priv *priv, bool request)
++{
++	u32 mask, status, count, cfg, en, rate, problem = 0;
++	const u32 causes = INTMS_SYMBRCV | INTMS_TIMEOUT | INTMS_OVERFLOW;
++	int users = priv->rdev->users;
++
++	rate = clk_get_rate(priv->clock);
++	if (!users || priv->rate != 24000000 || rate != priv->rate ||
++	    ct_ir_blocked(priv)) {
++		pr_info("CT47 IR check request=%u users=%d base=%u rate=%u owner=%d offline\n",
++			request, users, (u32)priv->rate, rate, ct_ir_blocked(priv));
++		return -EBUSY;
++	}
++	en = readl(priv->base + IR_ENABLE);
++	cfg = readl(priv->base + IR_CONFIG);
++	mask = readl(priv->base + IR_INTM);
++	status = readl(priv->base + IR_INTS);
++	count = readl(priv->base + IR_DATAH);
++	if (!(en & IR_ENABLE_EN) || en == ~0U)
++		problem |= BIT(0);
++	if (cfg != CT_IR_LINUX_CONFIG)
++		problem |= BIT(1);
++	if (mask & (causes | 7U))
++		problem |= BIT(2);
++	if (status & (causes | 7U))
++		problem |= BIT(3);
++	if (count)
++		problem |= BIT(4);
++	pr_info("CT47 IR check request=%u users=%d rate=%u enable=%08x cfg=%08x mask=%08x status=%08x count=%u problem=%02x\n",
++		request, users, rate, en, cfg, mask, status, count, problem);
++	return problem ? -EBUSY : 0;
++}
++
+ /* Only the private, bounded sysfs request can use this path. Regular
+  * suspend, PM tests and timer3 never route interrupts through the decoder.
+  */
+@@ -644,17 +682,12 @@
+ 	guard(mutex)(&priv->rdev->lock);
+ 	disable_irq(priv->irq);
+ 	if (!ct1105_ir4_requested()) {
++		ct47_ir_check(priv, false);
+ 		priv->ct4_masked = true;
+ 		return 0;
+ 	}
+-	if (!priv->rdev->users || priv->rate != 24000000 ||
+-	    clk_get_rate(priv->clock) != priv->rate ||
+-	    !(readl(priv->base + IR_ENABLE) & IR_ENABLE_EN) ||
+-	    readl(priv->base + IR_CONFIG) != CT_IR_LINUX_CONFIG ||
+-	    readl(priv->base + IR_INTM) || readl(priv->base + IR_INTS) ||
+-	    readl(priv->base + IR_DATAH)) {
+-		ret = -EBUSY;
+-	} else {
++	ret = ct47_ir_check(priv, true);
++	if (!ret) {
+ 		ct4_reset(&ct4_frame);
+ 		WRITE_ONCE(priv->ct4_capture, true);
+ 		ct1105_ir4_ready(true);

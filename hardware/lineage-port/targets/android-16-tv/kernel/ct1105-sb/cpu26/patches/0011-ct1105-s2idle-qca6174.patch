@@ -1,0 +1,36 @@
+--- a/drivers/pci/pci-driver.c
++++ b/drivers/pci/pci-driver.c
+@@ -874,6 +874,22 @@
+ 	return pm_generic_suspend_late(dev);
+ }
+ 
++/*
++ * The CT1105-SB QCA6174 behind the HiSTB root port becomes inaccessible
++ * after D3hot. Keep this endpoint in D0 only for suspend-to-idle.
++ * Leave the driver's quiesce, PCI config save/restore and resume intact.
++ */
++static bool ct1105_keep_qca_d0(struct pci_dev *pdev)
++{
++	struct pci_dev *up = pdev->bus->self;
++
++	return pdev->vendor == 0x168c && pdev->device == 0x003e &&
++		up && up->vendor == 0x19e5 && up->device == 0x5610 &&
++		pm_suspend_target_state == PM_SUSPEND_TO_IDLE &&
++		pm_suspend_no_platform() && pdev->current_state == PCI_D0 &&
++		of_machine_is_compatible("kaonmedia,ct1105-sb");
++}
++
+ static int pci_pm_suspend_noirq(struct device *dev)
+ {
+ 	struct pci_dev *pci_dev = to_pci_dev(dev);
+@@ -916,6 +932,10 @@
+ 		 * it needs to stay in D0, so check skip_bus_pm to avoid
+ 		 * putting it into a low-power state in that case.
+ 		 */
++		if (ct1105_keep_qca_d0(pci_dev)) {
++			pci_dev->skip_bus_pm = true;
++			pci_info(pci_dev, "CT1105 s2idle: retaining QCA6174 in D0\n");
++		}
+ 		if (!pci_dev->skip_bus_pm && pci_power_manageable(pci_dev))
+ 			pci_prepare_to_sleep(pci_dev);
+ 	}
