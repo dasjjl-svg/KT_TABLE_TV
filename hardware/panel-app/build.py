@@ -434,6 +434,7 @@ def main():
          APP / 'src/net/quber/afactorymode/ReturnTriggerPolicy.java', APP / 'tests/ReturnTriggerPolicyTest.java',
          APP / 'src/net/quber/afactorymode/LiveUsbStockExportPolicy.java', APP / 'tests/LiveUsbStockExportPolicyTest.java',
          APP / 'src/net/quber/afactorymode/UsbInstallArmPolicy.java', APP / 'tests/UsbInstallArmPolicyTest.java',
+         APP / 'src/net/quber/afactorymode/UsbInstallerModels.java', APP / 'tests/UsbInstallerModelsTest.java',
          APP / 'src/net/quber/afactorymode/UartAttemptPolicy.java', APP / 'tests/UartAttemptPolicyTest.java',
          APP / 'src/net/quber/afactorymode/FactoryOverlayAttemptPolicy.java', APP / 'tests/FactoryOverlayAttemptPolicyTest.java',
          APP / 'src/net/quber/afactorymode/FactoryOverlayPolicy.java', APP / 'tests/FactoryOverlayPolicyTest.java',
@@ -470,6 +471,7 @@ def main():
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.ReturnTriggerPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.LiveUsbStockExportPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UsbInstallArmPolicyTest'])
+    run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UsbInstallerModelsTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UartAttemptPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.FactoryOverlayAttemptPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.FactoryOverlayPolicyTest'])

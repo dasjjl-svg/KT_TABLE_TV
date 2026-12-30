@@ -33,7 +33,7 @@ final class UsbInstallArm {
                     "USB 디버깅이 아직 꺼져 있습니다.\n먼저 [개발자 옵션 열기]에서 '개발자 옵션'과 'USB 디버깅'을 켠 뒤 다시 눌러 주세요.",
                     "reason=adb_debugging_disabled");
         }
-        try (AdbNetworkSetup.BackupAccess access = AdbNetworkSetup.beginBackup(context)) {
+        try (AdbNetworkSetup.BackupAccess access = AdbNetworkSetup.beginUsbInstaller(context)) {
             BootMediaClient.Result res = BootMediaClient.armUsbInstall(context, access);
             if ("ok".equals(res.status)) {
                 return new KtApkExport.Result(

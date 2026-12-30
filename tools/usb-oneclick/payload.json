@@ -6,15 +6,15 @@
   ],
   "archive": "CT1105-SB-LW-USB-Installer-v1.1.5.zip",
   "bytes": 813635294,
-  "sha256": "e9a3b1d42711f84ecf0ba5607f12b9ae6676545001df940b7724db36997f35fb",
+  "sha256": "2ef9a69dfcc76614914f500e68081c857d76e34f7d0d7e5b39843b8e304725b0",
   "files": {
     "README.txt": {
       "bytes": 16185,
       "sha256": "87f1601a5bc521157c5668d25632940281feb7dacda7a2dd46adaec72fa48509"
     },
     "SmartFactory.apk": {
-      "bytes": 215373,
-      "sha256": "e639940f2263ee27ca3add3c18143cc77bff3f51508275a011af4af1b36f1ec9"
+      "bytes": 215489,
+      "sha256": "5634f36dd5fc8ba339e20ae6cfb6012b408a88b47aa59634b573f2a32a7ec5fa"
     },
     "THIRD_PARTY_NOTICES.md": {
       "bytes": 11226,

@@ -205,12 +205,21 @@ public final class AdbNetworkSetup {
     }
 
     static BackupAccess beginBackup(final Context context) throws Exception {
+        return beginBackup(context, false);
+    }
+
+    static BackupAccess beginUsbInstaller(final Context context) throws Exception {
+        return beginBackup(context, true);
+    }
+
+    private static BackupAccess beginBackup(final Context context, boolean usbInstaller) throws Exception {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("main_thread");
         if (!RUNNING.compareAndSet(false, true)) throw new IllegalStateException("operation_in_progress");
         boolean ready = false;
         try {
             if (BINDER_IN_FLIGHT.get()) throw new IllegalStateException("binder_still_in_flight");
-            if (context == null || !"CT1105_SB".equals(Build.MODEL)) throw new IllegalStateException("device_mismatch");
+            if (context == null || !UsbInstallerModels.supportsBackup(Build.MODEL, usbInstaller))
+                throw new IllegalStateException("device_mismatch");
             Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
             if (!secure(context, get) || !reviewedService()) throw new IllegalStateException("backup_preconditions");
             IBinder binder = findService();

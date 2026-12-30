@@ -41,7 +41,7 @@ final class LiveUsbStockExport {
                 awake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "home-panel:liveusb-export");
                 awake.acquire(WAKE_BUDGET_MS);
             }
-            try (AdbNetworkSetup.BackupAccess access = AdbNetworkSetup.beginBackup(context)) {
+            try (AdbNetworkSetup.BackupAccess access = AdbNetworkSetup.beginUsbInstaller(context)) {
                 BootMediaClient.Result res = BootMediaClient.exportLiveUsbStockInputs(context, access);
                 if ("ok".equals(res.status)) {
                     return new KtApkExport.Result(
