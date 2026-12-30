@@ -1,6 +1,6 @@
 # KT_TABLE_TV · CT1105-SB 및 CT1105-LW용 LineageOS 23.2 (Android 16 TV)
 
-[USB 설치 및 업데이트](#usb-설치-및-업데이트) · [실제 TV 화면](#실제-tv-화면) · [순정 기능 20개 집계](docs/port-status/progress.md) · [성능 비교](docs/port-status/benchmarks.md)
+[v1.1.5 변경 사항](#v115-변경-사항) · [USB 설치 및 업데이트](#usb-설치-및-업데이트) · [실제 TV 화면](#실제-tv-화면) · [순정 기능 20개 집계](docs/port-status/progress.md) · [성능 비교](docs/port-status/benchmarks.md)
 
 | 순정 기능 이식 완료율 | 개발 진행률 추정 | 남은 순정 기능 |
 | --- | --- | --- |
@@ -10,19 +10,45 @@
 >
 > [Windows x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Windows-x64.exe) · [macOS Intel·Apple Silicon](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-macOS.zip) · [Linux x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-x64) · [Linux ARM64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-arm64) · [설치 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/CT1105-SB-LW-USB-Installer-v1.1.5.zip)
 >
-> **v1.1.5**는 SB와 LW에 같은 설치 파일을 사용합니다. CPU26 커널에서 보호 조건을 통과하면 CPU 하한 600 MHz와 전환 간격 10 ms를 적용합니다. 전압 쓰기는 잠겨 있습니다. v1.1.4의 C01·C03 영상 가속, HiPQ, QBS fix7과 W6 Wi-Fi 구성을 유지합니다.
->
 > **v1.1.1의 설치 파일과 기존에 만든 v1.1.1 USB는 사용하지 마세요.** KT 로고 뒤 내장 화면이 검게 남을 수 있어 v1.1.2부터 LCD 타이밍 강제 변경 코드를 제거했습니다.
 >
 > **기기 라벨에서 CT1105-SB 또는 CT1105-LW를 확인하세요.** 순정에서 설치하면 계정·앱·설정이 모두 지워집니다. 순정 복구에는 본체를 열고 UART를 연결해야 합니다. 기존 LineageOS에서도 업데이트 전 중요한 데이터를 따로 백업하세요.
 >
-> **1.1.4 사용자는 빈 USB에 1.1.5 전체를 준비한 뒤 ‘설정 유지하고 설치’를 선택하세요.** 선택지가 없으면 취소하세요. SB에서 CPU26 커널을 시험했고 버전 전환은 파일로 모의 검증했습니다. 새 USB의 전체 설치 과정과 LW 실물은 미검증입니다. [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)
->
-> 이전 배포본 · [v1.1.4 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4) · [v1.1.3 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3) · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증)
+> **1.1.4에서 업데이트할 때는 빈 USB에 1.1.5 전체를 준비하고 ‘설정 유지하고 설치’를 선택하세요.** 선택지가 없으면 취소하세요. SB 개발기에서 CPU26을 시험했습니다. **최종 USB로 설치부터 부팅까지 진행하는 시험과 LW 실기 시험은 아직 하지 않았습니다.** [확인 범위와 주의 사항](docs/USB_INSTALL_KO.md#시작하기-전에-꼭-읽을-것)
 
 KT 기가지니 테이블TV **CT1105-SB와 CT1105-LW**에 64비트 LineageOS 23.2를 이식하는 프로젝트입니다. 내장 11.6인치 FHD 화면과 하만카돈 스피커, 기존 리모컨으로 스트리밍 앱과 USB 미디어를 이용할 수 있습니다. 홈패널은 Home Assistant와 연결할 수 있습니다.
 
 **기기 사양**　HiSilicon Hi3798CV200 · RAM 2 GB · eMMC 8 GB
+
+## v1.1.5 변경 사항
+
+| 항목 | v1.1.4 | v1.1.5 |
+| --- | --- | --- |
+| 지원 모델 | CT1105-SB | **CT1105-SB · CT1105-LW** 공통 설치 파일 |
+| USB 준비 | 설치 ZIP을 직접 풀어 복사 | Windows·macOS·Linux 딸깍툴이 다운로드부터 복사 후 **11개 파일 재검증**까지 수행. 수동 설치도 가능 |
+| 설치 후 커널 | `#35-lcd-c03-qbs7-r7` | `#51x1-ir4-lk3-cpu26ro` · USB 복귀, Wi-Fi와 IR 관련 보정 포함 |
+| CPU 자동 클럭 | 400~1,596 MHz · 5 ms | 보호 조건 통과 시 **600~1,596 MHz · 10 ms** |
+| CPU 보호 | 기본 온도 감시 | 클럭 전환 직전·직후에 온도 센서 값을 다시 읽고, 판독이 불안정하면 상승을 보류하거나 전환 결과를 재확인 |
+
+10 ms는 `schedutil`이 주파수 변경을 요청하는 최소 간격입니다. 부팅 후 커널과 전압 잠금, 온도 상태를 확인한 뒤 새 설정을 적용합니다. CPU 전압 쓰기와 깊은 절전은 계속 차단합니다. C01·C03 영상 가속, HiPQ 화질, QBS fix7 음향과 W6 Wi-Fi는 유지합니다.
+
+**커널이 바뀌어도 19개 파티션의 배치와 부팅 설정은 같습니다.** 두 버전의 배포 ZIP을 풀고 임시 파일을 저장 장치로 사용해 설정 유지 업데이트와 재설치를 검증했습니다. 이전 버전의 파일이 섞이거나 파티션 위치·용량 또는 모델이 맞지 않는 **6가지 경우**에는 모두 쓰기 전에 중단했습니다.
+
+### CT1105-SB 실측 · CPU26
+
+**13분 동안 클럭을 32,751회 전환했고, 휴식 구간 10번 모두 600 MHz로 돌아왔습니다.** 온도 센서 값이 한 눈금 달랐던 5건은 모두 클럭을 낮추는 과정에서 발생했고 재검사로 복구됐습니다.
+
+| 측정 항목 | 13분 혼합 부하 시험 결과 |
+| --- | --- |
+| 클럭 전환 | 상승 16,383회 · 하강 16,368회 · 보호 보류 **0회** |
+| 온도 센서 | 평균 **60.36°C** · 최고 **65.84°C** · 마지막 1분 평균 **57.73°C** |
+| 클럭 체류 시간 비율 | 400 MHz **0%** · 600 MHz **38.38%** · 1,596 MHz **59.67%** |
+
+[![CT1105-SB CPU26의 13분 온도와 부하 변화, 클럭 전환 시 온도 센서 재검사 시점](docs/port-status/images/cpu26-temperature.png)](docs/port-status/images/cpu26-temperature.png)
+
+그래프 아래쪽의 CPU25 두 줄은 이전 개발 커널의 시험 기록입니다. **13분 시험 밖에서는** CPU26 부팅 중 한 번, 추가 대기 22초 시점에 한 번 보호 보류가 발생했습니다. 두 건 모두 복구됐으며 추가 대기 시험은 22초에 중단했습니다. 물리 전압과 소비 전력은 측정하지 않았습니다.
+
+[측정 조건과 결과](docs/port-status/benchmarks.md#cpu26-자동-클럭과-온도) · [표본 3,121개 CSV](docs/port-status/cpu26.csv) · [업데이트 검증 내역](docs/TV_UPDATE_1.1.5_KO.md)
 
 ## 실제 TV 화면
 
@@ -210,6 +236,8 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 - 설치 완료 안내가 나오면 USB를 뽑고 재부팅합니다. **홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요.** 첫 부팅에서 준비한 W6 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
 
 기본 설정에서 첫 리모컨 페어링 안내를 건너뜁니다. 내장 블루투스 컨트롤러는 시험 기기에서 감지되지 않았습니다. 본체 키 대신 리모컨을 사용하세요. **본체 음성인식 키를 누르면 TV가 재부팅될 수 있습니다.**
+
+이전 배포본 · [v1.1.4 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4) · [v1.1.3 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3) · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증)
 
 [설치 문제 해결](docs/USB_INSTALL_KO.md#문제가-생겼을-때) · [파일 형식과 빌드](hardware/usb-installer/README.md)
 

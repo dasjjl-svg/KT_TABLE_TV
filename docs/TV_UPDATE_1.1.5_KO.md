@@ -33,6 +33,8 @@ USB에서 실행하는 `ct1105.img`와 TV에 설치하는 `ct1105/boot.img`는 �
 
 ## CPU 보호와 시험 범위
 
+[온도 그래프와 개발 커널별 비교](port-status/benchmarks.md#cpu26-자동-클럭과-온도) · [13분 실측 표본 3,121개 CSV](port-status/cpu26.csv)
+
 부팅 완료 후 [CPU 정책 스크립트](../hardware/lineage-port/targets/android-16-tv/host/panel-helpers/ct1105_cpu21.sh)가 커널, 전압 잠금, 온도와 센서 상태를 확인합니다. 조건이 맞으면 schedutil에서 600~1,596 MHz와 10 ms 제한 간격을 사용합니다. 10 ms는 주파수 요청 사이의 제한값입니다. 온도 보호가 우선입니다. CPU 전압 쓰기는 잠겨 있으며 표시되는 1.15 V는 레지스터 설정값입니다. 물리 전압은 계측하지 않았습니다. GPU 전압 제어도 활성화하지 않았습니다.
 
 | 시험 | 확인한 결과 |

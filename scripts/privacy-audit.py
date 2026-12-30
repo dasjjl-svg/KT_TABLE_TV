@@ -25,6 +25,7 @@ PINNED_IMAGES = {
     'docs/port-status/images/apps.png': '4a6ebb720299c3127e35efc97d6061ac205b4b8c17bc61ab0104a495f26a13f1',
     'docs/port-status/images/browser.png': 'd563cabaca7d3ffaf45f8cafe76ef53895b2515c42f51ba7fe9b77ed4fcb14f9',
     'docs/port-status/images/chzzk.png': '79d5859c84a4fc577b2143fb453526f88384d823e1917c3b01b862ff81c3786b',
+    'docs/port-status/images/cpu26-temperature.png': '06b564070219a4812b38de0e4b4f9309871b902f03493a72351c5e872c807c70',
     'docs/port-status/images/eye.png': 'ae0867bcf7adfc85152d43723cccf69aa145b872cc1ae07fbb23f1aebb518237',
     'docs/port-status/images/hdmi.png': '326e755b92eacf01ddac0cda0dd7f0083e87fe60bda3fc48f528e4f600a0d5a2',
     'docs/port-status/images/home.png': 'cd2467f077de025ea24ec570fe51849e3cffc0e9d6f58066f91ed908e5f5469c',
