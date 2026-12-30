@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **60%** · 12 / 20개 | **약 76%** · 1,525 / 2,000점 | **8개** · 부분 구현 포함 |
 
-> **[USB 딸깍툴 v1.1.5](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.5)** · [설치 매뉴얼](docs/USB_INSTALL_KO.md) · [1.1.4에서 업데이트](docs/TV_UPDATE_1.1.5_KO.md) · [CPU26 커널 소스](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/README.md)
+> **[USB 딸깍툴 v1.1.5](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.5)** · [설치 매뉴얼](docs/USB_INSTALL_KO.md) · [1.1.4에서 업데이트](docs/TV_UPDATE_1.1.5_KO.md) · [커널 변경 소스](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/README.md)
 >
 > [Windows x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Windows-x64.exe) · [macOS Intel·Apple Silicon](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-macOS.zip) · [Linux x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-x64) · [Linux ARM64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-arm64) · [설치 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/CT1105-SB-LW-USB-Installer-v1.1.5.zip)
 >
@@ -26,13 +26,27 @@ KT 기가지니 테이블TV **CT1105-SB와 CT1105-LW**에 64비트 LineageOS 23.
 | --- | --- | --- |
 | 지원 모델 | CT1105-SB | **CT1105-SB · CT1105-LW** 공통 설치 파일 |
 | USB 준비 | 설치 ZIP을 직접 풀어 복사 | Windows·macOS·Linux 딸깍툴이 다운로드부터 복사 후 **11개 파일 재검증**까지 수행. 수동 설치도 가능 |
-| 설치 후 커널 | `#35-lcd-c03-qbs7-r7` | `#51x1-ir4-lk3-cpu26ro` · USB 복귀, Wi-Fi와 IR 관련 보정 포함 |
+| 설치 후 커널 | `#35-lcd-c03-qbs7-r7` | [`#51x1-ir4-lk3-cpu26ro`](docs/TV_UPDATE_1.1.5_KO.md#커널-구조와-통합-범위) |
 | CPU 자동 클럭 | 400~1,596 MHz · 5 ms | 보호 조건 통과 시 **600~1,596 MHz · 10 ms** |
 | CPU 보호 | 기본 온도 감시 | 클럭 전환 직전·직후에 온도 센서 값을 다시 읽고, 판독이 불안정하면 상승을 보류하거나 전환 결과를 재확인 |
 
 10 ms는 `schedutil`이 주파수 변경을 요청하는 최소 간격입니다. 부팅 후 커널과 전압 잠금, 온도 상태를 확인한 뒤 새 설정을 적용합니다. CPU 전압 쓰기와 깊은 절전은 계속 차단합니다. C01·C03 영상 가속, HiPQ 화질, QBS fix7 음향과 W6 Wi-Fi는 유지합니다.
 
-**커널이 바뀌어도 19개 파티션의 배치와 부팅 설정은 같습니다.** 두 버전의 배포 ZIP을 풀고 임시 파일을 저장 장치로 사용해 설정 유지 업데이트와 재설치를 검증했습니다. 이전 버전의 파일이 섞이거나 파티션 위치·용량 또는 모델이 맞지 않는 **6가지 경우**에는 모두 쓰기 전에 중단했습니다.
+### 커널 구조와 드라이버 변경
+
+**Linux 6.12.96-4k 기반의 커널 Image는 194 KiB 커졌고, 물리 파티션 19개의 배치와 부팅 설정은 그대로입니다.** 부팅 파일은 기존 p8에 32 MiB로 설치합니다. p15는 800 MiB EROFS 시스템 영역이고 p19는 사용자 데이터 영역입니다.
+
+| 영역 | v1.1.5에 포함한 변경 | 확인 범위 |
+| --- | --- | --- |
+| 전원 관리 · USB | Linux 대기 모드(s2idle)에서 USB 컨트롤러 클럭을 유지하고 복귀 순서를 보완 | SB 개발 커널 `#42`에서 복귀 후 두 허브 모두 **480 Mbps** 유지. 깊은 절전은 차단 |
+| Wi-Fi | QCA6174의 PCIe 복귀와 송신 완료 처리를 보완하고 연결 직후 12초간 절전 전환을 지연 | `#51x1` 개발기에서 송신 대기 시간 초과가 남아 복귀 안정성은 검증 중 |
+| IR · 후면 키 · LED | IR 수신기 상태 재확인, 후면 전원·음량 키 판독, 적색·녹색 상태 LED 장치 등록 | `#50x1`에서 **5.193초 뒤 타이머 복귀** 확인. 실물 리모컨 깨우기와 최종 USB의 키·LED 동작은 미검증 |
+| JPEG · PNG | C06 하드웨어 디코더 드라이버를 커널에 내장 | 배포용 Android 이미지에는 기존 라이브러리를 유지. 앱 전반의 가속 효과는 미검증 |
+| 부팅 인증서 | X.509 인증서 목록의 끝에서 정렬용 3바이트를 제외 | 인증서 내용은 동일. `#46x1` 개발기에서 부팅 경고 **1건 → 0건** |
+
+6개 논리 영역 분리와 TWRP 복원, 새 홈패널 UI는 별도 개발본에서 시험했습니다. **이번 설치 ZIP에는 기존 단일 EROFS와 홈패널 0.77이 들어 있습니다.**
+
+[부팅 이미지 구조와 드라이버별 변경 내역](docs/TV_UPDATE_1.1.5_KO.md#커널-구조와-통합-범위) · [커널 소스와 패치 적용 순서](hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/README.md)
 
 ### CT1105-SB 실측 · CPU26
 
@@ -236,6 +250,8 @@ TWRP 3.7.1_12 기반 v3 시험판은 QEMU에서 한국어 화면과 리모컨 �
 - 설치 완료 안내가 나오면 USB를 뽑고 재부팅합니다. **홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요.** 첫 부팅에서 준비한 W6 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
 
 기본 설정에서 첫 리모컨 페어링 안내를 건너뜁니다. 내장 블루투스 컨트롤러는 시험 기기에서 감지되지 않았습니다. 본체 키 대신 리모컨을 사용하세요. **본체 음성인식 키를 누르면 TV가 재부팅될 수 있습니다.**
+
+두 버전의 배포 ZIP을 풀고 임시 파일을 저장 장치로 사용해 **1.1.4 설정 유지 업데이트와 1.1.5 재설치**를 검증했습니다. 이전 버전의 파일이 섞이거나 파티션 위치·용량 또는 모델이 맞지 않는 6가지 경우에는 모두 쓰기 전에 중단했습니다.
 
 이전 배포본 · [v1.1.4 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.4) · [v1.1.3 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.3) · [v1.1.0 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.0) · [v1.0.1 USB 설치](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.0.1) · [v0.9.0-beta eMMC 업데이트](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta)([안내](docs/EMMC_0_9_0_BETA_KO.md), 호환 LineageOS 23.2와 ARM64 Linux 복구 콘솔 필요, 실물 TV 기록·재부팅 미검증)
 
