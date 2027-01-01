@@ -1,5 +1,9 @@
 # KT 테이블TV v1.1.3
 
+> **v1.1.3 기록**　당시 도입한 W6 Wi-Fi와 화질·음향 기능을 유지합니다. 최신판에서 화질은 **설정 → 화면**, 음향 모드는 **설정 → 소리**에서 엽니다. v1.1.7의 설정 유지 시험은 v1.1.4~v1.1.6을 대상으로 했습니다.
+>
+> [v1.1.7 변경 사항](TV_UPDATE_1.1.7_KO.md) · [현재 설치 절차](USB_INSTALL_KO.md) · [버전별 기록](README.md#이전-버전)
+
 ## v1.1.2에서 달라진 점
 
 - **화질** — 홈패널 0.74와 설정 메뉴 2.5에서 화질 모드와 시력 보호를 조절할 수 있습니다. 화면 제어 서비스가 부팅 때 함께 시작됩니다.
@@ -15,7 +19,7 @@
 
 **이 통합본은 실기 설치와 부팅 시험을 거치지 않았습니다.** QBS와 HiPQ의 동시 사용, 스피커 음질과 영상 싱크는 확인 전입니다.
 
-[USB 설치 안내](USB_INSTALL_KO.md) · [W6 서비스](../hardware/lineage-port/targets/android-16-tv/host/wifi-w6/README.md) · [통합 커널](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
+[USB 설치 안내](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.3/docs/USB_INSTALL_KO.md) · [W6 서비스](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.3/hardware/lineage-port/targets/android-16-tv/host/wifi-w6/README.md) · [통합 커널](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.3/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
 
 ## 미니패널 리모컨
 
@@ -34,8 +38,8 @@
 
 ## 함께 제공하는 기능
 
-- [홈패널 0.74](../hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/README.md)에서 앱 목록과 숨김, USB 미디어, LCD 대기 시계, HDMI, 음향과 화질 설정을 제공합니다. NTFS는 읽기 전용입니다.
-- [리모컨 1.29](../hardware/lineage-port/targets/android-16-tv/apps/RemoteKeysTV/README.md)와 키보드 0.14를 함께 반영했습니다. 특수문자 키 왼쪽 아래의 검은 모서리와 SOOP 다시보기 광고 종료 후 입력 지연을 수정했습니다.
+- [홈패널 0.74](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.3/hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/README.md)에서 앱 목록과 숨김, USB 미디어, LCD 대기 시계, HDMI, 음향과 화질 설정을 제공합니다. NTFS는 읽기 전용입니다.
+- [리모컨 1.29](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.3/hardware/lineage-port/targets/android-16-tv/apps/RemoteKeysTV/README.md)와 키보드 0.14를 함께 반영했습니다. 특수문자 키 왼쪽 아래의 검은 모서리와 SOOP 다시보기 광고 종료 후 입력 지연을 수정했습니다.
 - 별도로 설치한 모바일 넷플릭스 앱이 실행 가능할 때 라프텔과 치지직 사이에 바로가기가 나타납니다. 가로 창과 리모컨 프로필 선택, 작품 탐색과 재생을 지원합니다. 녹화나 저장 기능은 없습니다. 넷플릭스 APK는 포함하지 않습니다. 넷플릭스 TV판과 원본 1080p 스트리밍은 지원 범위에서 제외됩니다. 540p 영상을 1080p로 확대해도 원본 해상도는 같습니다.
 - HDMI·CEC, V0 확대 필터, Codec2와 AV1 재생, 오디오 출력, GPU 통계 처리 수정을 반영했습니다. 시험용 미디어 프레임워크와 별도 인증 구성은 포함하지 않았습니다.
 - 마이크 사용 표시 1.1을 반영합니다. 음성 앱 1.9는 이미 설치한 경우에만 갱신합니다. 음성 인식 환경과 연결된 컴퓨터는 별도로 구성해야 합니다.

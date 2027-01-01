@@ -1,4 +1,8 @@
-# Mac 설치와 공통 기기 설치
+# Mac 패널 서버와 순정 Android용 앱 설치
+
+**Android 16 TV를 설치하려면** [macOS 유니버설 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-macOS.zip)을 풀고 `USB 만들기.command`를 여세요. [공통 USB 매뉴얼](USB_INSTALL_KO.md)을 따릅니다. 세 모델 표기에 같은 도구를 사용하며 서버 설치와 아래 앱 빌드를 생략합니다.
+
+아래 1~7단계는 서버를 직접 운영하며 순정 Android 5.1.1에 관리형 패널 앱을 설치하는 별도 절차입니다. 여기서 만드는 개인용 `SmartFactory.apk`를 v1.1.7 USB에 복사하지 마세요. [두 설치 방식의 차이](README.md#설치-방식-고르기)
 
 Windows 사용자는 [Windows 설치](WINDOWS_KO.md), Linux 사용자는 [Linux 설치](LINUX_KO.md)에서 서버 준비를 마친 뒤 이 문서의 5~6단계를 따릅니다. 1~4·7단계는 Mac용 안내입니다.
 

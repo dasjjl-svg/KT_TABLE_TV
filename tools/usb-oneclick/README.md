@@ -1,5 +1,7 @@
 # CT1105-SB · CT1105-LW · CT1105 USB 딸깍툴
 
+**v1.1.7 설치 방식**　초기화용 전체 ZIP은 미디어 앱 7개의 설치 파일을 포함합니다. 기존 사용자 영역을 보존하면 넷플릭스가 자동으로 추가되지 않습니다. [기존 사용자용 ZIP과 추가 설치 절차](../../docs/MEDIA_APPS_KO.md)를 확인하세요. 앱 추가 ZIP은 USB 딸깍툴의 `--verify` 대상에서 제외합니다. [모델별 검증](../../docs/WORK_IN_PROGRESS_KO.md#설치-검증)
+
 [Windows x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-Windows-x64.exe) · [macOS Intel·Apple Silicon](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-macOS.zip) · [Linux x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-Linux-x64) · [Linux ARM64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-Linux-arm64) · [설치 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/CT1105-USB-Installer-v1.1.7.zip)
 
 1. [설치 매뉴얼](../../docs/USB_INSTALL_KO.md)을 읽고 빈 USB 메모리의 첫 파티션을 MBR·FAT32로 준비합니다. TV 백업이 필요하면 8 GB 이상을 권장합니다.

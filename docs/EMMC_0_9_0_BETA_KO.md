@@ -1,8 +1,10 @@
-# CT1105-SB eMMC 업데이트 · v0.9.0-beta
+# CT1105-SB eMMC 업데이트 · v0.9.0-beta 기록
+
+> **보존용 기록**　현재 GitHub 릴리스 목록에 이 베타의 설치 ZIP과 실행 스크립트가 없습니다. [당시 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v0.9.0-beta)만 참고하세요. 아래 작업은 v1.1.7의 설치·복구 절차로 사용할 수 없습니다.
+>
+> [v1.1.7 공통 USB 설치](USB_INSTALL_KO.md) · [현재 백업 범위](WORK_IN_PROGRESS_KO.md#twrp-v4와-백업)
 
 > **기존에 eMMC로 부팅하는 LineageOS 23.2 전용**입니다. CT1105-SB의 호환되는 시스템 이미지 두 종류만 지원합니다. 순정 TV에 처음 설치하거나 Live-USB를 eMMC로 전환할 수 없습니다. 부팅용 USB와 복구 환경은 포함되지 않습니다.
-
-[배포 파일 4개](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v0.9.0-beta) · [USB용 ZIP 직접 받기](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.9.0-beta/CT1105-SB-v0.9.0-beta.zip) · [SHA-256 목록](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.9.0-beta/SHA256SUMS)
 
 ## 먼저 확인하세요
 
@@ -11,29 +13,16 @@
 - **업데이트 범위**는 홈 패널 0.39, 브라우저 0.12, 쿼티 입력기 0.10, 리모컨 1.7과 시스템의 ADB 기본 설정 정리입니다. 기존 커널, 부팅 이미지, 영상·음성 HAL 및 사용자 데이터는 유지됩니다. 기존 앱 업데이트나 부팅 시 적용되는 오버레이가 시스템 앱보다 우선할 수 있습니다.
 - **검증 범위**는 두 종류의 800 MiB 모의 파티션 업데이트·복원, ARM64 가상 환경의 파일 검증, macOS와 PowerShell의 모의 USB 복사입니다. 실물 TV의 eMMC 기록·재부팅, 실물 USB, Windows 실기기 검증은 남아 있습니다. 전원이나 저장장치에 문제가 생기면 부팅하지 못할 수 있습니다. 중요 자료는 별도로 백업하세요.
 
-## 1. PC에서 USB 준비
+## 1. 당시 PC에서 사용한 파일
 
-USB를 꽂고 자신의 운영체제에 해당하는 명령 한 줄을 실행하세요. 인터넷에서 스크립트를 받아 바로 실행합니다. 먼저 내용을 확인하려면 릴리스에서 스크립트를 내려받으세요.
-
-**Windows 10·11 PowerShell**에서 실행한 뒤 목록에 나온 USB 드라이브 문자 하나를 입력합니다.
-
-```powershell
-irm https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.9.0-beta/CT1105-USB.ps1 | iex
-```
-
-**macOS 12 이상 터미널**에서 실행한 뒤 USB 번호를 선택하고 `Y`를 입력합니다.
-
-```sh
-curl -fsSL https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.9.0-beta/CT1105-USB.sh | sh
-```
-
-두 실행기는 버전이 고정된 ZIP의 SHA-256을 확인하고, 포맷 없이 파일을 복사한 뒤 USB에서 다시 읽어 검사합니다. 완료 후 USB를 안전하게 꺼내세요.
-
-**직접 복사하는 경우**에는 릴리스의 `CT1105-SB-v0.9.0-beta.zip`을 내려받아 아래 SHA-256과 대조하세요. 압축을 풀어 USB 최상위에 `CT1105` 폴더를 복사합니다. `CT1105/START.sh`가 보이면 됩니다. GitHub가 자동 생성한 Source code ZIP은 설치 파일이 아닙니다.
+Windows용 `CT1105-USB.ps1`과 macOS용 `CT1105-USB.sh`가 `CT1105-SB-v0.9.0-beta.zip`을 검증하고 `CT1105/START.sh`를 포함한 폴더를 복사했습니다. 아래 해시는 기존 보관본을 구분하기 위한 값입니다.
 
 ```text
 84f22a3c851e77b648148bfe119f33a8e02260f553d24633afb434627e32844e
 ```
+
+<details>
+<summary>베타 당시의 복구 콘솔과 적용 기록</summary>
 
 ## 2. TV의 UART 복구 콘솔에서 적용
 
@@ -61,7 +50,11 @@ cd /mnt/usb/CT1105 && sh START.sh
 - 같은 TV에 **사용한 USB를 그대로** 연결하고 복구 콘솔에서 다시 `sh START.sh`를 실행하세요. 백업과 현재 시스템이 일치하는 업데이트 또는 복구 가능한 부분 기록 상태이면 **`RESTORE`** 로 이전 system을 복원할 수 있습니다. 순정 복원이나 사용자 데이터 복구는 지원하지 않습니다.
 - 복구 도중 전원이 다시 끊겼거나 검사에 실패하면 별도 복구가 필요할 수 있습니다. USB의 백업과 임시 파일은 삭제하지 마세요. 사용한 USB는 본인만 보관하고 다른 사람에게는 배포 페이지 주소만 전달하세요.
 
-## 알려진 버그 8건
+</details>
+
+## 베타 당시의 알려진 버그 8건
+
+이후 SB에서 Wi-Fi 재연결과 영상 가속을 검증했습니다. [비교 측정](port-status/benchmarks.md)과 [본체 버튼의 남은 시험](WORK_IN_PROGRESS_KO.md#본체-버튼과-표시등)을 참고하세요.
 
 1. 치지직 미니 패널에서 화면 하단이 깨집니다.
 2. SOOP 영상 재생 중 프레임이 손실됩니다.

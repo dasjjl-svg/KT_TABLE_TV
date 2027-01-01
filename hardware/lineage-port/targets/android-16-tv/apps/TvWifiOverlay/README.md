@@ -1,5 +1,7 @@
 # CT1105-SB 와이파이 일시 거절 재시도
 
+[v1.1.7](../../../../../../docs/TV_UPDATE_1.1.7_KO.md)의 첫 부팅 스크립트는 `org.ct1105.wifi.retry` 오버레이를 활성화합니다. 아래 커널 #35 시험과 이후 [W6 서비스](../../host/wifi-w6/README.md)의 재시도 조건, [절전 후 연결](../../../../../../docs/WORK_IN_PROGRESS_KO.md#전원과-wi-fi)은 구분해서 확인하세요.
+
 LineageOS 23.2 커널 #35에서 `org.ct1105.wifi.retry`를 추가해 사용한다. TV에 포함된 정적 오버레이 `com.android.tv.overlay.wifi.resources`는 변경하지 않는다. 별도 APK는 매니페스트와 정수 리소스 하나로 구성한다.
 
 이 TV의 Wi-Fi 서비스는 상태 30을 받은 경우 `REASON_AP_UNABLE_TO_HANDLE_NEW_STA`를 기록했다. 기존 차단 이력이 없는 접속점에서 이 분류의 초기 차단 기준을 1회에서 3회로 올린다. 정상 연결로 연속 차단 이력이 초기화된다. 이미 연속 차단된 접속점은 더 일찍 차단될 수 있다. 기본 차단 시간은 300초다. 모든 접속점의 같은 오류 분류에 적용된다.

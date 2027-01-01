@@ -1,5 +1,7 @@
 # CT1105-SB TV 설정의 첫 Wi-Fi 연결
 
+**v1.1.7**　이 변경은 [TV 설정 1.0 개정판](../TvSettingsPanel/README.md)에 포함됩니다. 첫 연결 화면과 [무선 서비스의 재시도](../../host/wifi-w6/README.md)는 구분합니다. 초기 앱 설치 후 약 3분을 기다렸다가 한 번 더 재시작해야 W6가 적용됩니다. [첫 부팅 안내](../../../../../../docs/USB_INSTALL_KO.md#5단계--첫-부팅)
+
 기준은 [LineageOS 23.2의 ConnectState.java](https://github.com/LineageOS/android_packages_apps_TvSettings/blob/4c6b6b8363344ae10ef210e4266d72e97ef706fa/Settings/src/com/android/tv/settings/connectivity/setup/ConnectState.java)다. 앱 버전은 Android 16 API 36용 TvSettingsTwoPanel 1.0이다. 이 디렉터리는 TvSettings에 통합할 소스와 호스트 테스트를 제공한다. 독립 설치용 앱과 서명 자료는 포함하지 않는다.
 
 ## 근거

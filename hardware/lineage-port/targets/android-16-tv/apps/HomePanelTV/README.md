@@ -1,6 +1,10 @@
 # 홈 패널과 홈설정
 
-CT1105-SB Android 16의 HomePanelTV, [TvSettingsPanel](../TvSettingsPanel/README.md), TvSettingsDietOverlay 기준입니다.
+**v1.1.7 · 홈 0.88**　[사진과 배경화면 사용 예](../../../../../../README.md#사진과-설정-화면) · [앱과 로그인](../../../../../../docs/MEDIA_APPS_KO.md) · [화면별 검증 범위](../../../../../../docs/WORK_IN_PROGRESS_KO.md#화면과-리모컨)
+
+CT1105-SB 개발기에서 기기 사진과 기본 배경 복원을 확인했습니다. USB 사진 줄은 모의 시험 범위입니다. 넷플릭스는 초기화 설치에서 모바일판을 추가합니다. 쿠팡플레이는 별도 설치 시에만 표시되며 실기에서 호환성 경고가 있었습니다.
+
+CT1105-SB·CT1105-LW·CT1105 공통 Android 16의 HomePanelTV, [TvSettingsPanel](../TvSettingsPanel/README.md), TvSettingsDietOverlay 기준입니다.
 
 - 홈에서 미디어 앱을 선택한 뒤 위쪽을 누르면 오른쪽 위의 톱니바퀴로 이동합니다. 아래쪽을 누르면 마지막으로 선택한 앱으로 돌아갑니다.
 - HomePanelTV 0.66에서 설정 버튼 오른쪽에 추가했던 28dp 여백을 없애 톱니바퀴를 원래 위치로 되돌렸습니다.
@@ -17,7 +21,7 @@ CT1105-SB Android 16의 HomePanelTV, [TvSettingsPanel](../TvSettingsPanel/README
 
 ## 홈 음성 팝업
 
-HomePanelTV 0.80과 VoiceServiceTV 1.11을 함께 사용합니다. 홈에 포커스가 있을 때는 현재 HomeActivity에 팝업 뷰를 붙입니다. 외부 앱의 음성 검색 및 인식 결과 반환은 VoicePromptActivity가 처리합니다.
+홈 0.80에서 도입한 팝업은 0.88에서도 VoiceServiceTV 1.11과 함께 사용합니다. 홈에 포커스가 있을 때는 현재 HomeActivity에 팝업 뷰를 붙입니다. 외부 앱의 음성 검색 및 인식 결과 반환은 VoicePromptActivity가 처리합니다.
 
 마이크와 개인 AI 연결은 VoiceServiceTV에서 관리합니다. 홈은 서명 권한으로 보호된 HomeVoiceService에 팝업이 열린 동안만 연결합니다. 기기에 등록된 앱 열기 명령은 그대로 실행합니다. **내 AI에 질문**과 **웹 검색**은 사용자가 선택해야 실행됩니다. 뒤로가기, 홈 화면 이탈, 대기 전환 시 진행 중인 요청과 입력을 정리합니다.
 

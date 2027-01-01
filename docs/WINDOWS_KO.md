@@ -1,6 +1,8 @@
-# Windows 설치 — WSL2
+# Windows 패널 서버와 앱 빌드 · WSL2
 
-지원 경로는 **Windows 11 x64 + WSL2 Ubuntu x86_64**입니다. 패널과 Android 빌드는 WSL 안에서 실행하고, HA 로그인은 Windows 브라우저를 사용합니다. Windows 네이티브 Python/Node로 이 저장소의 서버를 실행하는 방식은 지원하지 않습니다. 파일 잠금·소유권·비공개 키 권한 검사를 Linux 환경에서 유지합니다.
+**v1.1.7 설치 USB를 만들 때**는 Windows 10·11 x64에서 [Windows 실행 파일](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-Windows-x64.exe)을 바로 엽니다. WSL을 설치할 필요가 없습니다. [설치 매뉴얼](USB_INSTALL_KO.md)에 따라 비어 있는 MBR·FAT32 USB를 선택하세요. 상용 코드 서명이 없어 실행이 제한될 때는 전체 ZIP을 수동으로 풀 수 있습니다.
+
+패널 서버와 앱 빌드의 지원 경로는 **Windows 11 x64 + WSL2 Ubuntu x86_64**입니다. 패널과 Android 빌드는 WSL 안에서 실행하고, HA 로그인은 Windows 브라우저를 사용합니다. Windows 네이티브 Python/Node로 이 저장소의 서버를 실행하는 방식은 지원하지 않습니다. 파일 잠금·소유권·비공개 키 권한 검사를 Linux 환경에서 유지합니다.
 
 ## 1. WSL 준비
 

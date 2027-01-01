@@ -6,20 +6,20 @@
     "CT1105"
   ],
   "archive": "CT1105-USB-Installer-v1.1.7.zip",
-  "bytes": 753435759,
-  "sha256": "e455a9c06dc7cfccaa1afdb166b5a71f0d7c22c9a729821e685c9aeadbd6893b",
+  "bytes": 794558709,
+  "sha256": "dd495f5ab6f9a0c34606eeb2a645aaa7e5a433aabfc657999ab7d4f604ccf3bc",
   "files": {
     "README.txt": {
-      "bytes": 18959,
-      "sha256": "36cf20a72808dc06d9feddc0e9fa7f392c85e70c4a514e4acb19c83281d7f5db"
+      "bytes": 20235,
+      "sha256": "bc1d3694d14538ba963c82ff8a397489ae801a3c9a1520b4fd914d3c39bcf95b"
     },
     "SmartFactory.apk": {
-      "bytes": 215411,
-      "sha256": "61aacef8af75fab874de1a1f417087e17b03c461bec41688a9dfc91e887860f1"
+      "bytes": 215413,
+      "sha256": "14baac6b873dabbc57239402368fd084b286f3ec543932fc77d3d2c8860f43a0"
     },
     "THIRD_PARTY_NOTICES.md": {
-      "bytes": 12363,
-      "sha256": "509b9ba40f22d6b1ed4b45cf94a3e9c0f8c70e515eba8552511bd43e0cc14be0"
+      "bytes": 13391,
+      "sha256": "d823964e59bb9d623416506f2a229ee1effd2ed50dffc2628d94be420c16d528"
     },
     "ct1105/boot.img": {
       "bytes": 33554432,
@@ -35,23 +35,23 @@
     },
     "ct1105/manifest.txt": {
       "bytes": 590,
-      "sha256": "1a535f4e2f17c484b3617be182352c40caf0b08a343291ba64be84ce9bc96ea0"
+      "sha256": "8f6a6ff6f2087814df4287c59e0fbc3e621173bac9cfa531ae65fc3756cc7fa9"
     },
     "ct1105/system.img": {
       "bytes": 838860800,
-      "sha256": "14c31643fe4b737df2a88c5e85f6c2d6e0ebb972243e0af5fb313e908a5ade4d"
+      "sha256": "02c98010cb1f80d0549fc9718ef147dddbd0a5e51bab0e055357717d5e5e2094"
     },
     "ct1105/tmpdata.pack": {
       "bytes": 4194340,
       "sha256": "19f4ff5903eb7780baf55626bb59f99905a07248d1033fea62a77f8d031ab668"
     },
     "ct1105/userdata.pack": {
-      "bytes": 306184516,
-      "sha256": "875ecd84448f5d7217a70c8549fd5fb2fbd9790051f340f107b9f709ec0cfbfe"
+      "bytes": 360710520,
+      "sha256": "af358b125b43355bda9d56196006ab4fcb686ebf1bb56d84e040cebd7be8fa69"
     },
     "ct1105.img": {
       "bytes": 29065216,
-      "sha256": "7d384cf0b68c41d4c3470cadc9f823306ec2c2555162512ce1cb5570d154b251"
+      "sha256": "368a4bdb7be0f6ea04cfa551a132c37961425820d81e4192b11a88bf6701d4b3"
     }
   }
 }

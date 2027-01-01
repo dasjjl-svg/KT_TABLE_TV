@@ -1,5 +1,7 @@
 # `v6` 통합 아키텍처: `Mesa3D Panfrost` GPU · 통합 `Audio/BT/USB` HAL · IR 리모컨/USB 입력 · `RTD2313E` 백라이트 · `Hi3798CV200` 온도/DVFS
 
+**v6 이후 변경**　[v1.1.7의 CPU26](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/README.md)은 전압 쓰기를 잠그고 보호 조건 충족 시 600~1,596 MHz와 10 ms를 적용합니다. [13분 측정](port-status/benchmarks.md#cpu26-자동-클럭과-온도)과 [실물 버튼·표시등](WORK_IN_PROGRESS_KO.md#본체-버튼과-표시등)을 별도로 확인하세요. 내장 스피커의 음량·QBS를 확인했으며 HDMI 소리, 전면 조명과 마이크는 남았습니다.
+
 본 문서는 **KT 기가지니 테이블 TV (`Kaonmedia CT1105-SB`, `HiSilicon Hi3798CV200`)** 의 LineageOS 23.2 (Android 16 TV) 무플래싱(`0 B` 내장 플래시 쓰기) Live-USB 포팅에서 **`2-1` ~ `2-5` 차세대 하드웨어/유저스페이스 통합(`candidate-20261130-full-v6`)** 의 역공학 근거, 설계 및 오프라인 검증 결과를 기술합니다.
 
 ---

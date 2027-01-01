@@ -488,6 +488,46 @@ apply_usb_apps() {
 }
 apply_usb_apps
 
+# Only clean installations have this directory. Never replace an installed copy
+# or restore an app that the owner removed after provisioning.
+provision_netflix() (
+    dir="$provision/media_apps/netflix"
+    done_file=/data/system/ct1105-usb-117-netflix
+    [ -d "$dir" ] && [ ! -e "$done_file" ] || exit 0
+    if pm path --user 0 com.netflix.mediaclient 2>/dev/null | grep -q '^package:'; then
+        (umask 077 && : > "$done_file")
+        exit $?
+    fi
+    [ ! -L "$dir" ] && cd "$dir" || exit 1
+    set -- base.apk config.armeabi_v7a.apk config.en.apk config.ko.apk config.xhdpi.apk
+    for file do
+        [ -f "$file" ] && [ ! -L "$file" ] || exit 1
+    done
+    sha256sum -c - >/dev/null <<'CHECKS' || exit 1
+9aa81ec19eecce8a35f776e8a8b006d85d5101186acda1c70e689f6d23edf34f  base.apk
+1217e4ad661fe1e522cfc6eacb01baf9e45e3b590c16e518715328613eaf0579  config.armeabi_v7a.apk
+bd0f30cb209973e03e9cf98e816bc04622a7f23b3e4abe8bfdedcb00d1707d7e  config.en.apk
+4cc7e8891aaf280946b3c95d3181982b251f05a55d04dea0d471aef4381a515a  config.ko.apk
+aec95fb33f246a0ce31e486e75502dd3038f04182d5f0f34ce926fb1f1bc1962  config.xhdpi.apk
+CHECKS
+    result="$(pm install-create --user 0 2>/dev/null)" || exit 1
+    session="$(printf '%s\n' "$result" | sed -n 's/^Success:.*\[\([0-9][0-9]*\)\]$/\1/p')"
+    case "$session" in ''|*[!0-9]*) exit 1 ;; esac
+    for file do
+        if ! bytes="$(stat -c %s "$file")" ||
+           ! pm install-write -S "$bytes" "$session" "$file" - < "$file" >/dev/null 2>&1; then
+            pm install-abandon "$session" >/dev/null 2>&1 || true
+            exit 1
+        fi
+    done
+    if ! pm install-commit "$session" >/dev/null 2>&1; then
+        pm install-abandon "$session" >/dev/null 2>&1 || true
+        exit 1
+    fi
+    (umask 077 && : > "$done_file")
+)
+provision_netflix || log_warn "Mobile video app pending"
+
 # Install curated TV media apps: SmartTube (YouTube), Laftel TV, CHZZK TV, SOOP TV, and Metrolist / Metrolist TV (YouTube Music)
 install_if_changed "org.smarttube.stable" "$smarttube_apk" "$smarttube_stamp"
 install_splits_if_changed "net.laftel.tvapp.gts" "$laftel_dir" "$laftel_stamp"

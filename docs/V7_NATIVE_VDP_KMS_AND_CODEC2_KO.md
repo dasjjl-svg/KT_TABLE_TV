@@ -1,5 +1,7 @@
 # CT1105-SB Android 16 TV — `v7` 구조적·성능적 한계 돌파 보고서 (`candidate-20261130-vdp-c2-v7`)
 
+**영상 처리의 현재 범위**　아래 v7은 초기 출력 경로 기록입니다. [v1.1.7](TV_UPDATE_1.1.7_KO.md)은 C01·C03으로 H.264·HEVC 8비트·VP8·VP9을 가속하며 AV1은 dav1d를 사용합니다. [4K Main10과 시스템 PIP](WORK_IN_PROGRESS_KO.md#영상-코덱과-화면-속-화면)는 별도 SB 개발기에서 확인했습니다. [해상도와 스트림별 측정](port-status/benchmarks.md)
+
 본 문서는 `v6` 완료 이후 남아 있던 두 가지 핵심 구조적·성능적 병목(**1. 비디오 디코딩 병목**, **2. `simpledrm` 단일 버퍼 `memcpy` 스캔아웃 병목**)을 메인라인 ACK `6.12.96` 커널 및 Android 16 (LineageOS 23.2) 유저스페이스에서 해결한 `v7` 아키텍처와 검증 결과를 정리합니다.
 
 ---

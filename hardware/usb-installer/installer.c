@@ -1142,7 +1142,7 @@ static const struct item *item_for(const char *target)
 /* Pin the entire set, including the kernel/system pair, before opening
  * any target. Parse the same bytes we hashed, never a second USB read. */
 #ifndef CT1105_MANIFEST_SHA256
-#define CT1105_MANIFEST_SHA256 "1a535f4e2f17c484b3617be182352c40caf0b08a343291ba64be84ce9bc96ea0"
+#define CT1105_MANIFEST_SHA256 "8f6a6ff6f2087814df4287c59e0fbc3e621173bac9cfa531ae65fc3756cc7fa9"
 #endif
 
 static int payload_read(void)

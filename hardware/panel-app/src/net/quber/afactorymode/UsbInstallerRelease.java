@@ -10,8 +10,8 @@ import java.security.NoSuchAlgorithmException;
 final class UsbInstallerRelease {
     private UsbInstallerRelease() {}
 
-    static final String MANIFEST = "1a535f4e2f17c484b3617be182352c40caf0b08a343291ba64be84ce9bc96ea0";
-    static final String INSTALLER = "7d384cf0b68c41d4c3470cadc9f823306ec2c2555162512ce1cb5570d154b251";
+    static final String MANIFEST = "8f6a6ff6f2087814df4287c59e0fbc3e621173bac9cfa531ae65fc3756cc7fa9";
+    static final String INSTALLER = "368a4bdb7be0f6ea04cfa551a132c37961425820d81e4192b11a88bf6701d4b3";
 
     static void check(File root, byte[] manifest) throws IOException {
         if (!MANIFEST.equals(hex(digest().digest(manifest)))) throw new IOException("installer_version_mismatch");

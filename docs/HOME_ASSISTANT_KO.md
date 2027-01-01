@@ -1,6 +1,8 @@
 # Home Assistant 준비와 기기 연결
 
-이 문서는 CT1105-SB 패널에서 사용할 Home Assistant(HA)를 준비하는 순서입니다. 기존 HA가 있으면 첫 번째 단계를 건너뜁니다. 계정 암호와 인증 코드는 HA 또는 해당 제조사의 로그인 화면에만 입력합니다.
+[v1.1.7 USB 설치](USB_INSTALL_KO.md)와 홈 자동화 서버 연결은 독립적으로 진행합니다. TV에서 사진·배경화면·빠른 설정을 사용하는 데 HA 계정은 필요하지 않습니다. HA 서버가 준비되면 [홈설정](../hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/README.md)에서 패널 주소와 연결 상태를 확인합니다. 순정에서 전환하기 전에는 개인 설정을 따로 백업하세요.
+
+이 문서는 CT1105-SB·CT1105-LW·CT1105의 홈패널에서 사용할 Home Assistant(HA)를 준비하는 순서입니다. 기존 HA가 있으면 첫 번째 단계를 건너뜁니다. 계정 암호와 인증 코드는 HA 또는 해당 제조사의 로그인 화면에만 입력합니다.
 
 ## 1. HA 준비
 

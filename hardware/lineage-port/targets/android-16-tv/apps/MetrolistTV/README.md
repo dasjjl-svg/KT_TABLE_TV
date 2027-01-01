@@ -1,5 +1,7 @@
 # CT1105용 Metrolist TV
 
+**v1.1.7**　초기화용 이미지에 Metrolist와 TV 빌드 14.1.0을 별도 패키지로 담았습니다. [미디어 앱 목록](../../../../../../docs/MEDIA_APPS_KO.md)에서 두 패키지의 차이를 확인하세요. 홈 0.88과 리모컨 1.37을 사용합니다. 개인 계정과 보관함은 복사하지 않았습니다.
+
 [Metrolist v14.1.0](https://github.com/MetrolistGroup/Metrolist/tree/v14.1.0) 소스에 `metrolist-tv.patch`를 적용한 Android TV 빌드입니다. 원본과 수정분에는 [GPLv3](LICENSE)가 적용됩니다. 2026년 12월 25일에 CT1105 리모컨 탐색, 아티스트 재생과 셔플, 백그라운드 재생 기본값을 변경했습니다.
 
 - 패키지 이름은 `com.metrolist.music.ct1105`입니다. 원본 `com.metrolist.music`을 유지하므로 로그인, 보관함, 설정은 두 앱이 따로 관리합니다.

@@ -1,7 +1,7 @@
 {
   "version": "1.1.7",
   "source": "95dd61b045d06cd03f11a23aabacfd17eb28aa96e16f377472e336f1a704fe66",
-  "sha256": "14c31643fe4b737df2a88c5e85f6c2d6e0ebb972243e0af5fb313e908a5ade4d",
+  "sha256": "02c98010cb1f80d0549fc9718ef147dddbd0a5e51bab0e055357717d5e5e2094",
   "bytes": 838860800,
   "logical": {
     "product": {
@@ -30,7 +30,7 @@
       "uuid": "5dbccfba-ad60-5d0b-a924-9dc1093fbf73"
     },
     "system_ext": {
-      "sha256": "7b3ab916b231fdaef9861084a92ab6458f69cec6aace2e0cc7084e532d146d59",
+      "sha256": "022932848a7316dc8fa1a06ba59e328dcf47afb2abb9b5d842265346b2210310",
       "bytes": 73400320,
       "uuid": "38dd0473-830b-5a8a-a2d3-58e9fb9e5da2",
       "journal": true,
@@ -56,7 +56,7 @@
     }
   },
   "layout": {
-    "sha256": "14c31643fe4b737df2a88c5e85f6c2d6e0ebb972243e0af5fb313e908a5ade4d",
+    "sha256": "02c98010cb1f80d0549fc9718ef147dddbd0a5e51bab0e055357717d5e5e2094",
     "bytes": 838860800,
     "device": "system",
     "metadata_bytes": 1048576,

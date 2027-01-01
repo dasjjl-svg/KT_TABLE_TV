@@ -1,5 +1,7 @@
 ## USB v1.1.7 · CT1105-SB · CT1105-LW · CT1105
 
+넷플릭스 모바일판 `com.netflix.mediaclient` 9.93.0 build 8 74808의 기본 APK와 ARMv7·xhdpi·한국어·영어 분할 APK를 초기화용 USB 및 기존 사용자용 추가 설치 ZIP에 포함합니다. 앱의 권리는 Netflix에 있습니다. [Netflix 모바일 앱](https://play.google.com/store/apps/details?id=com.netflix.mediaclient) · [앱 구성과 검증](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/docs/MEDIA_APPS_KO.md) · [파일별 SHA-256](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/hardware/usb-installer/roles/media-apps.json). 원본 서명을 유지합니다. 이 프로젝트와 Netflix는 제휴 관계가 없으며 재배포에 관한 별도 허가는 확인되지 않았습니다. 서비스 이용에는 각자 계정과 이용 조건이 적용됩니다. 로그인 정보와 사용자 프로필은 포함하지 않습니다.
+
 기존 고지를 유지합니다. [USB 설치기](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.7/hardware/usb-installer), [TV 앱 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.7/hardware/lineage-port/targets/android-16-tv/apps), [Go 라이선스](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/tools/usb-oneclick/GO-LICENSE)를 확인하세요. 홈패널에서 표시하는 앱 이름과 아이콘의 권리는 각 제공자에게 있습니다. SOOP 아이콘은 기존 설치 앱 식별용입니다. 커널과 모듈은 1.1.6과 동일합니다.
 
 ## USB v1.1.6 · CT1105-SB 및 CT1105-LW
@@ -40,7 +42,7 @@
 - [SonoffLAN](https://github.com/AlexxIT/SonoffLAN): 선택적인 별도 커스텀 통합. 소스나 계정 데이터를 이 저장소에 재배포하지 않습니다.
 - [LineageOS / AOSP](https://github.com/LineageOS) 및 [Linux Kernel](https://www.kernel.org/) / [Mesa3D Panfrost](https://www.mesa3d.org/): `hardware/lineage-port/`의 Live-USB 빌드 도구 및 GitHub Releases의 오픈소스 전용 베이스 번들은 LineageOS 23.2(Apache-2.0)·Linux 6.12(GPL-2.0)·Mesa3D(MIT) 오픈소스 구성요소로만 이루어져 있으며, 해당 커널·드라이버 및 HAL 소스는 모두 이 저장소(`hardware/lineage-port/`)에 공개되어 있습니다. `linux-firmware`(Qualcomm Atheros `ath10k` 재배포 가능 펌웨어)는 사용자 PC에서 공식 `kernel.org` 저장소로부터 직접 내려받습니다.
 
-KT APK, 상용 서드파티 스트리밍 APK, 제조사 서명 부트로더(`fastboot.bin`, `BL31`), 무선 펌웨어 바이너리, eMMC/SPI 펌웨어 이미지, 기기별 인증 저장소, 개인용 APK는 일절 포함하지 않습니다. 재사용하는 기기의 순정 시스템과 외부 소프트웨어에 대한 권리는 이 라이선스가 부여하지 않습니다.
+소스 저장소와 구형 Live-USB 오픈소스 묶음에는 KT APK, 상용 서드파티 스트리밍 APK, 제조사 서명 부트로더(`fastboot.bin`, `BL31`), 무선 펌웨어 바이너리, eMMC/SPI 펌웨어 이미지, 기기별 인증 저장소, 개인용 APK는 일절 포함하지 않습니다. 재사용하는 기기의 순정 시스템과 외부 소프트웨어에 대한 권리는 이 라이선스가 부여하지 않습니다.
 
 Windows 실행 경로는 [Microsoft WSL2](https://learn.microsoft.com/windows/wsl/)를 사용합니다. Linux 자동 실행은 선택적으로 systemd 사용자 서비스를 사용하며, 이 저장소는 WSL 또는 systemd 자체를 배포하지 않습니다.
 
@@ -59,7 +61,7 @@ Windows 실행 경로는 [Microsoft WSL2](https://learn.microsoft.com/windows/ws
 
 - [W5 소스와 변경 사항](hardware/lineage-port/targets/android-16-tv/host/wifi-w5/README.md) 중 Linux 무선 드라이버 변경분은 GPL-2.0-only, Android Wi-Fi 서비스의 AOSP 코드는 Apache-2.0입니다. v1.1.1과 v1.1.2에는 서명된 W5 업데이트가 포함되었습니다.
 - Linux 6.12의 [NTFS3](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/ntfs3?h=v6.12.96)은 GPL-2.0을 따릅니다. 이 배포본은 NTFS 볼륨을 읽기 전용으로 연결합니다.
-- 음성 앱의 기본 호출어 모델은 합성 발음에서 추출한 특징값으로 구성됩니다. 사용자별 등록 발음은 포함하지 않습니다. SOOP 바로가기 이미지의 권리는 해당 권리자에게 있습니다. 넷플릭스 앱은 배포하지 않습니다.
+- 음성 앱의 기본 호출어 모델은 합성 발음에서 추출한 특징값으로 구성됩니다. 사용자별 등록 발음은 포함하지 않습니다. SOOP 바로가기 이미지의 권리는 해당 권리자에게 있습니다. v1.1.1 당시에는 넷플릭스 앱을 배포하지 않았습니다. v1.1.7부터의 구성은 문서 상단을 참고하세요.
 
 ## CT1105 영상 디코더와 빌드 의존성
 

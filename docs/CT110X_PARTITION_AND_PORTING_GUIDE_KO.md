@@ -14,10 +14,10 @@
 | `CT1101` | `CT1101` | 16 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
 | `CT1102` | `CT1102` | 8 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
 | `CT1105` | `CT1105` | 8 GB | 11.6" 내장 패널 테이블TV (비터치) | `CT1105/CT1105_SB` 공통 `logo` (`baseparam` 분리) | v1.1.7부터 구형 KT 소프트웨어의 `CT1105` 표시를 공통 USB에서 허용. 실물 검증 전 |
-| `CT1105_SB` | `CT1105_SB` | 8 GB | 11.6" `1920x1080@60Hz` 내장 패널 (비터치) | `CT1105_SB` 전용 `baseparam` | **현재 실기 검증 완료 기준 타깃** |
-| `CT1105_LW` | `CT1105_LW` | 8 GB | SB와 같은 패널, 외장 색상 차이 | SB와 공통 커널 | v1.1.5 USB 지원, LW 실물 미검증 |
+| `CT1105_SB` | `CT1105_SB` | 8 GB | 11.6" `1920x1080@60Hz` 내장 패널 (비터치) | `CT1105_SB` 전용 `baseparam` | 개발기 기준 모델. v1.1.7 통합 설치는 미검증 |
+| `CT1105_LW` | `CT1105_LW` | 8 GB | SB와 같은 패널, 외장 색상 차이 | SB와 공통 커널 | v1.1.5부터 공통 USB 지원, LW 실물 미검증 |
 
-[USB 설치 v1.1.5](TV_UPDATE_1.1.5_KO.md)는 SB와 LW에 공통 제품명과 장치 트리를 씁니다. 아래 순정 슬롯 번호와 설치 USB 부팅 후의 파티션 번호는 다릅니다. 수동으로 파티션을 지정하지 마세요.
+[USB 설치 v1.1.7](TV_UPDATE_1.1.7_KO.md#모델-확인-방식)은 SB·LW·구형 KT의 CT1105에 [공통 제품 빌드](../hardware/lineage-port/targets/android-16-tv/supported-models.json)를 사용합니다. 설치한 뒤에는 p15 안에 [논리 영역 6개](../hardware/usb-installer/roles/README.md)를 두고 p19는 사용자 영역으로 사용합니다. 아래 순정 슬롯 번호와 설치 USB 부팅 후의 파티션 번호는 다릅니다. 수동으로 파티션을 지정하지 마세요.
 
 ---
 

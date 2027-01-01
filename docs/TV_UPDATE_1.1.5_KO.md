@@ -1,17 +1,21 @@
 # KT 테이블TV v1.1.5 업데이트
 
-**CT1105-SB와 CT1105-LW에 같은 설치 파일을 사용합니다.** 외장 색상이 달라도 커널 구조가 같은 두 모델입니다. 기기 라벨을 먼저 확인하세요. 공통 제품명과 장치 트리 때문에 LW에서도 SB로 표시될 수 있습니다. CT1105-BW, 접미사가 없는 CT1105와 CT1100 계열은 대상에서 제외합니다.
+> **v1.1.5 기록**　당시에는 SB·LW만 인식했습니다. 접미사가 없는 `CT1105`를 표시하는 구형 KT 기기는 v1.1.7 전체 파일을 사용하세요. 아래 CPU26 측정은 당시 개발기 기준입니다. 이 버전에서 v1.1.7로 설정을 유지하는 경로는 파일 기반 모의 시험을 통과했습니다. 유지 항목이 없으면 취소하세요.
+>
+> [v1.1.7 변경 사항](TV_UPDATE_1.1.7_KO.md) · [현재 설치 절차](USB_INSTALL_KO.md) · [버전별 기록](README.md#이전-버전)
+
+**CT1105-SB와 CT1105-LW에 같은 설치 파일을 사용합니다.** 외장 색상이 달라도 커널 구조가 같은 두 모델입니다. 기기 라벨을 먼저 확인하세요. 공통 제품명과 장치 트리 때문에 LW에서도 SB로 표시될 수 있습니다. v1.1.5에서는 CT1105-BW, 접미사가 없는 CT1105와 CT1100 계열을 제외했습니다.
 
 [Windows x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Windows-x64.exe) · [macOS Intel·Apple Silicon](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-macOS.zip) · [Linux x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-x64) · [Linux ARM64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/KT-TableTV-OneClick-Linux-arm64) · [설치 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.5/CT1105-SB-LW-USB-Installer-v1.1.5.zip)
 
 ## 1.1.4에서 설정을 유지하는 방법
 
 1. 앱 데이터와 계정을 별도로 백업합니다. 설치 화면에서 만드는 백업에는 사용자 영역이 없습니다.
-2. 빈 MBR·FAT32 USB에 [딸깍툴](../tools/usb-oneclick/README.md)로 1.1.5 전체를 준비하세요. 예전 USB에 새 커널만 덮어쓰면 안 됩니다. 직접 준비하려면 설치 ZIP 전체를 USB 맨 위에 풉니다.
-3. 기존 LineageOS에서는 순정용 SmartFactory 단계를 건너뜁니다. [USB 설치 매뉴얼](USB_INSTALL_KO.md)의 4단계에서 **설정 유지하고 설치**를 고릅니다. 이 항목이 없으면 **취소**합니다. 초기화 설치는 계정·앱·설정을 지웁니다.
+2. 빈 MBR·FAT32 USB에 [딸깍툴](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/tools/usb-oneclick/README.md)로 1.1.5 전체를 준비하세요. 예전 USB에 새 커널만 덮어쓰면 안 됩니다. 직접 준비하려면 설치 ZIP 전체를 USB 맨 위에 풉니다.
+3. 기존 LineageOS에서는 순정용 SmartFactory 단계를 건너뜁니다. [USB 설치 매뉴얼](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/docs/USB_INSTALL_KO.md)의 4단계에서 **설정 유지하고 설치**를 고릅니다. 이 항목이 없으면 **취소**합니다. 초기화 설치는 계정·앱·설정을 지웁니다.
 4. 설치 도중 USB를 빼거나 전원을 끄지 마세요. 완료 표시 뒤 USB를 빼고 재부팅합니다. 앱 설치가 끝나면 Wi-Fi 서비스 준비를 위해 3분 정도 기다렸다가 수동으로 한 번 더 재시작합니다.
 
-순정 TV는 [설치 매뉴얼](USB_INSTALL_KO.md)을 처음부터 따라야 합니다. 순정에서 설치하면 데이터가 지워집니다. 설치 USB로 순정 복귀는 지원하지 않습니다. 부팅 실패 시 UART 복구가 필요할 수 있습니다.
+순정 TV는 [설치 매뉴얼](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/docs/USB_INSTALL_KO.md)을 처음부터 따라야 합니다. 순정에서 설치하면 데이터가 지워집니다. 설치 USB로 순정 복귀는 지원하지 않습니다. 부팅 실패 시 UART 복구가 필요할 수 있습니다.
 
 ## 커널과 설치 경로
 
@@ -29,7 +33,7 @@ USB에서 실행하는 `ct1105.img`와 TV에 설치하는 `ct1105/boot.img`는 �
 - 순정용 앱은 설치 프로그램과 파일 목록을 확인하고, TV 설치 프로그램은 고정된 목록과 각 파일의 크기·해시, 대상 파티션 이름·위치·크기를 확인합니다.
 - 설정 유지 모드에서는 시스템, 부팅 이미지, 부팅 설정, 설치 명령 순서로 기록하고 각 영역을 다시 읽습니다. 백업용 p9에 기록하지 않습니다. 설치 중 전원 손실에 대한 원자적 복구는 보장하지 않습니다.
 - 첫 부팅에서는 동기화 파일 17개 중 바뀐 `voice_boot.sh`가 반영됩니다. 시스템에서 CPU 정책 스크립트를 먼저 복사한 뒤 `start.sh`를 교체합니다. 복사가 실패하면 새 스크립트 실행을 보류하고 다음 호출 때 다시 시도합니다. 기존 W6 갱신 조건에 CPU26을 추가했습니다.
-- [설정 유지 설치 모의 시험](../hardware/usb-installer/upgrade/verify_114.py)은 두 버전의 실제 배포 파일을 임시 일반 파일에 설치합니다. 1.1.4의 목록·부팅 이미지·시스템 이미지를 각각 섞은 세 경우, 부팅 파티션 위치 변경, 시스템 용량 부족, 모델명 불일치 등 여섯 가지 오류를 모두 대상 쓰기 전에 감지했습니다.
+- [설정 유지 설치 모의 시험](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/usb-installer/upgrade/verify_114.py)은 두 버전의 실제 배포 파일을 임시 일반 파일에 설치합니다. 1.1.4의 목록·부팅 이미지·시스템 이미지를 각각 섞은 세 경우, 부팅 파티션 위치 변경, 시스템 용량 부족, 모델명 불일치 등 여섯 가지 오류를 모두 대상 쓰기 전에 감지했습니다.
 
 ## 커널 구조와 통합 범위
 
@@ -47,19 +51,19 @@ USB에서 실행하는 `ct1105.img`와 TV에 설치하는 `ct1105/boot.img`는 �
 
 - 커널은 **198,656바이트(194 KiB)** 커졌습니다. 16 KiB 페이지 경계에 맞춘 사용량은 192 KiB 늘었습니다. 위 여유 공간은 32 MiB 파일 안의 패딩입니다. 물리 파티션 p8은 40 MiB이며 백업 영역 p9는 설치 대상에 포함되지 않습니다.
 - 기존 부팅 환경과 BL31, 초기 부팅 프로그램을 유지했습니다. 새 장치 트리는 LED와 GPIO 항목을 반영하고 새 램디스크 크기에 맞춰 끝 주소를 갱신합니다. 두 커널의 외부 모듈용 심볼 16,313개와 각 CRC가 일치했습니다.
-- [커널 빌드 구성](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/README.md)에는 [보드 드라이버](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/drivers/soc/hisilicon/Makefile), [GPIO LED 정의](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/rear.dtsi), [패치 23개의 적용 순서](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/series)가 들어 있습니다. CPU 관련 드라이버는 CPU26 최종 소스로 제공합니다.
+- [커널 빌드 구성](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/README.md)에는 [보드 드라이버](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/drivers/soc/hisilicon/Makefile), [GPIO LED 정의](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/rear.dtsi), [패치 23개의 적용 순서](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/series)가 들어 있습니다. CPU 관련 드라이버는 CPU26 최종 소스로 제공합니다.
 
 ### 함께 반영된 커널 작업
 
 | 기능 | 반영한 내용 | 범위와 제한 |
 | --- | --- | --- |
-| 전원 관리 | [PMOC와 Linux 대기 처리](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0007-s2idle.patch)를 연결하고 영상 디코더·화면·GPIO의 대기 진입 조건을 검사합니다. | Linux s2idle 진단 경로입니다. 깊은 절전과 대기용 MCU 실행은 차단합니다. |
-| 내장 USB | [EHCI·OHCI·xHCI의 클럭과 리셋](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0009-ct1105-usb-retain.patch)을 대기 중 유지하도록 조정했습니다. | 복귀 후 허브가 12 Mbps로 떨어지던 문제를 보완했습니다. |
-| 무선 네트워크 | [PCIe 복귀](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0011-ct1105-s2idle-qca6174.patch), [송신 완료 확인](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0013-ct1105-wmi-completions.patch), [연결 직후 12초 절전 유예](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0023-ct1105-sta-guard.patch)를 반영했습니다. | 첫 연결과 절전 복귀 이후의 장시간 안정성은 추가 확인이 필요합니다. |
-| 리모컨 | [IR 대기 준비](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0017-ct1105-ir4-kt-wake.patch)와 [수신 상태 재확인](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0020-ct1105-s2idle-ir-readback.patch)을 보완했습니다. | 타이머로 돌아오는 시험과 실물 리모컨으로 깨우는 시험을 구분합니다. |
-| 후면 버튼 · LED | [전원·음량 키의 누름과 해제 판정](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0015-ct1105-panel-pm.patch)을 보완하고 적색·녹색 GPIO LED를 등록합니다. | 입력 장치 버전 0103에 대응하는 개발기 전용 키 배치와 앱은 별도입니다. 배포본의 모든 버튼과 LED 자동 전환을 보장하지 않습니다. |
-| 이미지 디코딩 | [C06 JPGD·PNGD 드라이버](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/drivers/soc/hisilicon/hisi_ct1105_gfxdec.c)를 커널에 포함했습니다. | 개발기의 JPEG·PNG 연동 라이브러리와 C05 AV1 디코더 교체본은 배포 ZIP에 넣지 않았습니다. |
-| 인증서 | [X.509 목록의 경계](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0018-ct1105-x509-der-bounds.patch)를 조정해 정렬에 쓰인 3바이트를 제외했습니다. | 기존 공개 인증서 1,357바이트는 그대로 유지합니다. |
+| 전원 관리 | [PMOC와 Linux 대기 처리](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0007-s2idle.patch)를 연결하고 영상 디코더·화면·GPIO의 대기 진입 조건을 검사합니다. | Linux s2idle 진단 경로입니다. 깊은 절전과 대기용 MCU 실행은 차단합니다. |
+| 내장 USB | [EHCI·OHCI·xHCI의 클럭과 리셋](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0009-ct1105-usb-retain.patch)을 대기 중 유지하도록 조정했습니다. | 복귀 후 허브가 12 Mbps로 떨어지던 문제를 보완했습니다. |
+| 무선 네트워크 | [PCIe 복귀](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0011-ct1105-s2idle-qca6174.patch), [송신 완료 확인](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0013-ct1105-wmi-completions.patch), [연결 직후 12초 절전 유예](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0023-ct1105-sta-guard.patch)를 반영했습니다. | 첫 연결과 절전 복귀 이후의 장시간 안정성은 추가 확인이 필요합니다. |
+| 리모컨 | [IR 대기 준비](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0017-ct1105-ir4-kt-wake.patch)와 [수신 상태 재확인](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0020-ct1105-s2idle-ir-readback.patch)을 보완했습니다. | 타이머로 돌아오는 시험과 실물 리모컨으로 깨우는 시험을 구분합니다. |
+| 후면 버튼 · LED | [전원·음량 키의 누름과 해제 판정](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0015-ct1105-panel-pm.patch)을 보완하고 적색·녹색 GPIO LED를 등록합니다. | 입력 장치 버전 0103에 대응하는 개발기 전용 키 배치와 앱은 별도입니다. 배포본의 모든 버튼과 LED 자동 전환을 보장하지 않습니다. |
+| 이미지 디코딩 | [C06 JPGD·PNGD 드라이버](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/drivers/soc/hisilicon/hisi_ct1105_gfxdec.c)를 커널에 포함했습니다. | 개발기의 JPEG·PNG 연동 라이브러리와 C05 AV1 디코더 교체본은 배포 ZIP에 넣지 않았습니다. |
+| 인증서 | [X.509 목록의 경계](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26/patches/0018-ct1105-x509-der-bounds.patch)를 조정해 정렬에 쓰인 3바이트를 제외했습니다. | 기존 공개 인증서 1,357바이트는 그대로 유지합니다. |
 
 ### SB 개발기의 단계별 확인 결과
 
@@ -83,13 +87,13 @@ USB에서 실행하는 `ct1105.img`와 TV에 설치하는 `ct1105/boot.img`는 �
 
 [온도 그래프와 개발 커널별 비교](port-status/benchmarks.md#cpu26-자동-클럭과-온도) · [13분 실측 표본 3,121개 CSV](port-status/cpu26.csv)
 
-부팅 완료 후 [CPU 정책 스크립트](../hardware/lineage-port/targets/android-16-tv/host/panel-helpers/ct1105_cpu21.sh)가 커널, 전압 잠금, 온도와 센서 상태를 확인합니다. 조건이 맞으면 schedutil에서 600~1,596 MHz와 10 ms 제한 간격을 사용합니다. 10 ms는 주파수 요청 사이의 제한값입니다. 온도 보호가 우선입니다. CPU 전압 쓰기는 잠겨 있으며 표시되는 1.15 V는 레지스터 설정값입니다. 물리 전압은 계측하지 않았습니다. GPU 전압 제어도 활성화하지 않았습니다.
+부팅 완료 후 [CPU 정책 스크립트](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/lineage-port/targets/android-16-tv/host/panel-helpers/ct1105_cpu21.sh)가 커널, 전압 잠금, 온도와 센서 상태를 확인합니다. 조건이 맞으면 schedutil에서 600~1,596 MHz와 10 ms 제한 간격을 사용합니다. 10 ms는 주파수 요청 사이의 제한값입니다. 온도 보호가 우선입니다. CPU 전압 쓰기는 잠겨 있으며 표시되는 1.15 V는 레지스터 설정값입니다. 물리 전압은 계측하지 않았습니다. GPU 전압 제어도 활성화하지 않았습니다.
 
 | 시험 | 확인한 결과 |
 | --- | --- |
 | SB 개발기의 CPU26 커널 | 13분 혼합 부하에서 전환 32,751회, 보호 보류 0회, 한 눈금 불일치 5회 모두 재검사로 복구 |
 | 부하 시험 밖의 보호 동작 | 부팅 중 1회와 별도 대기 22초 시점 1회 보류 후 복구. 별도 대기 시험은 그 시점에 중단 |
-| PC 모의 업데이트 | 1.1.4와 1.1.5 배포 파일로 [설치 코드](../hardware/usb-installer/upgrade/verify_114.py)를 임시 파일에 실행. 설정 유지 및 같은 버전 재설치 통과. 이전 파일 혼합, 용량 부족, 위치 변경, 대상 외 모델은 쓰기 전 중단 |
+| PC 모의 업데이트 | 1.1.4와 1.1.5 배포 파일로 [설치 코드](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.5/hardware/usb-installer/upgrade/verify_114.py)를 임시 파일에 실행. 설정 유지 및 같은 버전 재설치 통과. 이전 파일 혼합, 용량 부족, 위치 변경, 대상 외 모델은 쓰기 전 중단 |
 | 이번에 시험하지 않은 범위 | 실제 USB 메모리 작성과 새 배포본 전체의 TV 설치·부팅, LW 실기, Windows·Linux에서의 실제 드라이브 선택과 복사 |
 
 설치 프로그램은 장치 트리에서 케이스 색상을 판별할 수 없습니다. 다른 모델에 사용하지 마세요. 위 모의 시험은 각 TV의 데이터 보존이나 실기 부팅을 보장하지 않습니다.

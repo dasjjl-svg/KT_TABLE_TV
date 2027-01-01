@@ -1,4 +1,6 @@
-# Linux 설치
+# Linux 패널 서버와 앱 빌드
+
+**v1.1.7 설치 USB만 만들 때**는 [Linux x64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-Linux-x64) 또는 [Linux ARM64](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-Linux-arm64) 실행 파일에 실행 권한을 주고 터미널에서 여세요. [USB 매뉴얼](USB_INSTALL_KO.md)과 [오프라인 검사](../tools/usb-oneclick/README.md)를 참고하세요. 아래 x86_64 제한은 SDK와 패널 서버 빌드 환경에 적용됩니다.
 
 Ubuntu 24.04 LTS 계열 **x86_64 PC**에서 패널 서버·Android 앱 빌드·원격 업데이트를 실행하는 경로입니다. Windows의 WSL2 Ubuntu에서도 이 절차를 사용하되 [Windows 준비](WINDOWS_KO.md)를 먼저 완료합니다. Linux ARM64, Alpine/musl과 다른 CPU용 Android 도구는 이번 배포 대상에 포함하지 않습니다.
 

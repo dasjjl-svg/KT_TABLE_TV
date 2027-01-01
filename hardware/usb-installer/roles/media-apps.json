@@ -1,0 +1,146 @@
+{
+  "com.netflix.mediaclient": {
+    "version": "9.93.0 build 8 74808",
+    "code": 74808,
+    "directory": "netflix",
+    "signerSha256": "86e17577ebe94bd64ff61590651863fb5a2d125f405fcbbf76ba0fe483a31d91",
+    "files": {
+      "base.apk": {
+        "bytes": 32848625,
+        "sha256": "9aa81ec19eecce8a35f776e8a8b006d85d5101186acda1c70e689f6d23edf34f"
+      },
+      "config.armeabi_v7a.apk": {
+        "bytes": 19588447,
+        "sha256": "1217e4ad661fe1e522cfc6eacb01baf9e45e3b590c16e518715328613eaf0579"
+      },
+      "config.en.apk": {
+        "bytes": 848281,
+        "sha256": "bd0f30cb209973e03e9cf98e816bc04622a7f23b3e4abe8bfdedcb00d1707d7e"
+      },
+      "config.ko.apk": {
+        "bytes": 659985,
+        "sha256": "4cc7e8891aaf280946b3c95d3181982b251f05a55d04dea0d471aef4381a515a"
+      },
+      "config.xhdpi.apk": {
+        "bytes": 996678,
+        "sha256": "aec95fb33f246a0ce31e486e75502dd3038f04182d5f0f34ce926fb1f1bc1962"
+      }
+    }
+  },
+  "net.laftel.tvapp.gts": {
+    "version": "2.1.11",
+    "code": 47,
+    "directory": "laftel_tv",
+    "signerSha256": "eb0b65ad70bcdb49229ee7ac78bad25d965d742f2484f859639355531ed9139f",
+    "files": {
+      "base.apk": {
+        "bytes": 14343816,
+        "sha256": "bf68c86ad0243c85b8d3d8ac010a30ab1d4fe0746270e8d4d702aa86a472922c"
+      },
+      "config.en.apk": {
+        "bytes": 61849,
+        "sha256": "0a70237305398b99f4f6355786694461e26f4a5679ffab453876ebb7cdbdeb5a"
+      },
+      "config.ko.apk": {
+        "bytes": 29081,
+        "sha256": "a095efe4d2c3183464b3aa0c82455fba121c811627e4a949ac7e73ac7dfc998d"
+      },
+      "config.xhdpi.apk": {
+        "bytes": 99606,
+        "sha256": "214769969f00279cd1b96bc833ea8e5272ec1fd324caaf81fad6fdc62fb623b4"
+      }
+    }
+  },
+  "com.navercorp.game.android.community": {
+    "version": "1.5.1",
+    "code": 100018,
+    "directory": "chzzk_tv",
+    "signerSha256": "0b8b8523bb4aeffa346e4bdd4fbf7d193450569aa14aaad4adfd94a3f7b227bb",
+    "files": {
+      "base.apk": {
+        "bytes": 26832353,
+        "sha256": "7c083f9974a93aaec479682b49f1522787635420e5a43ce73669ad950047ed0b"
+      },
+      "config.armeabi_v7a.apk": {
+        "bytes": 50283385,
+        "sha256": "64603b93f73895e174baaada8c92735821d85a35bfd0e4fadc8c1d9ad887573f"
+      },
+      "config.en.apk": {
+        "bytes": 233682,
+        "sha256": "d7744629aac12d36694bccfa715c4dfae3d69bc41efeda5d111f1989c1bdc581"
+      },
+      "config.ko.apk": {
+        "bytes": 114985,
+        "sha256": "f39a18dabe7272444bd7cef1c2e603abaf70278c362af96a2e2855ef64d1c3ee"
+      },
+      "config.xhdpi.apk": {
+        "bytes": 834626,
+        "sha256": "7ec94879d56bd88b426fa6f11f758ad5d9e7dda59fddc27a2da6e22dafbefa05"
+      }
+    }
+  },
+  "kr.co.afreecatv.atv": {
+    "version": "2.21.2",
+    "code": 2210200,
+    "directory": "soop_tv",
+    "signerSha256": "280c02b34ea252c96f337cd31e68fddd279cbf9619d2825beb3c800f904a578c",
+    "files": {
+      "base.apk": {
+        "bytes": 12783485,
+        "sha256": "eb56f67f61add06188ad1af64d08cf98416e8e613a3950a6f2509b2a601d9683"
+      },
+      "config.armeabi_v7a.apk": {
+        "bytes": 14615746,
+        "sha256": "73c8157449d3968a0f55d28af0f6ac893aa5398025e0316b7aa1a9bfdf0eba39"
+      },
+      "config.en.apk": {
+        "bytes": 266450,
+        "sha256": "11c77465cae73b87fa72b4c29a4dbeb3af3fe9d138116cb6d864e27e18e0a1e2"
+      },
+      "config.ko.apk": {
+        "bytes": 172664,
+        "sha256": "a93d2017cb40636572655d487d0ba676f58c0173a8e37ca93f003c3d8191e96b"
+      },
+      "config.xhdpi.apk": {
+        "bytes": 282279,
+        "sha256": "8ed78f2e01e5028011fbc66f0d7a8c0bfcf3eaeab1cb2920ac1882035c4c2eb6"
+      }
+    }
+  },
+  "org.smarttube.stable": {
+    "version": "32.80",
+    "code": 2470,
+    "directory": "SmartTube.apk",
+    "signerSha256": "109735aa24fe85e2e1623ebb3b1ecc4bf4263f4c6374e4411d646bfa2eda482a",
+    "files": {
+      "SmartTube.apk": {
+        "bytes": 25569109,
+        "sha256": "f90eea37b474f848ba37e8bfc37df5ab31517aa41e12d0d38e185e62378488b8"
+      }
+    }
+  },
+  "com.metrolist.music.ct1105": {
+    "version": "14.1.0",
+    "code": 156,
+    "directory": "MetrolistTV.apk",
+    "signerSha256": "7f3ff0db12b55bdef033a12aefb9ab54767d7c1a51fefa6b8f6e79ffde1b3dd5",
+    "files": {
+      "MetrolistTV.apk": {
+        "bytes": 14042418,
+        "sha256": "e50abb845a8884377dbc033cbd721b1000ce273385c28fff7f69ef7c37179049"
+      }
+    }
+  },
+  "com.metrolist.music": {
+    "version": "14.1.0",
+    "code": 156,
+    "directory": "Metrolist.apk",
+    "signerSha256": "e32c4f2efd7ee9548faee22e45a60425f7728a55a610fd5e8ab9364f74b7bcc9",
+    "files": {
+      "Metrolist.apk": {
+        "bytes": 15665182,
+        "sha256": "1105654a7f83aee8cc8d463856ca3a8431d9caf8f4dbf867557542c71f902643"
+      }
+    }
+  }
+}

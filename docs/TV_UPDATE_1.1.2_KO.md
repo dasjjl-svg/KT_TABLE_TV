@@ -1,5 +1,9 @@
 # KT 테이블TV v1.1.2
 
+> **v1.1.2 기록**　내장 LCD 타이밍을 수정한 당시 기록입니다. 이후 Wi-Fi 서비스는 W5에서 W6로, 설치 구조는 6개 논리 영역으로 바뀌었습니다. v1.1.7의 설정 유지 시험은 v1.1.4~v1.1.6을 대상으로 했습니다.
+>
+> [v1.1.7 변경 사항](TV_UPDATE_1.1.7_KO.md) · [현재 설치 절차](USB_INSTALL_KO.md) · [버전별 기록](README.md#이전-버전)
+
 **v1.1.1의 설치 파일과 기존에 만든 v1.1.1 USB는 사용하지 마세요.** KT 로고 뒤 내장 화면이 검게 남을 수 있어 v1.1.2에서 LCD 타이밍을 강제로 바꾸던 코드를 제거했습니다.
 
 W8 커널과 기존 W5 Android Wi-Fi 서비스를 사용합니다. GPU 메모리 통계 수정, HDMI·CEC, V0 확대와 앱은 유지합니다.
@@ -8,7 +12,7 @@ W8 커널과 기존 W5 Android Wi-Fi 서비스를 사용합니다. GPU 메모리
 
 **홈 화면이 뜨면 앱 설치가 끝날 때까지 기다리세요. Wi-Fi 업데이트 준비를 위해 3분 정도 더 기다린 뒤 TV를 직접 한 번 더 다시 시작하세요.** 첫 부팅에서 준비한 W5 Wi-Fi 서비스와 오른쪽 앱 창 설정이 다음 부팅부터 적용됩니다. 자동으로 재시작하지 않습니다.
 
-[커널 변경 소스](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md) · [USB 설치 안내](USB_INSTALL_KO.md)
+[커널 변경 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.2/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md) · [USB 설치 안내](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.2/docs/USB_INSTALL_KO.md)
 
 ## 미니패널 리모컨
 
@@ -27,8 +31,8 @@ W8 커널과 기존 W5 Android Wi-Fi 서비스를 사용합니다. GPU 메모리
 
 ## 변경 사항
 
-- [홈패널 0.72](../hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/README.md)에서 앱 목록과 숨김, USB 음악·사진·동영상, LCD 대기 시계와 HDMI 설정을 제공합니다. NTFS는 읽기 전용입니다. 설정 메뉴 2.4에서 음향 모드를 고를 수 있고 저장한 선택이 없을 때 하만카돈 밸런스를 사용합니다.
-- [리모컨 1.29](../hardware/lineage-port/targets/android-16-tv/apps/RemoteKeysTV/README.md)와 키보드 0.14를 함께 반영했습니다. 특수문자 키 왼쪽 아래의 검은 모서리와 SOOP 다시보기 광고 종료 후 입력 지연을 수정했습니다.
+- [홈패널 0.72](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.2/hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/README.md)에서 앱 목록과 숨김, USB 음악·사진·동영상, LCD 대기 시계와 HDMI 설정을 제공합니다. NTFS는 읽기 전용입니다. 설정 메뉴 2.4에서 음향 모드를 고를 수 있고 저장한 선택이 없을 때 하만카돈 밸런스를 사용합니다.
+- [리모컨 1.29](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.2/hardware/lineage-port/targets/android-16-tv/apps/RemoteKeysTV/README.md)와 키보드 0.14를 함께 반영했습니다. 특수문자 키 왼쪽 아래의 검은 모서리와 SOOP 다시보기 광고 종료 후 입력 지연을 수정했습니다.
 - 별도로 설치한 모바일 넷플릭스 앱이 실행 가능할 때 라프텔과 치지직 사이에 바로가기가 나타납니다. 가로 창과 리모컨 프로필 선택, 작품 탐색과 재생을 지원합니다. 녹화나 저장 기능은 없습니다. 넷플릭스 APK는 포함하지 않습니다. 넷플릭스 TV판과 원본 1080p 스트리밍은 지원 범위에서 제외됩니다. 540p 영상을 1080p로 확대해도 원본 해상도는 같습니다.
 - HDMI·CEC, V0 확대 필터, Codec2와 AV1 재생, 오디오 출력, GPU 통계 처리 수정을 반영했습니다. 시험용 미디어 프레임워크와 별도 인증 구성은 포함하지 않았습니다.
 - 마이크 사용 표시 1.1을 반영합니다. 음성 앱 1.9는 이미 설치한 경우에만 갱신합니다. 음성 인식 환경과 연결된 컴퓨터는 별도로 구성해야 합니다.

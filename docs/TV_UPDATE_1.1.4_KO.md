@@ -1,5 +1,9 @@
 # KT 테이블TV v1.1.4
 
+> **v1.1.4 기록**　C01·C03, QBS 조기 복원을 유지합니다. 최신판은 CPU26과 6개 논리 영역을 사용하며 홈과 리모컨을 0.88·1.37로 갱신했습니다. 이 버전에서 v1.1.7로 설정을 유지하는 경로는 파일 기반 모의 시험을 통과했습니다. 유지 항목이 없으면 취소하세요.
+>
+> [v1.1.7 변경 사항](TV_UPDATE_1.1.7_KO.md) · [현재 설치 절차](USB_INSTALL_KO.md) · [버전별 기록](README.md#이전-버전)
+
 ## v1.1.3에서 달라진 점
 
 - **영상 하드웨어 코덱 대폭 확대 (C01 · C03)** — 기존 1080p60 단일 조건 가속에서 **480p·540p·720p·1080p 다중 해상도 하드웨어 가속(C01)** 과 유튜브·OTT·생방송의 주요 변종 스트림인 **VP9 슈퍼프레임·숨은 Alt-Ref·`show_existing_frame`·세그멘테이션·`frame_parallel=0`**, **H.264 Baseline·CAVLC·다중 슬라이스·커스텀 양자화 행렬**, **VP8 `1/2/4/8` 다중 토큰 파티션(`VP8_V2`)** 하드웨어 가속(C03)으로 확대했습니다. 1080p60 변종 스트림 재생 시 `Codec2` CPU 시간이 **43.8~74.9%** 줄고 720p VP9 슈퍼프레임 영상의 소프트웨어 폴백이 해소됩니다.
@@ -15,7 +19,7 @@
 
 각 하위 기능(C01·C03 39종 스트림, QBS fix7·조기 복원, R7 복구, 설정 미리보기, W8/W6 Wi-Fi)은 개발용 CT1105-SB 실기에서 검증했으나, **새로 묶은 v1.1.4 전체 USB 설치 ZIP으로 처음부터 끝까지 설치하는 절차는 아직 별도 실기에서 시험하지 않았습니다.**
 
-[USB 설치 안내](USB_INSTALL_KO.md) · [실기 성능 비교](port-status/benchmarks.md) · [W6 서비스](../hardware/lineage-port/targets/android-16-tv/host/wifi-w6/README.md) · [통합 커널](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
+[USB 설치 안내](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/docs/USB_INSTALL_KO.md) · [실기 성능 비교](port-status/benchmarks.md) · [W6 서비스](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/hardware/lineage-port/targets/android-16-tv/host/wifi-w6/README.md) · [통합 커널](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/w8-lcd/README.md)
 
 ## 미니패널 리모컨
 
@@ -34,8 +38,8 @@
 
 ## 함께 제공하는 기능
 
-- [홈패널 0.77](../hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/README.md)에서 앱 목록과 숨김, USB 미디어, LCD 대기 시계, HDMI, 음향·화질 설정, 설정 우측 미리보기, 가전 IR 리모컨 메뉴를 제공합니다. NTFS는 읽기 전용입니다.
-- [리모컨 1.30](../hardware/lineage-port/targets/android-16-tv/apps/RemoteKeysTV/README.md)와 키보드 0.14를 함께 반영했습니다. 특수문자 키 왼쪽 아래의 검은 모서리와 SOOP 다시보기 광고 종료 후 입력 지연을 수정했습니다.
+- [홈패널 0.77](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/hardware/lineage-port/targets/android-16-tv/apps/HomePanelTV/README.md)에서 앱 목록과 숨김, USB 미디어, LCD 대기 시계, HDMI, 음향·화질 설정, 설정 우측 미리보기, 가전 IR 리모컨 메뉴를 제공합니다. NTFS는 읽기 전용입니다.
+- [리모컨 1.30](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.4/hardware/lineage-port/targets/android-16-tv/apps/RemoteKeysTV/README.md)와 키보드 0.14를 함께 반영했습니다. 특수문자 키 왼쪽 아래의 검은 모서리와 SOOP 다시보기 광고 종료 후 입력 지연을 수정했습니다.
 - 별도로 설치한 모바일 넷플릭스 앱이 실행 가능할 때 라프텔과 치지직 사이에 바로가기가 나타납니다. 가로 창과 리모컨 프로필 선택, 작품 탐색과 재생을 지원합니다. 녹화나 저장 기능은 없습니다. 넷플릭스 APK는 포함하지 않습니다. 넷플릭스 TV판과 원본 1080p 스트리밍은 지원 범위에서 제외됩니다. 540p 영상을 1080p로 확대해도 원본 해상도는 같습니다.
 - HDMI·CEC, V0 확대 필터, Codec2와 AV1 재생, 오디오 출력, GPU 통계 처리 수정을 반영했습니다. 시험용 미디어 프레임워크와 별도 인증 구성은 포함하지 않았습니다.
 - 마이크 사용 표시 1.1을 반영합니다. 음성 앱 1.9는 이미 설치한 경우에만 갱신합니다. 음성 인식 환경과 연결된 컴퓨터는 별도로 구성해야 합니다.

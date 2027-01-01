@@ -1,6 +1,8 @@
-# CT1105-SB · CT1105-LW CPU26 커널 변경 소스
+# CT1105-SB · CT1105-LW · CT1105 공통 CPU26 커널 변경 소스
 
-## v1.1.6의 6개 논리 파티션
+[v1.1.7](../../../../../../../docs/TV_UPDATE_1.1.7_KO.md)과 v1.1.6의 내장 `boot.img`는 SHA-256이 같습니다. 구형 KT에서 모델명이 CT1105로만 표시되는 경우 순정 도우미와 USB 설치기가 이를 인식합니다. [CPU26 실측](../../../../../../../docs/port-status/benchmarks.md#cpu26-자동-클럭과-온도) · [전력 관리의 남은 시험](../../../../../../../docs/WORK_IN_PROGRESS_KO.md#cpu와-gpu-전력-관리)
+
+## v1.1.6과 v1.1.7의 6개 논리 파티션
 
 빌드 이름은 `#51x1-lp6-cpu26ro`입니다. 아래 CPU26 소스와 패치 순서를 그대로 쓰고 빌드 설정은 [ct1105-lp6-arm64.config](ct1105-lp6-arm64.config)를 사용합니다. 빌드 번호는 `51x1-lp6-cpu26ro`, 시각은 `Thu Dec 31 02:30:00 KST 2026`입니다. 기존 IR·LED·USB·Wi-Fi 변경과 전압 잠금을 유지합니다. F2FS 압축 및 보안 레이블을 내장하고 exFAT과 UVC를 모듈로 구성합니다. `vendor`에는 exFAT, UVC, NTFS3 모듈이 들어갑니다. Android 부팅 시 램디스크의 `fstab.bigfish`와 `androidboot.super_partition` 설정이 필요합니다. **이전 버전의 시스템과 부팅 이미지를 혼합하지 마세요.**
 

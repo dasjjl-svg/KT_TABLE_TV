@@ -1,5 +1,7 @@
 # CT1105-SB AV1 Decoder
 
+**v1.1.7** uses software AV1 decoding. The [4K and picture-in-picture tests](../../../../../../docs/WORK_IN_PROGRESS_KO.md#영상-코덱과-화면-속-화면) used HEVC and AVC on a separate development kernel. The [TV player](../../apps/CT1105Player/README.md) and the decoder are built separately.
+
 The vendor component `c2.ct1105.av1.decoder` is based on AOSP C2SoftDav1dDec. On the Android 16 TV build the Codec2 service uses ARMv7. For eligible streams it starts one static AArch64 process per decoder to use dav1d's optimized NEON code. One private socket and one bounded memfd carry compressed packets, metadata and decoded I420 planes. The service maps the output read-only and converts directly into the C2 graphic block. The process finishes with the decoder. The CPU time of the HAL alone excludes this worker.
 
 The worker accepts 8-bit 4:2:0 SDR sequences with one operating point, even dimensions up to 1920×1088 and a compressed temporal unit no larger than 2 MiB, with at most one presented picture. The vendor XML advertises up to 1920×1080. The local ARMv7 dav1d implementation handles unsupported sequence headers and worker startup failure. A fatal worker error after the stream starts requires restarting at a random access point. Reference pictures are not transferred between decoders. An Android AV1 fallback remains available up to 720p.

@@ -1,5 +1,7 @@
 # `v5` 통합 기술 문서: 내장 `QCA6174A` PCIe Wi-Fi + `I2C0..4` CRG 수정 + `Mali-T720` (`Panfrost`) GPU
 
+**v5 이후 변경**　아래는 초기 Live-USB의 Wi-Fi·GPU 통합 기록입니다. [v1.1.7](TV_UPDATE_1.1.7_KO.md)은 CPU26 커널과 W6 Android 서비스를 사용합니다. [W6의 재연결](../hardware/lineage-port/targets/android-16-tv/host/wifi-w6/README.md)과 [후속 개발기의 절전 복귀](WORK_IN_PROGRESS_KO.md#전원과-wi-fi)는 서로 다른 시험입니다. GPU 전압 제어와 AVS는 검증이 남았습니다.
+
 본 문서는 `candidate-20261130-wifi-bt-usb2hs-v5`에 반영된 순정 커널(`mmcblk0p18.analysis.elf`) 역공학 분석 결과 및 커널·Android 16 AIDL 통합 내역을 정리합니다.
 
 ---

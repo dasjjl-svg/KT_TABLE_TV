@@ -1,14 +1,13 @@
-# CT1105-SB `UART0` 납땜부터 파이썬·Rufus 불필요 '진짜 딸깍 한 번' LineageOS 23.2 (Android 16 TV) Live-USB 구동 완전 가이드
+# CT1105-SB v0.33 Live-USB와 UART 개발 기록
 
-이 문서는 **KT 기가지니 테이블 TV (`Kaonmedia CT1105-SB`, `HiSilicon Hi3798CV200`)** 메인보드의 **`3.3V UART0` 시리얼 포트 3선 납땜**부터 **파이썬 · Git · WSL2 · Rufus조차 설치할 필요 없이 단독 실행파일(`.exe` / `.app` / Linux 바이너리) 더블클릭 한 번으로 LineageOS 23.2 (Android 16 TV) Live-USB를 만들고 부팅하는 전체 절차**를 정리한 가이드입니다.
+> **현재 설치는 [v1.1.7 USB 매뉴얼](USB_INSTALL_KO.md)을 따르세요.** 아래는 과거 SB 전용 외장 부팅 방식입니다. 당시 바이너리와 기본 묶음은 현재 GitHub 릴리스 목록에 없습니다. [소스 태그](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v0.33-liveusb)는 남아 있습니다.
+>
+> 현재 [딸깍툴](../tools/usb-oneclick/README.md)은 CT1105-SB·CT1105-LW·CT1105용 **내장 설치 USB**를 만듭니다. 설치를 준비하는 ③은 부팅 설정을 바꿉니다. USB를 뽑아도 순정으로 돌아가지 않으며 순정 복구에는 UART가 필요합니다.
 
-> **비파괴(`0 B` Flash Write) 및 저작권·개인정보 100% 클린 설계**
-> - **내장 메모리 쓰기 `0 Byte`**: 내장 `SPI NOR`·`eMMC`·`OTP`에 단 1바이트도 기록하지 않으며, USB 메모리를 빼고 전원을 켜면 언제든 100% 원래 순정 상태로 부팅됩니다.
-> - **6시간 소스 빌드 불필요**: 오픈소스 구성요소(`Linux 6.12.96`, `Mesa3D 25.3 Panfrost`, `LineageOS 23.2`, 오픈소스 HAL 및 내장 TV 앱)는 모두 **GitHub Releases에 사전 빌드본으로 올라가 있습니다**.
-> - **제조사 바이너리·상용 APK 무배포**: 제조사 서명 부트파일(`fastboot.bin`, `bl31.bin`)과 기기 무선 보정값은 **1단계 추출용 USB를 순정 기기에 꽂아 순정 리모컨으로 버튼만 선택하면 본인 기기에서 직접 추출·합체**되며, 스트리밍 앱(치지직·SOOP·라프텔·SmartTube 등)은 **구운 USB의 `APKS/` 폴더에 드래그 앤 드롭**만 하면 첫 부팅 시 자동 설치됩니다.
->   이 방침은 이 문서의 Live-USB 배포본에 해당합니다. 개발 중인 [USB 설치 프로그램](../hardware/usb-installer/README.md)의 설치 묶음에는 이 파일들이 들어 있습니다 ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)).
+v0.33은 외장 USB에서 부팅하고 본인 기기에서 추출한 부트파일과 펌웨어를 결합하던 방식입니다. 당시 절차에는 전용 실행 파일과 UART 연결이 필요했습니다. 현재 배포 묶음의 구성은 [외부 구성 요소 고지](../THIRD_PARTY_NOTICES.md)에 정리했습니다.
 
----
+<details>
+<summary>v0.33의 보드와 부팅 과정 보기</summary>
 
 ## 0. 준비물 체크리스트
 
@@ -69,19 +68,13 @@ flowchart LR
 
 ---
 
-## 2. 파이썬·Rufus 없이 '진짜 딸깍 한 번'으로 끝내는 Live-USB 제작 및 부팅
+## 2. 당시 Live-USB 제작과 부팅 과정
 
-저장소 전체를 클론하거나 파이썬을 설치할 필요 없이, 본인 운영체제에 맞는 **단일 실행파일 1개**만 내려받아 더블클릭하면 **1단계(순정 추출) → 2단계(다운로드·합체·USB 직접 굽기) → 3단계(480Mbps 콜드부팅)** 가 하나의 창에서 끊김 없이 연속으로 자동 진행됩니다!
+### 2.1 배포 종료된 실행 파일
 
-### 2.1 내 운영체제용 올인원 실행파일 다운로드 (1개만 받으면 됨)
+Windows x64, macOS 유니버설, Linux x64용 Rust 실행 파일을 제공했습니다. 파일 이름이 비슷해도 v1.1.7의 프로그램과 입력 파일을 섞어 쓰면 안 됩니다. 구형 `Lineage-1/2/3` 스크립트는 이 과거 방식을 대상으로 합니다.
 
-- **Windows 10 / 11 (64비트)**: [**`KT-TableTV-OneClick-Windows-x64.exe` 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Windows-x64.exe)
-- **macOS (M1/M2/M3/M4 & Intel 공용)**: [**`KT-TableTV-OneClick-macOS-universal.zip` 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-macOS-universal.zip) *(압축 해제 후 `KT-TableTV-OneClick.app` 또는 `KT-TableTV-OneClick.command` 실행; 최초 실행 시 보안 팝업이 뜨면 우클릭 → `열기` 선택)*
-- **Linux (Ubuntu / Debian / Fedora / Arch 등 x86_64)**: [**`KT-TableTV-OneClick-Linux-x64.tar.gz` 다운로드**](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v0.33-liveusb/KT-TableTV-OneClick-Linux-x64.tar.gz) *(압축 해제 후 `KT-TableTV-OneClick-Linux-x64` 더블클릭 또는 터미널 실행)*
-
----
-
-### 2.2 더블클릭 후 `Enter` 한 번이면 자동으로 흘러가는 전체 과정
+### 2.2 구버전의 진행 순서
 
 내려받은 **`KT-TableTV-OneClick`** 파일을 더블클릭하고 **`[Enter]`** 키 한 번만 누르면 현재 상태를 자동 감지해 아래 순서대로 한 번에 안내·진행합니다:
 
@@ -102,7 +95,7 @@ flowchart LR
    - **테이블 TV 전원 플러그를 꽂는 순간** 자동으로 부트로더를 캐치해 내장 플래시 쓰기 `0 Byte`로 약 1분 만에 **LineageOS 23.2 (Android 16 TV)** 부팅이 완료됩니다!
    - *(다음번에 다시 켤 때도 똑같은 `KT-TableTV-OneClick` 실행파일만 더블클릭하고 `Enter`를 누르면 1·2단계를 건너뛰고 즉시 3단계 콜드부팅으로 직행합니다!)*
 
-> **언제든 순정 KT 기가지니로 돌아가기**: 전원을 끄고 후면의 Live-USB 메모리만 뽑은 뒤 전원을 다시 꽂으면 즉시 100% 원래 순정 OS로 부팅됩니다.
+> 외장 부팅 절차의 설명입니다. v1.1.7 내장 설치에는 적용되지 않습니다.
 
 ---
 
@@ -150,3 +143,5 @@ python3 hardware/lineage-port/targets/android-16-tv/host/package_opensource_base
   --preinit-dir "$PROJECT_ROOT/runtime/lineage-23.2/boot-ct1105-sb-bringup/bootopt-20261204-compiled-v3" \
   --out-dir "$PROJECT_ROOT/runtime/lineage-23.2/release-staging"
 ```
+
+</details>
