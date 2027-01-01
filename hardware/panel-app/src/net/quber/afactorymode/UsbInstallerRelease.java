@@ -6,12 +6,12 @@ import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
-/** Match the stock helper to the v1.1.6 USB image before changing the next boot. */
+/** Match the stock helper to the v1.1.7 USB image before changing the next boot. */
 final class UsbInstallerRelease {
     private UsbInstallerRelease() {}
 
-    static final String MANIFEST = "862bc7cc4052c583df18c562d4915a630020aec62000c241859980dc0bd1f691";
-    static final String INSTALLER = "fbce401d0352dd96cdb4e6c27b3a8a08a9fe65dfca855e279c2ba0562aa64a08";
+    static final String MANIFEST = "1a535f4e2f17c484b3617be182352c40caf0b08a343291ba64be84ce9bc96ea0";
+    static final String INSTALLER = "7d384cf0b68c41d4c3470cadc9f823306ec2c2555162512ce1cb5570d154b251";
 
     static void check(File root, byte[] manifest) throws IOException {
         if (!MANIFEST.equals(hex(digest().digest(manifest)))) throw new IOException("installer_version_mismatch");

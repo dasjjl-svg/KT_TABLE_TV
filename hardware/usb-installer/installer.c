@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /*
- * CT1105-SB / CT1105-LW USB installer: boot from the USB stick, draw on the panel, take the remote, report
+ * CT1105-SB / CT1105-LW / CT1105 USB installer: boot from the USB stick, draw on the panel, take the remote, report
  * what is on the TV, back the internal storage up to the stick and install the system from it.
  *
  * The TV is written in one place only, through target_open() in the install section, and only
@@ -736,7 +736,7 @@ static void main_body(void)
 {
 	int y = 250;
 
-	page("CT1105-SB / LW USB 설치 v1.1.6", "백업은 USB에만 저장합니다. 설치는 확인을 거친 뒤에만 TV에 씁니다.");
+	page("CT1105-SB / CT1105-LW / CT1105 USB 설치 v1.1.7", "백업은 USB에만 저장합니다. 설치는 확인을 거친 뒤에만 TV에 씁니다.");
 	for (int i = 0; i < report_count; i++, y += 62) {
 		text(120, y, 34, C_DIM, report[i].label);
 		text(520, y, 34, report[i].color, report[i].value);
@@ -1142,7 +1142,7 @@ static const struct item *item_for(const char *target)
 /* Pin the entire set, including the kernel/system pair, before opening
  * any target. Parse the same bytes we hashed, never a second USB read. */
 #ifndef CT1105_MANIFEST_SHA256
-#define CT1105_MANIFEST_SHA256 "862bc7cc4052c583df18c562d4915a630020aec62000c241859980dc0bd1f691"
+#define CT1105_MANIFEST_SHA256 "1a535f4e2f17c484b3617be182352c40caf0b08a343291ba64be84ce9bc96ea0"
 #endif
 
 static int payload_read(void)
@@ -1482,7 +1482,7 @@ static int install_run(int wipe)
 	/* Both finishes use the same SB device tree. An installer DT alone
 	 * does not identify the cabinet. Keep all storage checks below. */
 	if (!ct1105_usb_model(model))
-		return fail("CT1105-SB 또는 CT1105-LW에서만 설치할 수 있습니다");
+		return fail("CT1105-SB, CT1105-LW 또는 CT1105에서만 설치할 수 있습니다");
 	if (!usb_dev[0])
 		return fail("USB가 보이지 않습니다");
 	if (!wipe && (check_partition("userdata", 6017777664ULL) || !can_keep_userdata()))

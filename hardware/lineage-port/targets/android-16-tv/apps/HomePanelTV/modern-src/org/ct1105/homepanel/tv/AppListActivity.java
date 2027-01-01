@@ -208,7 +208,7 @@ public final class AppListActivity extends PanelActivity {
     }
 
     private int[] currentOrder() {
-        return GenieCommandPolicy.restoreTileOrder(slots.visible(availableMediaTiles(), hiddenApps()),
+        return GenieCommandPolicy.restoreTileOrder(slots.visible(availableMediaTiles(), hiddenShortcuts()),
                 panelPrefs().getString(HomeLayoutEditor.APPS, null));
     }
 

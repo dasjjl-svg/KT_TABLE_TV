@@ -1,6 +1,6 @@
 package org.ct1105.remotekeys.tv;
 
-import static org.ct1105.remotekeys.tv.NetflixNavigationPolicy.*;
+import static org.ct1105.remotekeys.tv.MobileNavigationPolicy.*;
 
 public final class NetflixNavigationTest {
     static long move(int dir, int x, int y) {
@@ -8,14 +8,21 @@ public final class NetflixNavigationTest {
     }
 
     public static void main(String[] args) {
-        assert accepts(APP, APP, true, false, false);
-        for (String pkg : new String[]{null, "com.netflix.ninja", "com.netflix.bolt", APP + ".clone", "android"}) {
-            assert !accepts(pkg, APP, true, false, false);
-            assert !accepts(APP, pkg, true, false, false);
+        assert accepts(NETFLIX, NETFLIX, true, false, false);
+        assert accepts(COUPANG, COUPANG, true, false, false);
+        assert !accepts(COUPANG, NETFLIX, true, false, false);
+        assert !accepts(NETFLIX, COUPANG, true, false, false);
+        assert !accepts(COUPANG, COUPANG, false, false, false);
+        assert !accepts(COUPANG, COUPANG, true, true, false);
+        assert !accepts(COUPANG, COUPANG, true, false, true);
+        assert !supported(COUPANG + ".tv");
+        for (String pkg : new String[]{null, "com.netflix.ninja", "com.netflix.bolt", NETFLIX + ".clone", "android"}) {
+            assert !accepts(pkg, NETFLIX, true, false, false);
+            assert !accepts(NETFLIX, pkg, true, false, false);
         }
-        assert !accepts(APP, APP, false, false, false);
-        assert !accepts(APP, APP, true, true, false);
-        assert !accepts(APP, APP, true, false, true);
+        assert !accepts(NETFLIX, NETFLIX, false, false, false);
+        assert !accepts(NETFLIX, NETFLIX, true, true, false);
+        assert !accepts(NETFLIX, NETFLIX, true, false, true);
         assert move(RIGHT, 465, 180) < move(RIGHT, 550, 180);
         assert move(LEFT, 295, 180) < move(LEFT, 200, 180);
         assert move(LEFT, 465, 180) == Long.MAX_VALUE;
@@ -33,6 +40,6 @@ public final class NetflixNavigationTest {
         assert !correctBounds(1, 700, 900, 1080, 1920);
         assert clamp(1, 490, 1866) == 490 && clamp(1900, 490, 1866) == 1865;
         assert clamp(780, 490, 1866) == 780;
-        System.out.println("Netflix navigation, window scope and input guards passed");
+        System.out.println("Mobile navigation, window scope and input guards passed");
     }
 }

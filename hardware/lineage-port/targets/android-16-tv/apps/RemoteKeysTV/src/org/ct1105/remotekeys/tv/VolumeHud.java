@@ -16,7 +16,7 @@ import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
 import android.view.animation.DecelerateInterpolator;
 
-/** Remote-only volume feedback. Do not change global volume policy or claim other input devices. */
+/** Volume feedback for accepted IR and cabinet keys. */
 final class VolumeHud {
     private final RemoteKeysService service;
     private final Handler main;

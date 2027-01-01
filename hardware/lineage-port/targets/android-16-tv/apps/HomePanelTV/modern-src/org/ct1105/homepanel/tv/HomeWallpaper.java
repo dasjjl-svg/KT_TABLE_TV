@@ -2,6 +2,7 @@ package org.ct1105.homepanel.tv;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -35,15 +36,49 @@ import java.util.ArrayList;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 import static org.ct1105.homepanel.tv.PanelActivity.*;
 
-/** A device-protected, home-only snapshot. Never persist an unplugged USB path. */
+/** A device-protected, home-only snapshot. Never persist a USB path or gallery URI. */
 final class HomeWallpaper {
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<View, Boolean> homes = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> restoreButtons = new WeakHashMap<>();
+
+    enum Style {
+        DEFAULT("기본 배경"), FOREST("숲빛"), SUNSET("노을"), NIGHT("밤하늘"), PHOTO("저장한 사진");
+
+        final String label;
+        Style(String label) { this.label = label; }
+
+        Drawable drawable(Bitmap photo) {
+            if (this == PHOTO && photo != null) return new PhotoBackground(photo);
+            if (this == DEFAULT || this == PHOTO) return new PanelBackdrop(false);
+            return new LandscapeWallpaper(this);
+        }
+    }
+
+    private static SharedPreferences preferences(Context context) {
+        return context.createDeviceProtectedStorageContext()
+                .getSharedPreferences("home_wallpaper", Context.MODE_PRIVATE);
+    }
+
+    static boolean hasPhoto(Context context) {
+        return file(context).getBaseFile().isFile();
+    }
+
+    static Style selected(Context context) {
+        // Prior releases only stored the JPEG. Keep it active after upgrading.
+        String value = preferences(context).getString("style", null);
+        if (value != null) {
+            for (Style style : Style.values()) {
+                if (style.name().equals(value) && style != Style.PHOTO) return style;
+            }
+        }
+        return hasPhoto(context) ? Style.PHOTO : Style.DEFAULT;
+    }
 
     private static AtomicFile file(Context context) {
         File dir = context.createDeviceProtectedStorageContext().getNoBackupFilesDir();
@@ -55,12 +90,25 @@ final class HomeWallpaper {
         home.setBackground(new PanelBackdrop(false));
         Context context = home.getContext().getApplicationContext();
         DISK.execute(() -> {
-            try (FileInputStream in = file(context).openRead()) {
-                Bitmap image = BitmapFactory.decodeStream(in);
-                if (image != null) UI.post(() -> home.setBackground(new PhotoBackground(image)));
-            } catch (IOException | RuntimeException | OutOfMemoryError unavailable) {
-                // Missing, unreadable or incomplete wallpaper: keep the original background.
-            }
+            Style style = selected(context);
+            if (style == Style.DEFAULT) return;
+            Bitmap photo = style == Style.PHOTO ? readPhoto(context) : null;
+            UI.post(() -> home.setBackground(style.drawable(photo)));
+        });
+    }
+
+    private static Bitmap readPhoto(Context context) {
+        try (FileInputStream in = file(context).openRead()) {
+            return BitmapFactory.decodeStream(in);
+        } catch (IOException | RuntimeException | OutOfMemoryError unavailable) {
+            return null;
+        }
+    }
+
+    static void loadPhoto(Context context, Consumer<Bitmap> done) {
+        DISK.execute(() -> {
+            Bitmap photo = readPhoto(context);
+            UI.post(() -> done.accept(photo));
         });
     }
 
@@ -69,19 +117,27 @@ final class HomeWallpaper {
         button.setVisibility(View.GONE);
         Context context = button.getContext().getApplicationContext();
         DISK.execute(() -> {
-            boolean saved = file(context).getBaseFile().isFile();
+            boolean saved = hasPhoto(context) || selected(context) != Style.DEFAULT;
             UI.post(() -> button.setVisibility(saved ? View.VISIBLE : View.GONE));
         });
     }
 
-    private static void update(Context context, Bitmap photo) {
+    // Only the explicit restore command in Photos deletes the saved snapshot.
+    static void apply(Context context, Style style, Bitmap photo, Consumer<Boolean> done) {
+        update(context.getApplicationContext(), style, photo, false, done);
+    }
+
+    private static void update(Context context, Style style, Bitmap photo, boolean replacePhoto,
+                               Consumer<Boolean> done) {
         DISK.execute(() -> {
             try {
                 AtomicFile target = file(context);
-                if (photo == null) {
+                if (style == Style.PHOTO && (photo == null || photo.isRecycled()))
+                    throw new IOException("Photo unavailable");
+                if (replacePhoto && photo == null) {
                     target.delete();
                     if (target.getBaseFile().exists()) throw new IOException("Reset failed");
-                } else {
+                } else if (replacePhoto) {
                     // The viewer has already applied EXIF orientation and limited image size.
                     FileOutputStream out = target.startWrite();
                     try {
@@ -93,23 +149,33 @@ final class HomeWallpaper {
                         throw failed;
                     }
                 }
+                if (!preferences(context).edit().putString("style", style.name()).commit())
+                    throw new IOException("Could not save wallpaper selection");
+                boolean canRestore = style != Style.DEFAULT || hasPhoto(context);
                 UI.post(() -> {
                     for (View home : new ArrayList<>(homes.keySet()))
-                        home.setBackground(photo == null ? new PanelBackdrop(false) : new PhotoBackground(photo));
+                        home.setBackground(style.drawable(photo));
                     for (View view : new ArrayList<>(restoreButtons.keySet()))
-                        view.setVisibility(photo == null ? View.GONE : View.VISIBLE);
-                    Toast.makeText(context, photo == null ? "기본 배경을 복원했습니다" :
+                        view.setVisibility(canRestore ? View.VISIBLE : View.GONE);
+                    done.accept(true);
+                    Toast.makeText(context, style == Style.DEFAULT ? "기본 배경을 복원했습니다" :
                             "홈 배경화면을 설정했습니다", Toast.LENGTH_SHORT).show();
                 });
             } catch (IOException | RuntimeException | OutOfMemoryError failed) {
-                UI.post(() -> Toast.makeText(context, "홈 배경화면을 변경할 수 없습니다",
-                        Toast.LENGTH_SHORT).show());
+                UI.post(() -> {
+                    done.accept(false);
+                    Toast.makeText(context, "홈 배경화면을 변경할 수 없습니다", Toast.LENGTH_SHORT).show();
+                });
             }
         });
     }
 
     static void choose(Context context, Bitmap photo) {
-        if (photo != null && photo.isRecycled()) return;
+        choose(context, photo, null);
+    }
+
+    static Dialog choose(Context context, Bitmap photo, Runnable onSaved) {
+        if (photo != null && photo.isRecycled()) return null;
         boolean reset = photo == null;
         int unit = Math.max(1, Math.round(4 * context.getResources().getDisplayMetrics().density));
         Dialog dialog = new Dialog(context);
@@ -138,7 +204,10 @@ final class HomeWallpaper {
         TextView save = action(context, reset ? "복원" : "설정", unit);
         save.setOnClickListener(v -> {
             dialog.dismiss();
-            update(context.getApplicationContext(), photo);
+            update(context.getApplicationContext(), reset ? Style.DEFAULT : Style.PHOTO,
+                    photo, true, success -> {
+                        if (success && onSaved != null) onSaved.run();
+                    });
         });
         LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(39 * unit, 10 * unit);
         right.leftMargin = 2 * unit;
@@ -149,6 +218,7 @@ final class HomeWallpaper {
         dialog.getWindow().setDimAmount(.70f);
         dialog.show();
         save.requestFocus();
+        return dialog;
     }
 
     private static GradientDrawable round(int color, int radius) {

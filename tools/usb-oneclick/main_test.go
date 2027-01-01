@@ -56,6 +56,18 @@ func fixture(t *testing.T, mutate string) (payload, string) {
 	return p, out
 }
 func ok() error { return nil }
+func TestReleaseModels(t *testing.T) {
+	original := embedded
+	defer func() { embedded = original }()
+	if err := run([]string{"--changes"}); err != nil || !strings.Contains(changes, "v"+version) {
+		t.Fatal("release notes unavailable", err)
+	}
+	embedded = bytes.Replace(original, []byte(`"CT1105"`), []byte(`"CT1105-BW"`), 1)
+	if _, err := load(); err == nil {
+		t.Fatal("unrecognized model in manifest")
+	}
+}
+
 func TestCopyAndReadback(t *testing.T) {
 	p, src := fixture(t, "")
 	target := t.TempDir()

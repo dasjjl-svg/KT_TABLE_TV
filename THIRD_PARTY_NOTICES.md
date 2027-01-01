@@ -1,3 +1,7 @@
+## USB v1.1.7 · CT1105-SB · CT1105-LW · CT1105
+
+기존 고지를 유지합니다. [USB 설치기](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.7/hardware/usb-installer), [TV 앱 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.7/hardware/lineage-port/targets/android-16-tv/apps), [Go 라이선스](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/tools/usb-oneclick/GO-LICENSE)를 확인하세요. 홈패널에서 표시하는 앱 이름과 아이콘의 권리는 각 제공자에게 있습니다. SOOP 아이콘은 기존 설치 앱 식별용입니다. 커널과 모듈은 1.1.6과 동일합니다.
+
 ## USB v1.1.6 · CT1105-SB 및 CT1105-LW
 
 기존 배포판의 라이선스 및 고지가 계속 적용됩니다. CPU26 커널과 UVC, exFAT 및 NTFS3 모듈은 각 커널 소스의 GPL 고지를 따릅니다. [커널 설정과 변경 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.6/hardware/lineage-port/targets/android-16-tv/kernel/ct1105-sb/cpu26) 및 [UI9 앱 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v1.1.6/hardware/lineage-port/targets/android-16-tv/apps)를 확인하세요.

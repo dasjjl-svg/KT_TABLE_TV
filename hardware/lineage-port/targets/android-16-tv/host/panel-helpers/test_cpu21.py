@@ -121,12 +121,16 @@ log() { echo "$*"; }
         (self.root/'proc/device-tree/model').write_bytes(b'Kaonmedia CT1105-LW (Hi3798CV200)\0')
         self.test_cpu26_boot_and_idempotence()
 
+    def test_legacy_shared_product(self):
+        (self.root/'proc/device-tree/model').write_bytes(b'Kaonmedia CT1105 (Hi3798CV200)\0')
+        self.test_lp6_locked_first_boot()
+
     def test_model_guard(self):
         self.put('kernel',CPU26)
         for k,v in ROWS.items(): self.put(k,v)
         self.put(STAB,STABLE)
         self.put(WIN,WINDOW)
-        for bad in ('CT1105','Kaonmedia CT1105-LW2 (Hi3798CV200)','Kaonmedia CT1105-SB (Hi3798MV200)'):
+        for bad in ('CT1105','Kaonmedia CT1105 (Hi3798MV200)','Kaonmedia CT1105-LW2 (Hi3798CV200)','Kaonmedia CT1105-SB (Hi3798MV200)'):
             self.put('proc/device-tree/model',bad)
             self.invoke()
             self.assertEqual(self.values(),('400000','5000'))

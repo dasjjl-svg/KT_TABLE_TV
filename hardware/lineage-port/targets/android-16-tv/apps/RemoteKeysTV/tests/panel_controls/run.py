@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the IR volume and mini-window handlers with a deterministic Android clock."""
+"""Check IR and cabinet volume and mini-window handlers using a deterministic Android clock."""
 from pathlib import Path
 import runpy
 import subprocess
@@ -12,23 +12,35 @@ source = live['SRC']
 stubs = {name: live['STUBS'][name] for name in (
     'android.os.SystemClock', 'android.os.Handler', 'android.util.Log', 'android.content.ComponentName')}
 stubs.update({
+    'android.Manifest': '''
+        public static class permission { public static final String BLUETOOTH_CONNECT="bluetooth"; }
+    ''',
     'android.view.InputDevice': '''
         public static boolean connected = true;
         public static InputDevice getDevice(int id){return connected ? new InputDevice(id) : null;}
         private final int id;
         InputDevice(int id){this.id=id;}
-        public String getName(){return id==3 ? "hix5hd2-ir" : "ct1105-keys";}
+        public int getId(){return id==9 ? 4 : id;}
+        public int getVendorId(){return id==5 ? 0 : 1;}
+        public int getProductId(){return id==6 ? 0 : 0x1105;}
+        public boolean isVirtual(){return id==7;}
+        public boolean isExternal(){return id==8;}
+        public String getName(){return id==3 ? "hix5hd2-ir" : id==10 ? "keyboard" : "ct1105-keys";}
     ''',
     'android.view.KeyEvent': '''
         public static final int ACTION_DOWN=0, ACTION_UP=1, KEYCODE_VOLUME_UP=24,
             KEYCODE_VOLUME_DOWN=25, KEYCODE_VOLUME_MUTE=164, KEYCODE_DPAD_LEFT=21,
             KEYCODE_DPAD_RIGHT=22, KEYCODE_DPAD_UP=19, KEYCODE_DPAD_DOWN=20,
             KEYCODE_DPAD_CENTER=23, KEYCODE_BACK=4, KEYCODE_ENTER=66, KEYCODE_NUMPAD_ENTER=160;
-        public int key, action, count, device=3;
+        public static final int KEYCODE_F9=139, KEYCODE_F10=140, KEYCODE_F11=141,
+            FLAG_FALLBACK=1024, FLAG_VIRTUAL_HARD_KEY=64;
+        public int key, action, count, device=3, scan, flags;
         public long time;
         public boolean canceled;
         public KeyEvent(int k, long t){key=k;time=t;}
         public int getKeyCode(){return key;}
+        public int getScanCode(){return scan;}
+        public int getFlags(){return flags;}
         public int getAction(){return action;}
         public int getRepeatCount(){return count;}
         public long getDownTime(){return time;}
@@ -45,6 +57,8 @@ stubs.update({
         public int getStreamMinVolume(int s){return 0;}
         public int getStreamMaxVolume(int s){return 25;}
         public boolean isVolumeFixed(){return fixed;}
+        public boolean isMicrophoneMute(){throw new AssertionError("mic read");}
+        public void setMicrophoneMute(boolean state){throw new AssertionError("mic write");}
         public int getMode(){return mode;}
         public void adjustStreamVolume(int s,int dir,int flags){
             assert s==STREAM_MUSIC && flags==0;
@@ -55,8 +69,9 @@ stubs.update({
         }
     ''',
     PKG+'.VolumeHud': '''
+        static int changes;
         VolumeHud(RemoteKeysService s,android.os.Handler h){}
-        void changed(){}
+        void changed(){changes++;}
         void hide(){}
     ''',
     'android.graphics.Rect': '''
@@ -124,7 +139,8 @@ stubs.update({
     ''',
     'android.content.IntentFilter': 'public IntentFilter(String s){} public void addAction(String a){}',
     'android.content.Intent': '''
-        public static final int FLAG_ACTIVITY_NEW_TASK=1;
+        public static final int FLAG_ACTIVITY_NEW_TASK=1, FLAG_ACTIVITY_CLEAR_TOP=2;
+        public Intent setClassName(String pkg,String name){return this;}
         final String app;
         public Intent(String pkg){app=pkg;}
         public String getAction(){return "org.ct1105.homepanel.tv.action.APP_WINDOW";}
@@ -164,6 +180,9 @@ stubs.update({
         public RemoteKeysService getDisplayMetrics(){return this;}
         public float density=2;
         public int checkSelfPermission(String p){return 0;}
+        void prepareCabinetKey(){throw new AssertionError("unexpected rear key");}
+        void showStatus(String status){throw new AssertionError(status);}
+        public void startActivity(Object i){throw new AssertionError("unexpected launch");}
         public void rememberArea(int[] r){}
         public android.graphics.Rect panelArea(){return am.top.getBounds();}
         public void registerReceiver(Object r,Object f,int flags){}
@@ -192,7 +211,7 @@ def main():
                 f'package {pkg}; import java.util.*; public class {cls}{parent} {{\n{body}\n}}\n',
                 encoding='utf-8')
         production = [source / (name + '.java') for name in
-                      ('VolumeKeys', 'PanelWindow', 'RemotePolicy', 'NetflixNavigationPolicy')]
+                      ('CabinetKeys', 'VolumeKeys', 'PanelWindow', 'RemotePolicy', 'MobileNavigationPolicy')]
         subprocess.run([javac, '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-d', out,
                         *sorted(out.glob('*.java')), *production, HERE / 'Checks.java'], check=True)
         subprocess.run([java, '-ea', '-cp', out, PKG + '.Checks'], check=True)

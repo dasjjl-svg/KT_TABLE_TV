@@ -75,7 +75,7 @@ public final class PanelPreviewFragment extends InfoFragment {
                 options("확인을 누르면 홈패널의 최신 정보를 가져옵니다.", -1, "실시간 데이터 새로고침");
                 break;
             case "BLUETOOTH":
-                options("확인을 눌러 기기 목록을 펼치세요.", -1, "이 기기의 이름", "페어링 가능한 기기", "등록된 기기");
+                options("확인 또는 ▶ 버튼으로 기기 목록을 여세요.", -1, "이 기기의 이름", "페어링 가능한 기기", "등록된 기기");
                 break;
             default:
                 dynamic = true;
@@ -88,14 +88,16 @@ public final class PanelPreviewFragment extends InfoFragment {
         final String hint = "확인을 눌러 설정하세요.";
         switch (action) {
             case "PICTURE_MODE":
-                options(hint, -1, "표준 (원본)", "또렷한 화면 (HiPQ)", "선명한 화면", "영화 · 부드럽게");
+                options("", -1, "표준", "또렷한 화면", "선명한 화면", "부드러운 화면");
                 break;
             case "EYE_CARE":
                 options(hint, -1, "꺼짐", "약하게", "순정 시력 보호", "강하게 · 야간 독서");
                 break;
             case "SOUND_MODE":
-                options(hint, -1, "원음", "표준", "음악", "또렷한 음성 · 보컬", "풍부한 저음 · 음악",
-                        "야간 볼륨 평준화", "사용자 조절");
+                options("", -1, "원음", "표준", "음악", "보컬 강화", "저음 강화", "야간 모드", "사용자 조절");
+                break;
+            case "WALLPAPER":
+                options("확인을 눌러 홈 배경을 미리 보세요.", -1, "기본 배경", "숲빛", "노을", "밤하늘", "사진 앱에서 선택");
                 break;
             case "HDMI":
                 options("연결 상태에 따라 선택할 수 있는 항목이 달라집니다.", -1, "화면 출력 전환",
@@ -106,13 +108,14 @@ public final class PanelPreviewFragment extends InfoFragment {
 
     private void options(String hint, int selected, String... labels) {
         detail.setText(hint);
+        detail.setVisibility(hint.isEmpty() ? View.GONE : View.VISIBLE);
         rows.removeAllViews();
         boolean radio = selected >= 0 && selected < labels.length;
         for (int i = 0; i < labels.length; ++i) {
             boolean checked = selected == i;
             LinearLayout card = new LinearLayout(panel.getContext());
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPadding(dp(18), 0, dp(17), 0);
+            card.setPadding(dp(25), 0, dp(17), 0);
             GradientDrawable shape = new GradientDrawable();
             shape.setColor(checked ? 0xff234f9b : 0xff1a1d24);
             shape.setCornerRadius(dp(16));

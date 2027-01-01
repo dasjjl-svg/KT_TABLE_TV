@@ -1,15 +1,15 @@
 {
-  "version": "1.1.6",
+  "version": "1.1.7",
   "source": "95dd61b045d06cd03f11a23aabacfd17eb28aa96e16f377472e336f1a704fe66",
-  "sha256": "e60926a23bdf07ffbde128ca6a8df624c43fab9fbffbf515c1db0d196329a4b2",
+  "sha256": "14c31643fe4b737df2a88c5e85f6c2d6e0ebb972243e0af5fb313e908a5ade4d",
   "bytes": 838860800,
   "logical": {
     "product": {
-      "sha256": "b74a5006eec2270ef8dc7546c6e30f57ee0cb48b070134843828bd353e9a7e0c",
+      "sha256": "018b7a76b696f662666cfdf372e6ee5083a71b9bac551ed719317a370df1cd40",
       "bytes": 137363456,
       "uuid": "13475084-c7ad-5b73-a1e2-f8460b3e099f",
       "journal": true,
-      "free_bytes": 4726784,
+      "free_bytes": 4710400,
       "fs": "ext4"
     },
     "system": {
@@ -30,11 +30,11 @@
       "uuid": "5dbccfba-ad60-5d0b-a924-9dc1093fbf73"
     },
     "system_ext": {
-      "sha256": "cc9533f4260fac450c3f4717f68c21ee31f9f3355ff13bd9d38975f93229a997",
+      "sha256": "7b3ab916b231fdaef9861084a92ab6458f69cec6aace2e0cc7084e532d146d59",
       "bytes": 73400320,
       "uuid": "38dd0473-830b-5a8a-a2d3-58e9fb9e5da2",
       "journal": true,
-      "free_bytes": 3481600,
+      "free_bytes": 3436544,
       "fs": "ext4"
     },
     "system_priv": {
@@ -56,7 +56,7 @@
     }
   },
   "layout": {
-    "sha256": "e60926a23bdf07ffbde128ca6a8df624c43fab9fbffbf515c1db0d196329a4b2",
+    "sha256": "14c31643fe4b737df2a88c5e85f6c2d6e0ebb972243e0af5fb313e908a5ade4d",
     "bytes": 838860800,
     "device": "system",
     "metadata_bytes": 1048576,
@@ -119,8 +119,8 @@
       "role": "product",
       "package": "org.ct1105.homepanel.tv",
       "original": "a9cc3163ba8a732692aedd75bdcfd8fff7495988d60acc134b3ad148796cc6e1",
-      "sha256": "96375024c73d5e04ea062b3ad652a1673ef6323b52b0868c9b094f012a88d7a7",
-      "version": 80,
+      "sha256": "1051b7e7bbc1c97490fb5220428bcc34e604364b96212d47c1adaaf343ed2327",
+      "version": 88,
       "signer": "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
     },
     {
@@ -137,8 +137,8 @@
       "role": "product",
       "package": "org.ct1105.tvsettings.diet",
       "original": "fc03960e21aac65bd6efafeaa24d9f2fe8d8fc163a92bba37090295396173605",
-      "sha256": "5c0d9fec4e8869c5141ad338f75cd7e9d7598d86e22ad8d2e51772b9ddc415f9",
-      "version": 19,
+      "sha256": "d37ca145afffb7f5fd4430c8e280304c356a78d624377883efa15120f8cd2033",
+      "version": 22,
       "signer": "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
     },
     {
@@ -155,8 +155,17 @@
       "role": "system_ext",
       "package": "org.ct1105.remotekeys.tv",
       "original": "6aefffa81096c12a72353bbf53519db72c8ad5007523ab45b1df356a734a0c28",
-      "sha256": "e81c579c6021e0a1aa53827279d843fa98bb7d352d67f2f12eee23049e9062d4",
-      "version": 33,
+      "sha256": "71c043e7ea9353ac6571c007202a2e78b5c44b9a3f0386f872cccfd05d6ff732",
+      "version": 38,
+      "signer": "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
+    },
+    {
+      "path": "/system_ext/priv-app/TvSettingsTwoPanel/TvSettingsTwoPanel.apk",
+      "role": "system_ext",
+      "package": "com.android.tv.settings",
+      "original": "1099bf3dc1bdf6e43edf83e5b321e68d25635bbf3f82295a1032c6172088c578",
+      "sha256": "6361653d1c101d2e5cb9adac567cd29b7c9430d420a856afc44ab64601e0709b",
+      "version": 1,
       "signer": "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
     }
   ]

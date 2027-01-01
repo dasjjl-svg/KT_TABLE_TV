@@ -2,8 +2,6 @@ package org.ct1105.remotekeys.tv;
 
 import static org.ct1105.remotekeys.tv.QuickPolicy.*;
 
-import android.app.NotificationManager;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
@@ -13,12 +11,14 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.net.wifi.SupplicantState;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.os.UserManager;
 import android.provider.Settings;
-import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.SparseLongArray;
 import android.view.Gravity;
@@ -26,13 +26,14 @@ import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /** A non-focusable accessibility window. The underlying media app keeps its task and focus. */
 final class QuickPanel {
     private static final int STREAM = AudioManager.STREAM_MUSIC;
-    private static final int PAGE_SIZE = 6;
+    private static final String HOME = RemoteKeysService.HOME;
+    private static final Uri PREVIEW = Uri.parse("content://" + HOME + ".settingspreview");
+    private static final String SOUND_MODE = "SOUND_MODE", PICTURE_MODE = "PICTURE_MODE";
     private final RemoteKeysService service;
     private final WindowManager windows;
     private final AudioManager audio;
@@ -41,12 +42,8 @@ final class QuickPanel {
     private final SparseLongArray consumed = new SparseLongArray();
     private final Runnable dismiss = this::hide;
     private final Runnable tick = this::update;
-    private final Runnable reload = this::readNotifications;
-    private final ArrayList<QuickSurface.Notice> notices = new ArrayList<>();
     private QuickSurface view;
     private long lastStep;
-    private boolean permission;
-    private boolean connected;
 
     QuickPanel(RemoteKeysService service, Handler main) {
         this.service = service;
@@ -75,17 +72,13 @@ final class QuickPanel {
             lp.y = area.top;
             lp.windowAnimations = 0;
             lp.setTitle("RemoteKeysQuickPanel");
-            view = new QuickSurface(service, policy, notices);
-            readNotifications();
+            view = new QuickSurface(service, policy);
             update();
             if (view == null) return;
             windows.addView(view, lp);
             view.setTranslationY(lp.height * .045f);
             view.animate().translationY(0f).setDuration(185).setInterpolator(new DecelerateInterpolator()).start();
-            QuickNotifications.onChange = () -> {
-                main.removeCallbacks(reload);
-                main.postDelayed(reload, 180);
-            };
+            readModes(view);
             keepOpen();
         } catch (RuntimeException unavailable) {
             Log.w("RemoteKeysTV", "Cannot show quick panel", unavailable);
@@ -94,11 +87,8 @@ final class QuickPanel {
     }
 
     void hide() {
-        QuickNotifications.onChange = null;
         main.removeCallbacks(dismiss);
         main.removeCallbacks(tick);
-        main.removeCallbacks(reload);
-        notices.clear();
         QuickSurface old = view;
         view = null;
         if (old == null) return;
@@ -132,7 +122,7 @@ final class QuickPanel {
             view.volume = audio.getStreamVolume(STREAM);
             view.maxVolume = Math.max(1, audio.getStreamMaxVolume(STREAM));
             view.muted = audio.isStreamMute(STREAM);
-            view.wifi = wifi();
+            updateWifi();
             view.bluetooth = bluetooth();
             view.invalidate();
             main.postDelayed(tick, 1800);
@@ -142,17 +132,31 @@ final class QuickPanel {
         }
     }
 
-    private String wifi() {
+    @SuppressWarnings("deprecation")
+    private void updateWifi() {
+        view.rssi = 0;
         try {
             WifiManager wifi = service.getSystemService(WifiManager.class);
-            if (wifi == null) return "사용 불가";
-            if (!wifi.isWifiEnabled()) return "꺼짐";
+            if (wifi == null || !wifi.isWifiEnabled()) {
+                view.wifi = wifi == null ? "사용 불가" : "꺼짐";
+                return;
+            }
             ConnectivityManager cm = service.getSystemService(ConnectivityManager.class);
             Network network = cm.getActiveNetwork();
             NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
-            return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "연결됨" : "켜짐";
+            boolean active = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+            WifiInfo info = active && caps.getTransportInfo() instanceof WifiInfo
+                    ? (WifiInfo) caps.getTransportInfo() : null;
+            // The table TV may have Ethernet as its default route while Wi-Fi is associated.
+            if (info == null) info = wifi.getConnectionInfo();
+            boolean linked = info != null && info.getSupplicantState() == SupplicantState.COMPLETED;
+            view.wifi = active || linked ? "연결됨" : "연결 안 됨";
+            if (active || linked) {
+                view.rssi = info == null ? 0 : info.getRssi();
+                if (active && signalBars(view.rssi) == 0) view.rssi = caps.getSignalStrength();
+            }
         } catch (RuntimeException unavailable) {
-            return "상태 확인 불가";
+            view.wifi = "상태 확인 불가";
         }
     }
 
@@ -167,47 +171,38 @@ final class QuickPanel {
         }
     }
 
-    private void readNotifications() {
-        if (view == null) return;
-        notices.clear();
-        permission = false;
-        connected = false;
-        try {
-            NotificationManager nm = service.getSystemService(NotificationManager.class);
-            permission = nm.isNotificationListenerAccessGranted(new ComponentName(service, QuickNotifications.class));
-            List<QuickNotifications.Item> items = permission ? QuickNotifications.active() : null;
-            connected = items != null;
-            PackageManager pm = service.getPackageManager();
-            if (items != null) {
-                for (QuickNotifications.Item item : items) {
-                    String label = "앱 알림";
-                    try {
-                        label = pm.getApplicationLabel(pm.getApplicationInfo(item.app, 0)).toString();
-                    } catch (PackageManager.NameNotFoundException ignored) {}
-                    String format = DateFormat.format("yyyyMMdd", item.posted)
-                            .equals(DateFormat.format("yyyyMMdd", System.currentTimeMillis())) ? "HH:mm" : "M/d HH:mm";
-                    notices.add(new QuickSurface.Notice(label, DateFormat.format(format, item.posted).toString()));
-                }
-            }
-        } catch (RuntimeException unavailable) {
-            notices.clear();
-            connected = false;
-        }
-        if (!permission || !connected) view.details = false;
-        view.noticeStatus = !permission ? "알림 접근 허용" : !connected ? "알림 연결 확인" : "모두 보기";
-        view.noticeHint = !permission ? "허용하면 앱 이름과 시각만 표시합니다."
-                : !connected ? "알림 접근 설정을 확인하세요." : "새 알림이 없습니다.";
-        view.page = Math.min(view.page, maxPage());
-        view.invalidate();
+    // Use the same read-only snapshots as TvSettings. A slow response must not update a reopened panel.
+    private void readModes(QuickSurface target) {
+        CompletableFuture.runAsync(() -> {
+            String sound = selectedMode(SOUND_MODE, "음향 모드");
+            String picture = selectedMode(PICTURE_MODE, "화질 모드");
+            main.post(() -> {
+                if (view != target) return;
+                target.sound = sound;
+                target.picture = picture;
+                target.invalidate();
+            });
+        });
     }
 
-    private int maxPage() { return Math.max(0, (notices.size() - 1) / PAGE_SIZE); }
+    private String selectedMode(String action, String fallback) {
+        try {
+            Bundle result = service.getContentResolver().call(PREVIEW, "preview", action, null);
+            if (result != null) {
+                String[] labels = result.getStringArray("labels");
+                int selected = result.getInt("selected", -1);
+                if (labels != null && selected >= 0 && selected < labels.length
+                        && labels[selected] != null) return labels[selected];
+            }
+        } catch (RuntimeException unavailable) {
+            // An older HomePanel can still provide the editor without the preview provider.
+        }
+        return fallback;
+    }
 
     private void move(int key) {
         int step = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
-        if (view.details) {
-            view.page = Math.max(0, Math.min(maxPage(), view.page + step));
-        } else if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+        if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
             policy.vertical(step);
         } else if (policy.focus == BRIGHTNESS) {
             adjustBrightness(step);
@@ -252,15 +247,6 @@ final class QuickPanel {
     }
 
     private void accept() {
-        if (view.details || policy.focus == NOTICES) {
-            if (view.details || !permission || !connected) {
-                open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            } else {
-                view.details = true;
-                view.page = 0;
-            }
-            return;
-        }
         switch (policy.focus) {
             case SETTINGS: service.openSettings(); break;
             case CLOSE: hide(); break;
@@ -268,6 +254,14 @@ final class QuickPanel {
             case BLUETOOTH:
                 // Both rows are on the same page in the two-panel TV Settings overlay.
                 open(new Intent(Settings.ACTION_WIFI_SETTINGS));
+                break;
+            case SOUND:
+            case PICTURE:
+                String action = policy.focus == SOUND ? SOUND_MODE : PICTURE_MODE;
+                // Isolate the translucent editor from the singleTask launcher and the playing app.
+                open(new Intent(HOME + ".action." + action)
+                        .setClassName(HOME, HOME + ".HomeSettingsActivity")
+                        .addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
                 break;
             case BRIGHTNESS:
                 if (!Settings.System.canWrite(service)) {
@@ -319,10 +313,8 @@ final class QuickPanel {
         lastStep = now;
         keepOpen();
         view.feedback = null;
-        if (back) {
-            if (view.details) view.details = false;
-            else hide();
-        } else if (enter) accept();
+        if (back) hide();
+        else if (enter) accept();
         else move(key);
         if (view != null) view.invalidate();
         return true;

@@ -133,7 +133,7 @@ class PanelInstall(unittest.TestCase):
         if not manifest.is_file():
             self.skipTest('local release manifest unavailable')
         info = json.loads(manifest.read_text())
-        if info.get('version') == '1.1.6':
+        if info.get('version') == '1.1.7':
             roles = HERE.parent / 'roles'
             self.assertEqual(info, json.loads((roles / 'layout.json').read_text()))
             table = json.loads((manifest.parent / 'catalog.json').read_text())

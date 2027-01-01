@@ -101,6 +101,74 @@ public final class Checks {
         }
     }
 
+    private KeyEvent cabinet(int key, int scan) {
+        KeyEvent event = new KeyEvent(key, SystemClock.uptimeMillis());
+        event.device = 4;
+        event.scan = scan;
+        return event;
+    }
+
+    private void cabinetLevels(int key, int scan, int step) {
+        KeyEvent event = cabinet(key, scan);
+        assert !new CabinetKeys(service, clock).key(event);
+        int feedback = VolumeHud.changes;
+        assert volume.key(event) && volume.key(event);
+        clock.advance(1500);
+        assert audio.calls == 1 && audio.level == 10 + step && clock.idle();
+        event.count = 1;
+        event.flags = FLAG_FALLBACK;
+        assert !volume.key(event) && audio.calls == 1;
+        event.flags = 0;
+        assert volume.key(event) && volume.key(event);
+        assert audio.calls == 2 && audio.level == 10 + 2 * step;
+        assert VolumeHud.changes == feedback + 2;
+        release(event);
+        event.action = ACTION_DOWN;
+        event.count = 2;
+        assert !volume.key(event) && audio.calls == 2;
+
+        event = cabinet(key, scan);
+        assert volume.key(event);
+        event.canceled = true;
+        assert volume.key(event);
+        clock.advance(1500);
+        assert audio.calls == 3 && clock.idle();
+    }
+
+    private void cabinetFilter() {
+        KeyEvent event = cabinet(KEYCODE_VOLUME_UP, 115);
+        for (int id : new int[]{-1, 5, 6, 7, 8, 9, 10}) {
+            event.device = id;
+            assert !volume.key(event);
+        }
+        event.device = 4;
+        event.flags = FLAG_VIRTUAL_HARD_KEY;
+        assert !volume.key(event);
+        assert !volume.key(cabinet(KEYCODE_VOLUME_MUTE, 113));
+        assert !volume.key(cabinet(KEYCODE_VOLUME_UP, 114));
+        assert !volume.key(cabinet(KEYCODE_VOLUME_DOWN, 115));
+        for (int scan : new int[]{116, 237, 241, 248})
+            assert !volume.key(cabinet(KEYCODE_VOLUME_UP, scan));
+        event.flags = 0;
+        service.unlocked = false;
+        assert !volume.key(event);
+        service.unlocked = true;
+        audio.fixed = true;
+        assert !volume.key(event);
+        audio.fixed = false;
+        event.action = ACTION_UP;
+        assert !volume.key(event) && audio.calls == 0;
+
+        // An IR timer cannot keep changing the stream across a cabinet press.
+        KeyEvent ir = press(KEYCODE_VOLUME_DOWN);
+        event = cabinet(KEYCODE_VOLUME_UP, 115);
+        assert volume.key(event);
+        release(ir);
+        release(event);
+        clock.advance(1500);
+        assert clock.idle() && audio.level == 10 && audio.calls == 2;
+    }
+
     private void expand(String pkg, boolean switchTask, boolean click) {
         WindowOrganizer.change = null;
         ActivityTaskManager manager = ActivityTaskManager.getInstance();
@@ -129,12 +197,36 @@ public final class Checks {
         clock.advance(4000);
         assert clock.idle() && !panel.selecting();
         WindowContainerTransaction change = WindowOrganizer.change;
-        if (NetflixNavigationPolicy.APP.equals(pkg)) {
+        if (MobileNavigationPolicy.NETFLIX.equals(pkg) || MobileNavigationPolicy.COUPANG.equals(pkg)) {
             assert change == null && top.mode == 5;
         } else {
             assert change != null && change.token == top.token;
             assert change.mode == 1 && change.bounds.isEmpty();
         }
+    }
+
+    private void fitCoupang(boolean mini) {
+        String pkg = MobileNavigationPolicy.COUPANG;
+        WindowOrganizer.change = null;
+        RunningTaskInfo top = service.am.top;
+        top.baseActivity = top.topActivity = new ComponentName(pkg, "MainActivity");
+        PanelWindow panel = new PanelWindow(service, clock);
+        android.graphics.Rect original = top.frame;
+        if (mini) panel.onReceive(null, new Intent(pkg));
+        assert !panel.fitMobile(top); // Already landscape.
+        top.frame = new android.graphics.Rect(0, 0, 490, 960);
+        top.displayId = 1;
+        assert !panel.fitMobile(top);
+        top.displayId = 0;
+        top.baseActivity = new ComponentName(MobileNavigationPolicy.NETFLIX, "Player");
+        assert !panel.fitMobile(top);
+        top.baseActivity = top.topActivity = new ComponentName(pkg + ".tv", "MainActivity");
+        assert !panel.fitMobile(top);
+        top.baseActivity = top.topActivity = new ComponentName(pkg, "MainActivity");
+        assert panel.fitMobile(top);
+        WindowContainerTransaction change = WindowOrganizer.change;
+        assert change.mode == 5 && change.token == top.token;
+        assert change.bounds.equals(mini ? original : service.wm.getBounds());
     }
 
     private void pendingExpansion() {
@@ -162,9 +254,18 @@ public final class Checks {
         new Checks().levels(KEYCODE_VOLUME_UP, 1);
         new Checks().cancel();
         System.out.println("PASS IR tap, hold, native repeat, release, reversal, mute and cancellation");
+        new Checks().cabinetLevels(KEYCODE_VOLUME_UP, 115, 1);
+        new Checks().cabinetLevels(KEYCODE_VOLUME_DOWN, 114, -1);
+        new Checks().cabinetFilter();
+        System.out.println("PASS ct1105-keys taps, HUD, repeats, release, identity, Android fallback and IR handoff");
         new Checks().expand("org.ct1105.homebrowser.tv", false, false);
         new Checks().expand("org.smarttube.stable", false, true);
-        new Checks().expand(NetflixNavigationPolicy.APP, false, false);
+        new Checks().expand(MobileNavigationPolicy.NETFLIX, false, false);
+        new Checks().expand(MobileNavigationPolicy.COUPANG, false, false);
+        new Checks().expand(MobileNavigationPolicy.COUPANG, false, true);
+        new Checks().fitCoupang(true);
+        new Checks().fitCoupang(false);
+        System.out.println("PASS Coupang expansion, portrait correction for full/mini and task ownership");
         new Checks().expand("net.laftel.tvapp.gts", true, true);
         new Checks().pendingExpansion();
         System.out.println("PASS surface resize before fullscreen, Netflix bounds, timeout and task switch");

@@ -9,10 +9,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 
 import static android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.*;
-import static org.ct1105.remotekeys.tv.NetflixNavigationPolicy.*;
+import static org.ct1105.remotekeys.tv.MobileNavigationPolicy.*;
 
 /** One input snapshot. Never keep nodes across events or read text/content descriptions. */
-final class NetflixTargets {
+final class MobileTargets {
     static final class Item {
         private static final String PROFILE = "promo_profile_gate_profile";
         final AccessibilityNodeInfo node;
@@ -26,9 +26,10 @@ final class NetflixTargets {
         boolean isProfile() {
             // Compose may expose a bare test tag or a package-qualified view ID.
             // Add/edit have separate IDs. Never match profile names or coordinates.
+            if (!NETFLIX.equals(node.getPackageName())) return false;
             String id = node.getViewIdResourceName();
             return node.isClickable() && !node.isEditable()
-                    && (PROFILE.equals(id) || (APP + ":id/" + PROFILE).equals(id));
+                    && (PROFILE.equals(id) || (NETFLIX + ":id/" + PROFILE).equals(id));
         }
     }
 
@@ -37,7 +38,7 @@ final class NetflixTargets {
     private final Rect viewport;
     private Item focused;
 
-    NetflixTargets(AccessibilityNodeInfo root, Rect viewport) {
+    MobileTargets(String pkg, AccessibilityNodeInfo root, Rect viewport) {
         this.viewport = viewport;
         // Remote callbacks are synchronous. Bound both tree traversal and binder work.
         long until = SystemClock.uptimeMillis() + 105;
@@ -47,7 +48,8 @@ final class NetflixTargets {
         int added = 1;
         while (!queue.isEmpty() && SystemClock.uptimeMillis() < until) {
             AccessibilityNodeInfo n = queue.remove();
-            if (!APP.equals(n.getPackageName()) || n.isPassword()) continue;
+            if (!pkg.equals(n.getPackageName()) || n.getWindowId() != root.getWindowId()
+                    || n.isPassword()) continue;
             Rect rect = new Rect();
             n.getBoundsInScreen(rect);
             if (n.isVisibleToUser() && n.isEnabled() && rect.intersect(viewport)) {

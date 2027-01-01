@@ -167,7 +167,7 @@ public final class AFactoryModeMainActivity extends Activity {
         overlay.addView(content, new ScrollView.LayoutParams(-1, -2));
         TextView title = new TextView(this);
         title.setText(PanelBuildConfig.STANDALONE_EXTRACTOR
-                ? "KT 테이블 TV · Live-USB 순정 부트파일 추출기" : "홈 패널");
+                ? "KT 테이블 TV · USB 설치 도우미 v1.1.7" : "홈 패널");
         title.setTextColor(Color.WHITE); title.setTextSize(30);
         content.addView(title);
         message = new TextView(this);
@@ -189,8 +189,8 @@ public final class AFactoryModeMainActivity extends Activity {
             });
             root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
             setContentView(root);
-            showMessage("LineageOS 23.2 (Android 16 TV) Live-USB 제작에 필요한 본인 기기 순정 부트파일을 추출합니다.\n"
-                    + "내장 플래시는 읽기만 하며 단 1바이트도 수정하지 않습니다.\n\n"
+            showMessage("지원 모델  CT1105-SB · CT1105-LW · CT1105 (구형 KT 소프트웨어)\n"
+                    + "②는 순정 부트파일을 읽어 USB에 저장합니다. ③은 본체의 부팅 설정을 변경합니다.\n\n"
                     + "1) 처음이라면 ①번을 눌러 '개발자 옵션'과 'USB 디버깅'을 켜고 뒤로 돌아오세요.\n"
                     + "2) ②번을 누르면 약 1분 뒤 현재 꽂힌 USB(CT1105_STOCK_INPUTS 폴더)에 자동 저장됩니다.\n"
                     + "3) USB에 설치 묶음(ct1105.img, ct1105 폴더)이 있으면 ③번으로 설치를 시작할 수 있습니다. "

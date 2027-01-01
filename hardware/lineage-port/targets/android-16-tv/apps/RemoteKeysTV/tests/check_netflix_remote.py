@@ -8,6 +8,8 @@ sources = Path(__file__).resolve().parents[1] / "src/org/ct1105/remotekeys/tv"
 service = ET.parse(Path(__file__).resolve().parents[1] / "res/xml/remote_keys.xml").getroot()
 flags = service.attrib["{http://schemas.android.com/apk/res/android}accessibilityFlags"].split("|")
 assert {"flagRequestFilterKeyEvents", "flagReportViewIds"}.issubset(flags)
+packages = service.attrib["{http://schemas.android.com/apk/res/android}packageNames"].split(",")
+assert {"com.netflix.mediaclient", "com.coupang.mobile.play"}.issubset(packages)
 jdk = Path('/opt/homebrew/opt/openjdk/bin')
 pkg = 'org.ct1105.remotekeys.tv'
 classes = {
@@ -98,9 +100,11 @@ classes = {
 ''',
 'android.view.accessibility.AccessibilityEvent': '''
     public static final int TYPE_WINDOW_STATE_CHANGED=32;
-    public int getEventType(){return 2048;}
+    public int type=2048;
+    public int getEventType(){return type;}
     public int getWindowId(){return 7;}
-    public String getPackageName(){return "com.netflix.mediaclient";}
+    public String pkg="com.netflix.mediaclient";
+    public String getPackageName(){return pkg;}
 ''',
 'android.view.accessibility.AccessibilityNodeInfo': '''
     public static final int FLAG_PREFETCH_DESCENDANTS_HYBRID=1,FOCUS_INPUT=2,ACTION_CLICK=16,
@@ -113,7 +117,7 @@ classes = {
     public String pkg="com.netflix.mediaclient";
     public int window=7, clicks=0,scrolls=0;
     public boolean clickable=true,scrollable=false,password=false,editable=false;
-    public boolean focused,hidden,disabled;
+    public boolean focused,hidden,disabled,declineClick;
     public String viewId;
     public android.graphics.Rect rect;
     public AccessibilityNodeInfo input;
@@ -135,7 +139,7 @@ classes = {
     public void getBoundsInScreen(android.graphics.Rect r){r.set(rect);}
     public int getWindowId(){return window;}
     public AccessibilityNodeInfo findFocus(int f){return input;}
-    public boolean performAction(int act){if(act==ACTION_CLICK){clicks++;return true;}scrolls++;return scrollable;}
+    public boolean performAction(int act){if(act==ACTION_CLICK){clicks++;return !declineClick;}scrolls++;return scrollable;}
 ''',
 'android.accessibilityservice.GestureDescription': '''
     public int x,y;
@@ -160,7 +164,8 @@ pkg+'.RemoteKeysService': '''
     boolean isUnlocked(){return !locked;}
     boolean keyboardOpen(){return ime;}
     boolean navigationBlocked(){return blocked;}
-    boolean fitNetflix(android.app.ActivityManager.RunningTaskInfo t){return false;}
+    int fits;
+    boolean fitMobile(android.app.ActivityManager.RunningTaskInfo t){fits++;return true;}
     <T> T getSystemService(Class<T> c){return c.cast(c.isInstance(am)?am:new android.view.WindowManager());}
     android.view.accessibility.AccessibilityNodeInfo getRootInActiveWindow(int mode){return root;}
     void musicHint(String m){}
@@ -194,7 +199,7 @@ import static android.view.KeyEvent.*;
 class PlaybackSimulation {
     final Handler h=new Handler();
     final RemoteKeysService s=new RemoteKeysService();
-    final NetflixNavigator nav=new NetflixNavigator(s,h);
+    final MobileNavigator nav=new MobileNavigator(s,h);
     final AccessibilityNodeInfo root=s.root;
     final AccessibilityNodeInfo a=new AccessibilityNodeInfo(510,250,180,270);
     final AccessibilityNodeInfo b=new AccessibilityNodeInfo(705,250,180,270);
@@ -339,11 +344,91 @@ class PlaybackSimulation {
         assert up(k,700)&&s.taps==0&&a.clicks==0&&MusicFocusRing.selected.width()==4;
         assert tap(KEYCODE_BACK)&&MusicFocusRing.selected==null;
     }
+    void coupang(boolean panel) {
+        String pkg="com.coupang.mobile.play";
+        s.am.t.pkg=root.pkg=a.pkg=b.pkg=pkg;
+        s.am.t.name="com.coupang.mobile.video.features.main.MainActivity";
+        root.rect=panel ? new android.graphics.Rect(472,262,1880,1054)
+                        : new android.graphics.Rect(0,0,1920,1080);
+        root.clickable=false;
+        // Synthetic grid. Deliberately put foreign and password nodes first.
+        AccessibilityNodeInfo foreign=new AccessibilityNodeInfo(480,270,120,48);
+        AccessibilityNodeInfo otherWindow=new AccessibilityNodeInfo(640,270,120,48);
+        otherWindow.pkg=pkg;otherWindow.window++;
+        AccessibilityNodeInfo pin=new AccessibilityNodeInfo(480,330,120,48);
+        pin.pkg=pkg;pin.password=true;
+        AccessibilityNodeInfo c=new AccessibilityNodeInfo(705,720,180,200);
+        c.pkg=pkg;
+        root.children.add(foreign);root.children.add(otherWindow);root.children.add(pin);
+        a.rect=new android.graphics.Rect(510,400,690,670);
+        b.rect=new android.graphics.Rect(705,400,885,670);
+        root.children.add(a);root.children.add(b);root.children.add(c);
+        assert tap(KEYCODE_DPAD_RIGHT)&&MusicFocusRing.selected.equals(a.rect);
+        assert tap(KEYCODE_DPAD_RIGHT)&&MusicFocusRing.selected.equals(b.rect);
+        assert tap(KEYCODE_DPAD_DOWN)&&MusicFocusRing.selected.equals(c.rect);
+        assert tap(KEYCODE_DPAD_UP)&&MusicFocusRing.selected.equals(b.rect);
+        assert tap(KEYCODE_DPAD_CENTER)&&b.clicks==1&&a.clicks==0&&c.clicks==0;
+        assert tap(KEYCODE_DPAD_LEFT);
+        assert tap(KEYCODE_DPAD_RIGHT);
+        root.scrollable=true;
+        root.actions.add(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT);
+        assert tap(KEYCODE_DPAD_RIGHT)&&root.scrolls==1;
+        AccessibilityEvent changed=new AccessibilityEvent();changed.pkg=pkg;
+        nav.event(changed);h.advance(360);
+        assert MusicFocusRing.selected.equals(b.rect);
+        // Even recycled task/window numbers cannot transfer a press across apps.
+        KeyEvent held=down(KEYCODE_DPAD_CENTER);assert nav.key(held);
+        root.pkg=s.am.t.pkg="com.netflix.mediaclient";
+        assert up(held,50)&&b.clicks==1&&s.taps==0;
+        root.pkg=pkg;
+        assert !tap(KEYCODE_DPAD_CENTER);
+        s.am.t.pkg=pkg;
+        s.ime=true;assert !tap(KEYCODE_DPAD_DOWN);s.ime=false;
+        root.input=pin;assert !tap(KEYCODE_DPAD_RIGHT);root.input=null;
+        s.blocked=true;assert !tap(KEYCODE_DPAD_RIGHT);s.blocked=false;
+        s.locked=true;assert !tap(KEYCODE_DPAD_CENTER);s.locked=false;
+        s.am.t.name="com.coupang.mobile.video.features.profile.ProfileActivity";
+        a.focused=true;a.viewId=PROFILE;
+        assert tap(KEYCODE_DPAD_CENTER)&&a.clicks==0&&s.taps==0;
+        assert tap(KEYCODE_DPAD_CENTER)&&a.clicks==1&&s.taps==0;
+        s.am.t.name="com.coupang.mobile.video.features.player.CouplayPlayerActivity";
+        NetflixPlayback.supported=true;
+        int calls=NetflixPlayback.calls;
+        assert !nav.miniMedia(KEYCODE_MEDIA_REWIND);
+        assert !tap(KEYCODE_MEDIA_PLAY_PAUSE);
+        assert tap(KEYCODE_DPAD_RIGHT)&&tap(KEYCODE_DPAD_CENTER)&&a.clicks==2;
+        assert NetflixPlayback.calls==calls;
+        held=down(KEYCODE_DPAD_CENTER);assert nav.key(held);
+        assert up(held,710)&&s.taps==0;
+        assert tap(KEYCODE_DPAD_RIGHT)&&tap(KEYCODE_DPAD_CENTER)&&s.taps==1;
+        assert s.tapX>root.rect.centerX()&&s.tapY==root.rect.centerY();
+        assert tap(KEYCODE_BACK)&&MusicFocusRing.selected==null;
+        assert foreign.clicks==0&&otherWindow.clicks==0&&pin.clicks==0;
+        a.declineClick=true;
+        assert tap(KEYCODE_DPAD_RIGHT)&&tap(KEYCODE_DPAD_CENTER);
+        assert a.clicks==3&&s.taps==2&&s.tapX==a.rect.centerX()&&s.tapY==a.rect.centerY();
+        changed.type=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        nav.event(changed);
+        s.am.t.pkg="com.netflix.mediaclient";
+        h.advance(160);
+        assert s.fits==0;
+        s.am.t.pkg=pkg;
+        nav.event(changed);
+        h.advance(160);
+        assert s.fits==1;
+        root.children.clear();
+        assert tap(KEYCODE_DPAD_DOWN)&&MusicFocusRing.selected.width()==4;
+        assert tap(KEYCODE_BACK)&&!tap(KEYCODE_BACK);
+        nav.clear();
+    }
     public static void main(String[] args){
         new PlaybackSimulation().run();
         new PlaybackSimulation().profiles(false);
         new PlaybackSimulation().profiles(true);
         new PlaybackSimulation().staleProfiles();
+        new PlaybackSimulation().coupang(false);
+        new PlaybackSimulation().coupang(true);
+        System.out.println("PASS Coupang simulated panel/full: grid, click, tap fallback, scroll, pointer, deferred resize, app switch, IME, lock, PIN and Netflix transport isolation");
         System.out.println("Offline profile gates passed: full and panel, one tap, native focus, second profile, add/edit exclusions, guards, hold.");
     }
 }
@@ -354,6 +439,6 @@ with tempfile.TemporaryDirectory() as target:
         namespace, name=fqcn.rsplit('.',1)
         (t/(name+'.java')).write_text('package '+namespace+'; import java.util.*; public class '+name+'{'+body+'}')
     (t/'PlaybackSimulation.java').write_text(test)
-    production = [sources/(n+'.java') for n in ('NetflixNavigationPolicy','NetflixNavigator','NetflixTargets')]
+    production = [sources/(n+'.java') for n in ('MobileNavigationPolicy','MobileNavigator','MobileTargets')]
     subprocess.run([jdk/'javac','-Xlint:-options','--release','8','-encoding','UTF-8','-d',t,*t.glob('*.java'),*production],check=True)
     subprocess.run([jdk/'java','-ea','-cp',t,pkg+'.PlaybackSimulation'],check=True)

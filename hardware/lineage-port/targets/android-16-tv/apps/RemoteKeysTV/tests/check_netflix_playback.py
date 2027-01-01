@@ -789,5 +789,5 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([JDK / 'javac', '-Xlint:-options', '--release', '8', '-encoding', 'UTF-8',
                     '-d', out, *out.glob('*.java'), SOURCE / 'NetflixPlayback.java',
                     SOURCE / 'NetflixTransport.java', SOURCE / 'MiniPlayback.java',
-                    SOURCE / 'RemotePolicy.java', SOURCE / 'NetflixNavigationPolicy.java'], check=True)
+                    SOURCE / 'RemotePolicy.java', SOURCE / 'MobileNavigationPolicy.java'], check=True)
     subprocess.run([JDK / 'java', '-ea', '-cp', out, PACKAGE + '.PlaybackTest'], check=True)

@@ -8,6 +8,9 @@ import java.util.Set;
 final class QuickSlots {
     static final String PREF = "quick_slot_apps";
     static final String HIDDEN_PREF = "hidden_apps";
+    static final String COUPANG_PACKAGE = "com.coupang.mobile.play";
+    static final String COUPANG = "pkg:" + COUPANG_PACKAGE;
+    static final String COUPANG_PLACED = "coupang_shortcut_placed";
     static final int MAX = 12;
     private static final int DEFAULTS = GenieCommandPolicy.TILE_LABELS.length;
     private static final String EMPTY = "-";
@@ -106,6 +109,27 @@ final class QuickSlots {
     int position(int[] order, String key) {
         for (int i = 0; i < order.length; i++) if (get(order[i]).equals(key)) return i;
         return -1;
+    }
+
+    // One-time assignment. Keep all existing slot IDs, including hidden apps and
+    // moved shortcuts. A user who later removes or moves the app owns that choice.
+    String placeCoupang(String previous) {
+        int[] all = GenieCommandPolicy.androidTvTileOrder(true);
+        int[] bound = visible(all);
+        if (position(bound, COUPANG) < 0) {
+            if (add(bound, COUPANG) < 0) return null;
+            bound = visible(all);
+        }
+        int[] order = GenieCommandPolicy.restoreTileOrder(bound, previous);
+        int from = position(order, COUPANG);
+        int netflix = position(order, tile(GenieCommandPolicy.NETFLIX));
+        int chzzk = position(order, tile(2));
+        if (netflix >= 0) {
+            GenieCommandPolicy.moveTile(order, from, netflix + (from < netflix ? 0 : 1));
+        } else if (chzzk >= 0) {
+            GenieCommandPolicy.moveTile(order, from, chzzk - (from < chzzk ? 1 : 0));
+        }
+        return GenieCommandPolicy.saveTileOrder(order);
     }
 
     int add(int[] order, String key) {

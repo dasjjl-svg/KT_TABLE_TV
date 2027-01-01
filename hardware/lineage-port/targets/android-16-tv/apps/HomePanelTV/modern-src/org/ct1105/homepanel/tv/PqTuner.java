@@ -22,10 +22,10 @@ final class PqTuner {
     };
 
     enum Preset {
-        STANDARD(0, "표준 (원본)"),
-        CLEAR(1, "또렷한 화면 (HiPQ)"),
+        STANDARD(0, "표준"),
+        CLEAR(1, "또렷한 화면"),
         VIVID(2, "선명한 화면"),
-        CINEMA(3, "영화 · 부드럽게");
+        CINEMA(3, "부드러운 화면");
 
         final int code;
         final String label;

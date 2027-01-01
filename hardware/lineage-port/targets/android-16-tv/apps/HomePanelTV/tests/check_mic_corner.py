@@ -31,7 +31,9 @@ def check(dim):
     button = HOME[HOME.index("private ImageView headerButton("):HOME.index("private View settingsButton()")]
     zoom = float(re.search(r"styleButton\(button, KEY, 17, ([.\d]+)f\)", button)[1])
     assert "ImageView gear = headerButton(" in HOME
-    assert 'headerButton("앱 목록", grid, 4)' in HOME
+    assert 'headerButton("앱 목록", grid, 8)' in HOME
+    assert "grid.setTintList(focusText(WHITE))" in HOME
+    assert "new SettingsGear(focusText(WHITE)), 7)" in HOME
     assert width == 34
     assert dim["chip_icon_size"] == 0 and dim["chip_dot_size"] == 8
     for density in (1, 1.25, 1.5, 1.75, 2, 2.625, 3, 4):

@@ -1,6 +1,5 @@
 package androidx.preference;
 
-public class PreferenceScreen extends Preference {
-    public PreferenceScreen(android.content.Context context) { super(context, null); }
-    public boolean addPreference(Preference preference) { throw new AssertionError(); }
+public final class PreferenceScreen extends PreferenceGroup {
+    private PreferenceScreen(android.content.Context context) { super(context, null, 0); }
 }

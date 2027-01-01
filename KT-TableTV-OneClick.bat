@@ -3,6 +3,11 @@ chcp 65001 >nul
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+rem The three Lineage-* launchers pass their legacy Live-USB subcommands.
+if "%~1"=="" goto :installer
+if "%~1"=="--verify" goto :installer
+if "%~1"=="--changes" goto :installer
+if "%~1"=="selftest" goto :installer
 set "TAG=%CT1105_RELEASE_TAG%"
 if "%TAG%"=="" set "TAG=v0.33-liveusb"
 set "BASE=https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/%TAG%"
@@ -33,3 +38,7 @@ where python >nul 2>nul && (python -B scripts\lineage_oneclick.py %* & pause & e
 echo [!] 실행파일 다운로드에 실패했습니다. 인터넷 연결을 확인하거나 GitHub Releases에서 KT-TableTV-OneClick-Windows-x64.exe를 직접 받아 실행해 주세요.
 pause
 exit /b 1
+
+:installer
+powershell.exe -NoProfile -File "%~dp0KT-TableTV.ps1" %*
+exit /b %ERRORLEVEL%

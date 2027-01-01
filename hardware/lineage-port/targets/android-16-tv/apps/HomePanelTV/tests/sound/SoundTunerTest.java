@@ -480,6 +480,12 @@ public final class SoundTunerTest {
     }
 
     public static void main(String[] args) {
+        assert Mode.QBS_TV.label.equals("표준");
+        assert Mode.QBS_MUSIC.label.equals("음악");
+        assert Mode.VOICE.label.equals("보컬 강화");
+        assert Mode.BASS.label.equals("저음 강화");
+        assert Mode.NIGHT.label.equals("야간 모드");
+        assert Mode.CUSTOM.label.equals("사용자 조절");
         new SoundTunerTest().preinitializedDsp();
         new SoundTunerTest().detectDspAfterFallback();
         new SoundTunerTest().inaccessibleOrInactiveDsp();

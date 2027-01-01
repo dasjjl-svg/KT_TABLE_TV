@@ -1,14 +1,20 @@
 package org.ct1105.remotekeys.tv;
 
 /** Screen-space navigation. No labels, text, artwork or app objects are retained. */
-final class NetflixNavigationPolicy {
-    static final String APP = "com.netflix.mediaclient";
+final class MobileNavigationPolicy {
+    static final String NETFLIX = "com.netflix.mediaclient";
+    static final String COUPANG = "com.coupang.mobile.play";
+
+    static boolean supported(CharSequence pkg) {
+        return pkg != null && (NETFLIX.contentEquals(pkg) || COUPANG.contentEquals(pkg));
+    }
+
     static final int LEFT = 1, RIGHT = 2, UP = 3, DOWN = 4;
     static final int HOLD_MS = 580;
     static final int REPEAT_MS = 115;
 
     static boolean accepts(String task, String root, boolean unlocked, boolean ime, boolean menu) {
-        return APP.equals(task) && APP.equals(root) && unlocked && !ime && !menu;
+        return supported(task) && task.equals(root) && unlocked && !ime && !menu;
     }
 
     static boolean horizontal(int direction) { return direction == LEFT || direction == RIGHT; }
@@ -45,5 +51,5 @@ final class NetflixNavigationPolicy {
         return mode == 1 || (mode == 5 && height >= width);
     }
 
-    private NetflixNavigationPolicy() {}
+    private MobileNavigationPolicy() {}
 }

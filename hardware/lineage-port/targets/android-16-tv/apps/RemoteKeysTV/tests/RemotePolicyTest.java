@@ -59,6 +59,16 @@ public final class RemotePolicyTest {
 
     private static void quickControls() {
         QuickPolicy q = new QuickPolicy();
+        String home = "org.ct1105.homepanel.tv";
+        assert QuickPolicy.isSettingsScreen("com.android.tv.settings", "com.android.tv.settings.MainSettings");
+        assert QuickPolicy.isSettingsScreen("com.android.tv.settings", "com.android.tv.settings.connectivity.NetworkActivity");
+        assert QuickPolicy.isSettingsScreen("com.android.settings", "com.android.settings.Settings");
+        assert QuickPolicy.isSettingsScreen(home, home + ".HomeSettingsActivity");
+        assert QuickPolicy.isSettingsScreen(home, home + ".SystemNoticeActivity");
+        assert !QuickPolicy.isSettingsScreen(home, home + ".HomeActivity");
+        assert !QuickPolicy.isSettingsScreen(home, home + ".AppListActivity");
+        assert !QuickPolicy.isSettingsScreen("other", "other.HomeSettingsActivity");
+        assert !QuickPolicy.isSettingsScreen(null, null);
         // One physical press produces a down, possibly many repeats, and an up.
         assert QuickPolicy.settingsPress(true, false, false) == QuickPolicy.OPEN_PANEL;
         assert QuickPolicy.settingsPress(false, false, true) == QuickPolicy.IGNORE;
@@ -89,24 +99,36 @@ public final class RemotePolicyTest {
         q.vertical(1);
         assert q.focus == QuickPolicy.BLUETOOTH;
         q.horizontal(1);
-        assert q.focus == QuickPolicy.NOTICES;
+        assert q.focus == QuickPolicy.SOUND;
         q.horizontal(1);
-        assert q.focus == QuickPolicy.NOTICES;
-        q.horizontal(-1);
-        assert q.focus == QuickPolicy.BLUETOOTH;
-        q.vertical(1);
-        assert q.focus == QuickPolicy.BRIGHTNESS;
-        q.horizontal(-1);
-        assert q.focus == QuickPolicy.BRIGHTNESS;
-        q.vertical(1);
-        assert q.focus == QuickPolicy.VOLUME;
-        q.vertical(1);
-        q.vertical(1);
-        assert q.focus == QuickPolicy.NOTICES;
-        for (int i = 0; i < 3; i++) q.vertical(-1);
-        assert q.focus == QuickPolicy.BLUETOOTH;
-        q.horizontal(-1);
+        assert q.focus == QuickPolicy.PICTURE;
+        q.horizontal(1);
+        assert q.focus == QuickPolicy.PICTURE;
+        for (int tile = QuickPolicy.PICTURE; tile >= QuickPolicy.WIFI; --tile) {
+            assert q.focus == tile;
+            q.vertical(-1);
+            assert q.focus == QuickPolicy.CLOSE || q.focus == QuickPolicy.SETTINGS;
+            q.vertical(1);
+            assert q.focus == tile;
+            q.vertical(1);
+            assert q.focus == QuickPolicy.BRIGHTNESS;
+            q.horizontal(-1);
+            assert q.focus == QuickPolicy.BRIGHTNESS;
+            q.vertical(1);
+            q.vertical(1);
+            q.horizontal(1);
+            assert q.focus == QuickPolicy.VOLUME;
+            q.vertical(-1);
+            q.vertical(-1);
+            assert q.focus == tile;
+            q.horizontal(-1);
+        }
         assert q.focus == QuickPolicy.WIFI;
+        for (int invalid : new int[]{Integer.MIN_VALUE, -127, 0, 1}) assert QuickPolicy.signalBars(invalid) == 0;
+        assert QuickPolicy.signalBars(-90) == 1 && QuickPolicy.signalBars(-78) == 1;
+        assert QuickPolicy.signalBars(-77) == 2 && QuickPolicy.signalBars(-67) == 2;
+        assert QuickPolicy.signalBars(-66) == 3 && QuickPolicy.signalBars(-56) == 3;
+        assert QuickPolicy.signalBars(-55) == 4 && QuickPolicy.signalBars(-42) == 4;
         assert QuickPolicy.pwm(-10) == 26 && QuickPolicy.pwm(999) == 255;
         assert QuickPolicy.percent(0) == 10 && QuickPolicy.percent(999) == 100;
         for (int i = 10; i <= 100; i += 10) assert QuickPolicy.percent(QuickPolicy.pwm(i)) == i;

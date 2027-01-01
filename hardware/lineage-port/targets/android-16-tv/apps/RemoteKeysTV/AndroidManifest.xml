@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.ct1105.remotekeys.tv" android:versionCode="33" android:versionName="1.32">
+    package="org.ct1105.remotekeys.tv" android:versionCode="38" android:versionName="1.37">
     <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.REAL_GET_TASKS" />
     <!-- Restore the window of a home-launched media app when it starts a separate task. -->
@@ -18,7 +18,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <queries>
+        <package android:name="org.ct1105.homepanel.tv" />
         <package android:name="com.netflix.mediaclient" />
+        <package android:name="com.coupang.mobile.play" />
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
     </queries>
@@ -27,11 +29,6 @@
                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/remote_keys" />
-        </service>
-        <service android:name=".QuickNotifications" android:exported="false"
-                 android:label="@string/notifications"
-                 android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
     </application>
 </manifest>

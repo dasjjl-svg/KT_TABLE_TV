@@ -89,6 +89,10 @@ pm() {
         for marker, pkg in [('114', 'remotekeys'), ('111', 'homebrowser'), ('111', 'voice')]:
             (self.root / f'data/system/ct1105-usb-{marker}-org.ct1105.{pkg}.tv').touch()
         (self.root / 'data/system/ct1105-usb-114-org.ct1105.tvsettings.diet').touch()
+        # All four new APKs must still be checked on a previously updated TV.
+        for package in (apps['home'], apps['remote'], 'org.ct1105.tvsettings.diet'):
+            (self.root / f'data/system/ct1105-usb-116-{package}').touch()
+        (self.root / 'data/system/ct1105-usb-114-com.android.tv.settings').touch()
         fail = self.root / 'fail-settings'
         fail.touch()
         self.run_sh(code)
@@ -98,6 +102,8 @@ pm() {
         self.run_sh(code)
         result = log.read_text().splitlines()
         self.assertCountEqual(result, set(apps.values()) - {apps['home']})
+        for package in (apps['home'], apps['remote'], 'org.ct1105.tvsettings.diet', apps[settings]):
+            self.assertTrue((self.root / f'data/system/ct1105-usb-117-{package}').is_file())
         self.assertLess(result.index('com.android.tv.settings'), result.index('org.ct1105.tvsettings.diet'))
         self.run_sh(code)
         self.assertEqual(log.read_text().splitlines(), result)

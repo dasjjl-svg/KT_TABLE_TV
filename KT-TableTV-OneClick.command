@@ -2,6 +2,11 @@
 set -eu
 cd "$(dirname "$0")"
 
+# Start the current installer by default. Lineage-1/2/3 still pass Live-USB subcommands.
+case "${1-}" in
+  ''|--changes|--verify|selftest) exec ./KT-TableTV.sh "$@" ;;
+esac
+
 TAG="${CT1105_RELEASE_TAG:-v0.33-liveusb}"
 BASE="${CT1105_RELEASE_BASE_URL:-https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/$TAG}"
 BIN_DIR="runtime/bin"

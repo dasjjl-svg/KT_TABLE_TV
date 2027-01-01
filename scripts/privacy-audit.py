@@ -21,6 +21,10 @@ INSTALLER_LOGO = 'hardware/usb-installer/logo.png'
 INSTALLER_LOGO_SHA256 = 'eb1bf57e800b09a71b93d1e8ee9f811d4fba5d5a0337c0fa42042679b421ee76'
 
 PINNED_IMAGES = {
+    'docs/port-status/images/v117-photos.png': 'e3bbf6e262d94b2ff063cd3fa80e2ae4e0fc80ed938c1ead5954f14855cb3bfa',
+    'docs/port-status/images/v117-wallpaper.png': '9f7b6884b370654c39628b7a3fe52aafd724f87f81aab847d1548682a169cf92',
+    'docs/port-status/images/v117-picture.png': 'b5b777a332abdf38493389ada3d2e3e06d816c8ab6e05de114800535ed3ed8b1',
+    'docs/port-status/images/v117-sound.png': 'c625fffedfa7ec25c1c523586c642f76ebda38107a387e97ccf50291951f93a9',
     'docs/port-status/images/ui9-keyboard.png': '1883050f9841f8b0d39b456b4cf1ff3316b6124120e1aac5331c0a3fb0a5e1be',
     'docs/port-status/images/ui9-settings.png': 'a2b14732ec6b9214449ec703310d08444da8adb90d2c372a38d471db38c00fbe',
     INSTALLER_LOGO: INSTALLER_LOGO_SHA256,

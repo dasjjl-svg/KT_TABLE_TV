@@ -85,7 +85,8 @@ class LaunchCheck {
         i.pkg = "com.netflix.ninja";
         assert mobileNetflixIntent() == null;
         int[] b = {472,262,1880,1054};
-        for (String pkg : new String[]{MOBILE,"net.laftel.tvapp.gts",null}) {
+        for (String pkg : new String[]{MOBILE, "com.coupang.mobile.play", "com.coupang.mobile.play.tv",
+                "net.laftel.tvapp.gts", null}) {
             ActivityOptions mini = new ActivityOptions();
             assert mediaOptions(mini,b,pkg).mode == 5;
             assert mini.frame.left == b[0] && mini.frame.top == b[1];
@@ -94,7 +95,7 @@ class LaunchCheck {
             for (int w : new int[]{1280,1920,3840}) {
                 display = new Rect(0,0,w,w*9/16);
                 ActivityOptions full = new ActivityOptions();
-                boolean mobile = MOBILE.equals(pkg);
+                boolean mobile = MOBILE.equals(pkg) || "com.coupang.mobile.play".equals(pkg);
                 assert mediaOptions(full,null,pkg).mode == (mobile ? 5 : 1);
                 assert full.frame == (mobile ? display : null);
             }
@@ -108,5 +109,5 @@ class LaunchCheck {
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "LaunchCheck.java"
     path.write_text(test, encoding="utf-8")
-    subprocess.run([jdk / "javac", "-encoding", "UTF-8", "-d", tmp, path, policy], check=True)
+    subprocess.run([jdk / "javac", "-encoding", "UTF-8", "-d", tmp, path, policy, policy.with_name("QuickSlots.java")], check=True)
     subprocess.run([jdk / "java", "-ea", "-cp", tmp, "org.ct1105.homepanel.tv.LaunchCheck"], check=True)

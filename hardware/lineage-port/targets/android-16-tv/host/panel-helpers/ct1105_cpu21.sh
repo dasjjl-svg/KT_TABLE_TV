@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# CT1105-SB / CT1105-LW CPU17/CPU23/CPU25/CPU26 post-boot policy. No daemon. The only writes are to
+# CT1105-SB / CT1105-LW / CT1105 CPU17/CPU23/CPU25/CPU26 post-boot policy. No daemon. The only writes are to
 # schedutil/rate_limit_us and policy0/scaling_min_freq. Keep thermal limits.
 set -eu
 PATH=/system/bin:/system/xbin:/vendor/bin
@@ -20,7 +20,7 @@ same() { IFS= read -r actual < "$1" && [ "$actual" = "$2" ]; }
 # Both finishes use the same Lineage product. The boot serial is shared
 # and cannot identify a particular enclosure.
 case "$(tr -d '\000' < /proc/device-tree/model)" in
-    'Kaonmedia CT1105-SB (Hi3798CV200)'|'Kaonmedia CT1105-LW (Hi3798CV200)') ;;
+    'Kaonmedia CT1105-SB (Hi3798CV200)'|'Kaonmedia CT1105-LW (Hi3798CV200)'|'Kaonmedia CT1105 (Hi3798CV200)') ;;
     *) exit 65 ;;
 esac
 case "$(uname -rv)" in

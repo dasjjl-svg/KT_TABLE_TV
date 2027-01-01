@@ -14,7 +14,8 @@ final class VolumeKeys {
     private final AudioManager audio;
     private final VolumeHud hud;
     private final Runnable repeat = this::repeat;
-    private int heldDevice, heldKey;
+    private int heldDevice, heldKey, lastRepeat;
+    private boolean heldCabinet;
     private long heldDown = -1;
     private int previousLevel;
 
@@ -25,27 +26,43 @@ final class VolumeKeys {
         hud = new VolumeHud(service, main);
     }
 
+    private static boolean cabinetVolume(KeyEvent event, InputDevice device) {
+        return ((event.getScanCode() == 115 && event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP)
+                || (event.getScanCode() == 114 && event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN))
+                && CabinetKeys.isCabinetDevice(event, device);
+    }
+
     boolean key(KeyEvent event) {
         int key = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN && !event.isCanceled();
         if (heldDown != -1 && event.getDeviceId() == heldDevice) {
             if (heldKey == key && heldDown == event.getDownTime()) {
+                if (heldCabinet && !cabinetVolume(event, event.getDevice())) return false;
                 if (!down) cancel();
-                return true; // The timer owns all repeats, including mute suppression.
+                else if (heldCabinet && event.getRepeatCount() > lastRepeat) {
+                    // A lost cabinet UP must never leave a volume timer running.
+                    lastRepeat = adjust(key, true) ? event.getRepeatCount() : Integer.MAX_VALUE;
+                }
+                return true;
             }
             if (down && event.getRepeatCount() == 0) cancel();
         }
         if (key != KeyEvent.KEYCODE_VOLUME_UP && key != KeyEvent.KEYCODE_VOLUME_DOWN
                 && key != KeyEvent.KEYCODE_VOLUME_MUTE) return false;
         InputDevice device = event.getDevice();
-        if (device == null || !"hix5hd2-ir".equals(device.getName()) || audio == null) return false;
-        if (!down || event.getRepeatCount() != 0) return true;
+        if (device == null || audio == null) return false;
+        boolean cabinet = cabinetVolume(event, device);
+        if (!cabinet && !"hix5hd2-ir".equals(device.getName())) return false;
+        // Leave a cabinet sequence to Android if we did not accept its first DOWN.
+        if (!down || event.getRepeatCount() != 0) return !cabinet;
         cancel();
         if (!adjust(key, false)) return false;
         heldDevice = event.getDeviceId();
         heldKey = key;
         heldDown = event.getDownTime();
-        if (key != KeyEvent.KEYCODE_VOLUME_MUTE) main.postDelayed(repeat, HOLD_MS);
+        heldCabinet = cabinet;
+        lastRepeat = 0;
+        if (!cabinet && key != KeyEvent.KEYCODE_VOLUME_MUTE) main.postDelayed(repeat, HOLD_MS);
         return true;
     }
 

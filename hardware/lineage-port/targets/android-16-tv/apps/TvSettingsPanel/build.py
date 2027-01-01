@@ -62,34 +62,107 @@ def signature(name):
         name.startswith('META-INF/') and name.endswith(('.SF', '.RSA', '.DSA', '.EC')))
 
 
+FACTORY = 'com.android.tv.settings.ct1105.RemoteComponentFactory'
+REMOTE = 'com.android.tv.settings.ct1105.KtPairActivity'
+
+
 def add_boot_receiver(data):
-    """Clone the single-action BootReceiver in the two builds' identical binary XML."""
+    """Extend the pinned UTF-16 binary XML, keeping every existing component and filter."""
     if hashlib.sha256(data).hexdigest() != MANIFEST_SHA256:
         raise ValueError('Unexpected TvSettings manifest')
-    xml = bytearray(data)
-    pool = 8  # ResXMLTree header, then an unstyled UTF-16 ResStringPool
-    _, _, size, count, _, _, strings, _ = struct.unpack_from('<HH6I', data, pool)
+    pool = 8
+    _, _, size, count, styles, flags, strings, _ = struct.unpack_from('<HH6I', data, pool)
+    assert not (styles or flags) and strings == 28 + 4 * count
+    extra = bytearray()
+    offsets = bytearray()
 
-    # The pinned receiver starts and ends on source line 1438. Its three attributes
-    # are name, enabled and exported. Keep its BOOT_COMPLETED intent filter intact.
-    start = data.index(struct.pack('<HHII', 0x102, 16, 96, 1438), pool + size)
-    end = data.index(struct.pack('<HHII', 0x103, 16, 24, 1438), start) + 24
-    receiver = xml[start:end]
-    attrs = 16 + 20  # ResXMLTree_node and ResXMLTree_attrExt
-    struct.pack_into('<I', receiver, attrs + 8, count)       # name.rawValue
-    struct.pack_into('<I', receiver, attrs + 16, count)      # name.typedValue.data
-    struct.pack_into('<I', receiver, attrs + 2 * 20 + 16, 0)  # exported=false
-    xml[end:end] = receiver
+    def add_string(name):
+        index = count + len(offsets) // 4
+        offsets.extend(struct.pack('<I', size - strings + len(extra)))
+        extra.extend(struct.pack('<H', len(name)) + name.encode('utf-16le') + b'\0\0')
+        return index
 
-    # Append one pool entry without renumbering existing strings or resource IDs.
-    name = struct.pack('<H', len(RECEIVER)) + RECEIVER.encode('utf-16le') + b'\0\0'
-    name += bytes(-len(name) % 4)
-    xml[pool + size:pool + size] = name
-    xml[pool + strings:pool + strings] = struct.pack('<I', size - strings)
-    struct.pack_into('<II', xml, pool + 4, size + 4 + len(name), count + 1)
-    struct.pack_into('<I', xml, pool + 20, strings + 4)
+    def string_at(index):
+        pos = pool + strings + struct.unpack_from('<I', data, pool + 28 + 4 * index)[0]
+        length, = struct.unpack_from('<H', data, pos)
+        return data[pos + 2:pos + 2 + length * 2].decode('utf-16le')
+
+    def node(line, length):
+        pos = data.index(struct.pack('<HHII', 0x102, 16, length, line), pool + size)
+        return pos, bytearray(data[pos:pos + length])
+
+    def end(line):
+        pos = data.index(struct.pack('<HHII', 0x103, 16, 24, line), pool + size)
+        return pos, data[pos:pos + 24]
+
+    def replace_attr(element, key, new, *, boolean=False):
+        for pos in range(36, len(element), 20):
+            if string_at(struct.unpack_from('<I', element, pos + 4)[0]) != key:
+                continue
+            if not boolean:
+                assert element[pos + 15] == 3
+                struct.pack_into('<I', element, pos + 8, new)
+            else:
+                assert element[pos + 15] == 0x12
+            struct.pack_into('<I', element, pos + 16, new)
+            return
+        raise ValueError('Missing attribute ' + key)
+
+    # The new attribute ID comes from SDK 36. Preserve all original string indices.
+    attr_index = add_string('usesPermissionFlags')
+    res = pool + size
+    kind, header, length = struct.unpack_from('<HHI', data, res)
+    assert (kind, header) == (0x180, 8) and length <= 8 + attr_index * 4
+    rmap = bytearray(data[res:res + length])
+    rmap += bytes(8 + attr_index * 4 - length) + struct.pack('<I', 0x01010644)
+    struct.pack_into('<I', rmap, 4, len(rmap))
+
+    # Nearby devices only. Neither pairing nor the locator obtains a location.
+    _, connect = node(30, 56)
+    perm_end, close = end(30)
+    scan = connect.copy()
+    replace_attr(connect, 'name', add_string('android.permission.BLUETOOTH_CONNECT'))
+    replace_attr(scan, 'name', add_string('android.permission.BLUETOOTH_SCAN'))
+    namespace, = struct.unpack_from('<I', scan, 36)
+    scan.extend(struct.pack('<IIIHBBI', namespace, attr_index, 0xffffffff, 8, 0, 0x11, 0x10000))
+    struct.pack_into('<I', scan, 4, len(scan))
+    struct.pack_into('<H', scan, 28, 2)
+
+    # Keep the original AndroidX component factory as the base class.
+    app_pos, app = node(107, 336)
+    replace_attr(app, 'appComponentFactory', add_string(FACTORY))
+
+    # Private single-task activity. Omit external filters, permission, lock-screen
+    # display and wake flags from the template. Original AddAccessoryActivity stays intact.
+    _, template = node(888, 256)
+    act_end, close_activity = end(888)
+    activity = template[:36]
+    for pos in range(36, len(template), 20):
+        name = string_at(struct.unpack_from('<I', template, pos + 4)[0])
+        if name in {'name', 'exported', 'taskAffinity', 'excludeFromRecents', 'launchMode', 'configChanges'}:
+            activity.extend(template[pos:pos + 20])
+    assert len(activity) == 36 + 6 * 20
+    struct.pack_into('<I', activity, 4, len(activity))
+    struct.pack_into('<H', activity, 28, 6)
+    replace_attr(activity, 'name', add_string(REMOTE))
+    replace_attr(activity, 'exported', 0, boolean=True)
+
+    start, receiver = node(1438, 96)
+    recv_end, _ = end(1438)
+    replace_attr(receiver, 'name', add_string(RECEIVER))
+    replace_attr(receiver, 'exported', 0, boolean=True)
+    receiver.extend(data[start + 96:recv_end + 24])
+
+    extra += bytes(-len(extra) % 4)
+    xml = bytearray(data[:pool + strings]) + offsets + data[pool + strings:res] + extra
+    struct.pack_into('<II', xml, pool + 4, size + len(offsets) + len(extra), count + len(offsets) // 4)
+    struct.pack_into('<I', xml, pool + 20, strings + len(offsets))
+    xml += rmap + data[res + length:perm_end + 24] + connect + close + scan + close
+    xml += data[perm_end + 24:app_pos] + app + data[app_pos + len(app):act_end + 24]
+    xml += activity + close_activity + data[act_end + 24:recv_end + 24] + receiver + data[recv_end + 24:]
     struct.pack_into('<I', xml, 4, len(xml))
     return bytes(xml)
+
 
 
 def package(apk, extension, root, tools):

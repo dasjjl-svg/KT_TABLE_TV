@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,12 +25,16 @@ import (
 //go:embed payload.json
 var embedded []byte
 
+//go:embed changes-ko.txt
+var changes string
+
 type spec struct {
 	Bytes  int64
 	SHA256 string
 }
 type payload struct {
 	Version, Archive string
+	Models           []string
 	spec
 	Files map[string]spec
 }
@@ -38,8 +43,10 @@ type drive struct {
 	Size, Free int64
 }
 
-const base = "https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.6/"
-const manual = "https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.6/docs/USB_INSTALL_KO.md"
+const version = "1.1.7"
+const repo = "https://github.com/dasjjl-svg/KT_TABLE_TV"
+const base = repo + "/releases/download/v" + version + "/"
+const manual = repo + "/blob/v" + version + "/docs/USB_INSTALL_KO.md"
 
 var top = []string{"README.txt", "THIRD_PARTY_NOTICES.md", "ct1105", "ct1105.img", "SmartFactory.apk"}
 var in = bufio.NewReader(os.Stdin)
@@ -61,7 +68,9 @@ func load() (payload, error) {
 	if err := json.Unmarshal(embedded, &p); err != nil {
 		return p, err
 	}
-	if p.Version != "1.1.6" || p.Archive != "CT1105-SB-LW-USB-Installer-v1.1.6.zip" || !validSpec(p.spec) || len(p.Files) != 11 {
+	if p.Version != version || p.Archive != "CT1105-USB-Installer-v"+version+".zip" ||
+		!slices.Equal(p.Models, []string{"CT1105-SB", "CT1105-LW", "CT1105"}) ||
+		!validSpec(p.spec) || len(p.Files) != 11 {
 		return p, errors.New("내장 파일 목록 오류")
 	}
 	for _, name := range []string{"SmartFactory.apk", "ct1105.img", "README.txt", "THIRD_PARTY_NOTICES.md", "ct1105/system.img", "ct1105/boot.img", "ct1105/cache.pack", "ct1105/env.bin", "ct1105/manifest.txt", "ct1105/tmpdata.pack", "ct1105/userdata.pack"} {
@@ -358,7 +367,11 @@ func run(args []string) error {
 	if e != nil {
 		return e
 	}
-	fmt.Printf("\nKT 테이블TV  ·  USB 만들기  v%s\nCT1105-SB  /  CT1105-LW   |   Android 16 TV\n\n", p.Version)
+	fmt.Printf("\nKT 테이블TV  ·  USB 만들기  v%s\n%s   |   Android 16 TV\n\n", p.Version, strings.Join(p.Models, "  /  "))
+	if len(args) == 1 && args[0] == "--changes" {
+		fmt.Print(changes)
+		return nil
+	}
 	if len(args) == 1 && args[0] == "selftest" {
 		fmt.Println("파일 목록 정상", p.Archive, p.SHA256)
 		return nil
@@ -380,12 +393,13 @@ func run(args []string) error {
 		return nil
 	}
 	if len(args) > 0 {
-		return errors.New("사용법  --verify ZIP파일또는USB폴더  |  selftest  |  인수 없이 USB 만들기")
+		return errors.New("사용법  --verify ZIP파일또는USB폴더  |  --changes  |  selftest  |  인수 없이 USB 만들기")
 	}
-	fmt.Println("본체 라벨을 먼저 확인하세요. LW도 시스템에서 SB로 표시될 수 있습니다.")
+	fmt.Println("구형 KT 소프트웨어의 CT1105 단독 표기도 지원합니다. 본체 라벨을 확인하세요.")
 	fmt.Println("PC에서 USB 파일만 준비합니다. 포맷하지 않으며 기존 자료가 있는 USB는 제외합니다.")
 	fmt.Println("순정에서 설치하거나 TV 초기화를 선택하면 계정과 앱, 설정이 지워집니다.")
-	fmt.Println("SB 커널 부하 시험 완료 · LW 실기 및 전체 USB 설치 미검증\n ")
+	fmt.Println("사진·배경화면과 빠른 설정을 업데이트했습니다. 상세 내역은 --changes로 확인하세요.")
+	fmt.Println("최종 USB 실기 설치, LW와 구형 KT 소프트웨어에서의 첫 부팅은 미검증입니다.\n ")
 	target, guard, e := p.selectUSB()
 	if e != nil {
 		return e

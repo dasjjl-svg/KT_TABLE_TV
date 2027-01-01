@@ -9,7 +9,9 @@ final class UsbInstallerModels {
     }
 
     static boolean supports(String model) {
-        return "CT1105_SB".equals(model) || "CT1105-SB".equals(model)
+        // Earlier KT software reports just the family name. Match whole values only.
+        return "CT1105".equals(model)
+                || "CT1105_SB".equals(model) || "CT1105-SB".equals(model)
                 || "CT1105_LW".equals(model) || "CT1105-LW".equals(model);
     }
 }

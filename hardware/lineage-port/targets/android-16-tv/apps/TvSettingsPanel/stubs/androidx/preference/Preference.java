@@ -15,6 +15,7 @@ public class Preference {
     public void setSelectable(boolean selectable) {}
     public Context getContext() { throw new AssertionError(); }
     public String getKey() { throw new AssertionError(); }
+    public void setIntent(android.content.Intent intent) {}
     public android.content.Intent getIntent() { throw new AssertionError(); }
     public String getFragment() { throw new AssertionError(); }
     public void setFragment(String fragment) {}

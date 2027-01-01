@@ -13,7 +13,7 @@ import java.util.Arrays;
 import org.json.JSONObject;
 
 /**
- * Root helper for a stock CT1105-SB or CT1105-LW: makes the next start boot ct1105.img from the USB stick.
+ * Root helper for a stock CT1105-SB, CT1105-LW or CT1105: makes the next start boot ct1105.img from the USB stick.
  *
  * It writes the USB-first boot settings from the stick to bootargs2 and a command to misc. On the
  * next start the stock bootloader copies those settings to its SPI flash and clears misc. Nothing

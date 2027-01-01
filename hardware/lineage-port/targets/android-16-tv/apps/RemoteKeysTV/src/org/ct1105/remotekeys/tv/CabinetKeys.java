@@ -9,7 +9,7 @@ import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 
-/** The three dedicated rear keys. Volume and standby remain framework keys. */
+/** The three dedicated rear keys. VolumeKeys shares the physical device check. */
 final class CabinetKeys {
     private static final String HOME = "org.ct1105.homepanel.tv";
     private static final String SETTINGS = "com.android.tv.settings";
@@ -41,7 +41,10 @@ final class CabinetKeys {
                 break;
             default: return false;
         }
-        InputDevice device = event.getDevice();
+        return isCabinetDevice(event, event.getDevice());
+    }
+
+    static boolean isCabinetDevice(KeyEvent event, InputDevice device) {
         return device != null && !device.isVirtual() && !device.isExternal()
                 && device.getId() == event.getDeviceId() && device.getId() >= 0
                 && device.getVendorId() == 1 && device.getProductId() == 0x1105

@@ -40,6 +40,7 @@ final class AppCatalog {
     static String label(HomePlatform home, String key) {
         int id = QuickSlots.tileId(key);
         if (id >= 0) return HomePlatform.mediaLabel(id);
+        if (QuickSlots.COUPANG.equals(key)) return "쿠팡플레이";
         switch (key) {
             case "video": return "동영상";
             case "music": return "음악";
@@ -70,6 +71,7 @@ final class AppCatalog {
     }
 
     static Intent intent(HomePlatform home, String key) {
+        if ("photo".equals(key)) return PhotoGalleryActivity.intent(home, false);
         if (!key.startsWith("pkg:")) return UsbMediaActivity.intent(home, key);
         String pkg = key.substring(4);
         if (pkg.equals(home.getPackageName())) return null;

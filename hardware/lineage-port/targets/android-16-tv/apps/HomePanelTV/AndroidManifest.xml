@@ -1,8 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="80" android:versionName="0.80">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ct1105.homepanel.tv" android:versionCode="88" android:versionName="0.88">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <permission android:name="org.ct1105.homepanel.tv.permission.VOICE_POPUP" android:protectionLevel="signature" />
     <uses-permission android:name="org.ct1105.homepanel.tv.permission.VOICE_POPUP" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -19,6 +22,7 @@
         <package android:name="net.laftel.tvapp.gts" />
         <package android:name="laftel.net.laftel" />
         <package android:name="com.netflix.mediaclient" />
+        <package android:name="com.coupang.mobile.play" />
         <package android:name="com.navercorp.game.android.community" />
         <package android:name="kr.co.afreecatv.atv" />
         <package android:name="kr.co.nowcom.mobile.afreeca" />
@@ -43,6 +47,8 @@
             android:screenOrientation="landscape" android:label="앱 목록" />
         <activity android:name=".UsbMediaActivity" android:exported="false"
             android:screenOrientation="landscape" android:label="USB 미디어" />
+        <activity android:name=".PhotoGalleryActivity" android:exported="false"
+            android:screenOrientation="landscape" android:label="사진" />
         <provider android:name=".SettingsPreviewProvider"
             android:authorities="org.ct1105.homepanel.tv.settingspreview"
             android:exported="true" android:permission="android.permission.WRITE_SECURE_SETTINGS" />
@@ -55,6 +61,7 @@
                 <action android:name="org.ct1105.homepanel.tv.action.BRIGHTNESS" />
                 <action android:name="org.ct1105.homepanel.tv.action.HDMI" />
                 <action android:name="org.ct1105.homepanel.tv.action.PICTURE_MODE" />
+                <action android:name="org.ct1105.homepanel.tv.action.WALLPAPER" />
                 <action android:name="org.ct1105.homepanel.tv.action.EYE_CARE" />
                 <action android:name="org.ct1105.homepanel.tv.action.SOUND_MODE" />
                 <action android:name="org.ct1105.homepanel.tv.action.IR_REMOTE" />

@@ -20,7 +20,7 @@ def check_host(apk):
         code = archive.read("classes3.dex")
         for widget in ("MovedCategory", "PanelSwitchPreference", "RemoteServicePreference",
                        "InlineBluetoothPreference",
-                       "BrightnessInfoFragment", "AppsStorageFragment",
+                       "BrightnessInfoFragment", "AppsStorageFragment", "PanelDisplayFragment",
                        "PanelPreviewPreference", "PanelPreviewFragment",
                        "PanelDaydreamFragment", "PanelBootReceiver"):
             descriptor = "L" + (WIDGETS + widget).replace(".", "/") + ";"
@@ -36,6 +36,10 @@ def row(root, key):
 
 
 def write(path, root):
+    # The non-panel RRO keeps its original artwork. Only the panel menu is text-only.
+    if root.tag == "PreferenceScreen":
+        for item in root.iter():
+            item.attrib.pop(A + "icon", None)
     ET.indent(root)
     ET.ElementTree(root).write(path, xml_declaration=True, encoding="utf-8")
 
@@ -104,9 +108,6 @@ def prepare(source, dest):
     home = ET.parse(home_path).getroot()
     for key in ("panel_address", "connection_status", "refresh_panel", "ir_remote"):
         add_preview(row(home, key))
-    for key, icon in (("panel_address", "home"), ("connection_status", "network"),
-                      ("refresh_panel", "sync"), ("ir_remote", "devices_other")):
-        row(home, key).set(A + "icon", "@drawable/ic_" + icon)
     write(home_path, home)
     for suffix, access_file, color in [
         ("", "accessibility.xml", "color_correction_only_classic"),
@@ -114,6 +115,15 @@ def prepare(source, dest):
     ]:
         main_path = xml / f"main_prefs{suffix}.xml"
         main = ET.parse(main_path).getroot()
+        settings = row(main, "general_settings")
+        display = row(main, "display_and_sound")
+        # Keep the native fragment on the sound page. It owns system sound effects.
+        sound = ET.Element("Preference", {
+            KEY: "ct1105_sound", A + "title": "소리", A + "fragment": display.get(A + "fragment"),
+        })
+        display.set(A + "title", "화면")
+        display.set(A + "fragment", WIDGETS + "PanelDisplayFragment")
+        settings.insert(list(settings).index(display) + 1, sound)
         apps = row(main, "applications")
         apps.set(A + "title", "앱 및 저장소")
         apps.set(A + "fragment", WIDGETS + "AppsStorageFragment")
@@ -127,16 +137,8 @@ def prepare(source, dest):
         move_preferences(*roots, color)
         for key in ("ct1105_hdmi", "ct1105_picture_mode", "ct1105_eye_care", "ct1105_sound_mode"):
             add_preview(row(roots[1], key))
-        for key, icon in (("brightness", "display_sound"), ("ct1105_hdmi", "hdmi"),
-                          ("ct1105_picture_mode", "photo_size_select_actual"),
-                          ("ct1105_eye_care", "eco_leaf"), ("daydream", "settings_system_daydream"),
-                          ("ct1105_sound_mode", "volume_up")):
-            row(roots[1], key).set(A + "icon", "@drawable/ic_" + icon)
-        row(roots[2], "ct1105_bluetooth").set(A + "icon", "@drawable/ic_remotes_and_accessories")
-        row(roots[2], "ct1105_remote_service").set(A + "icon", "@drawable/ic_devices_other")
         add_preview(row(roots[2], "ct1105_bluetooth"), "BLUETOOTH")
         # TwoPanel loads display_sound.xml and accessibility_two_panel.xml.
-        # Both display resource variants must use inline two-panel previews.
         brightness = row(roots[1], "brightness")
         brightness.remove(brightness.find("intent"))
         brightness.set(A + "fragment", WIDGETS + "BrightnessInfoFragment")
@@ -147,6 +149,24 @@ def prepare(source, dest):
             correction.set(KEY, "color_correction_only_twopanel")
             correction.set(A + "fragment",
                            "com.android.tv.settings.accessibility.AccessibilityColorCorrectionPreferenceFragment")
+        combined = roots[1]
+        split = list(combined).index(row(combined, "sound_category"))
+        audio = ET.Element("PreferenceScreen", {A + "title": "소리"})
+        audio.extend(combined[split + 1:])
+        roots[1] = audio
+        if suffix == "_x":
+            # Both preference variants share the same TV display page.
+            screen = ET.Element("PreferenceScreen", {A + "title": "화면"})
+            screen.extend(combined[1:split])
+            wallpaper = ET.Element("Preference", {KEY: "ct1105_wallpaper", A + "title": "배경화면"})
+            ET.SubElement(wallpaper, "intent", {
+                A + "action": "org.ct1105.homepanel.tv.action.WALLPAPER",
+                A + "targetPackage": "org.ct1105.homepanel.tv",
+                A + "targetClass": "org.ct1105.homepanel.tv.HomeSettingsActivity",
+            })
+            add_preview(wallpaper)
+            screen.insert(list(screen).index(row(screen, "daydream")), wallpaper)
+            write(xml / "advanced_display.xml", screen)
         for path, root in zip(paths, roots):
             write(path, root)
 

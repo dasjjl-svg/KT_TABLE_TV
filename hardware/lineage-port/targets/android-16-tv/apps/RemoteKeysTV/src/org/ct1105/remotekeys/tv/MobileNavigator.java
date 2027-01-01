@@ -18,10 +18,10 @@ import java.util.List;
 import java.util.Locale;
 
 import static android.view.KeyEvent.*;
-import static org.ct1105.remotekeys.tv.NetflixNavigationPolicy.*;
+import static org.ct1105.remotekeys.tv.MobileNavigationPolicy.*;
 
-/** Navigation for the unmodified mobile app. Validates task AND active window before acting. */
-final class NetflixNavigator {
+/** Navigation for the unmodified mobile apps. Validates task AND active window before acting. */
+final class MobileNavigator {
     private final RemoteKeysService service;
     private final Handler main;
     private final MusicFocusRing ring;
@@ -39,9 +39,9 @@ final class NetflixNavigator {
     private boolean pointer, selectedProfile, profileFromFocus;
     private int selectedId;
     private int attemptedTask = -1;
-    private String attemptedActivity;
+    private String attemptedActivity, activePackage, pendingFitPackage;
 
-    NetflixNavigator(RemoteKeysService service, Handler main) {
+    MobileNavigator(RemoteKeysService service, Handler main) {
         this.service = service;
         this.main = main;
         ring = new MusicFocusRing(service);
@@ -52,16 +52,20 @@ final class NetflixNavigator {
     private static final class Frame {
         final AccessibilityNodeInfo root;
         final Rect area;
-        final boolean player;
+        final String pkg;
+        final boolean netflixPlayer;
         final int task;
         Frame(RunningTaskInfo top, AccessibilityNodeInfo root, Rect area) {
             this.root = root;
             this.area = area;
             task = top.taskId;
+            pkg = top.topActivity.getPackageName();
             String name = top.topActivity.getClassName().toLowerCase(Locale.ROOT);
-            player = name.contains("player") || name.contains("playback");
+            // Only Netflix uses the custom transport. A Coupang player must
+            // never resume a Netflix session left running in the background.
+            netflixPlayer = NETFLIX.equals(pkg) && (name.contains("player") || name.contains("playback"));
         }
-        NetflixTargets targets() { return new NetflixTargets(root, area); }
+        MobileTargets targets() { return new MobileTargets(pkg, root, area); }
     }
 
     @SuppressWarnings("deprecation")
@@ -70,7 +74,7 @@ final class NetflixNavigator {
         List<RunningTaskInfo> list = service.getSystemService(ActivityManager.class).getRunningTasks(1);
         if (list.isEmpty()) return null;
         RunningTaskInfo t = list.get(0);
-        return t.topActivity != null && APP.equals(t.topActivity.getPackageName()) ? t : null;
+        return t.topActivity != null && supported(t.topActivity.getPackageName()) ? t : null;
     }
 
     private Frame frame() {
@@ -91,21 +95,30 @@ final class NetflixNavigator {
     }
 
     private boolean same(Frame f) {
-        return f != null && f.task == task && f.root.getWindowId() == window;
+        return f != null && f.pkg.equals(activePackage) && f.task == task && f.root.getWindowId() == window;
+    }
+
+    private void bind(Frame f) {
+        reset();
+        activePackage = f.pkg;
+        task = f.task;
+        window = f.root.getWindowId();
     }
 
     private boolean stillPlayingHere() {
         Frame f = frame();
-        return same(f) && f.player && !pointer && selection.isEmpty();
+        return same(f) && f.netflixPlayer && !pointer && selection.isEmpty();
     }
 
     private void fitWindow() {
         try {
+            String expected = pendingFitPackage;
+            pendingFitPackage = null;
             RunningTaskInfo t = top();
-            if (t == null) return;
+            if (t == null || !t.topActivity.getPackageName().equals(expected)) return;
             String name = t.topActivity.getClassName();
             if (t.taskId == attemptedTask && name.equals(attemptedActivity)) return;
-            if (service.fitNetflix(t)) {
+            if (service.fitMobile(t)) {
                 attemptedTask = t.taskId;
                 attemptedActivity = name;
             }
@@ -113,11 +126,13 @@ final class NetflixNavigator {
     }
 
     void event(AccessibilityEvent e) {
-        if (e == null || !APP.equals(e.getPackageName())) return;
+        if (e == null || !supported(e.getPackageName())) return;
         int type = e.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (window != e.getWindowId()) reset();
+            if (window != e.getWindowId() || activePackage == null
+                    || !activePackage.contentEquals(e.getPackageName())) reset();
             main.removeCallbacks(fit);
+            pendingFitPackage = e.getPackageName().toString();
             main.postDelayed(fit, 90);
         }
         if (window != -1 && !main.hasCallbacks(recheck) && (!selection.isEmpty() || pointer)) {
@@ -128,7 +143,8 @@ final class NetflixNavigator {
     private void watchForeground() {
         try {
             RunningTaskInfo t = top();
-            if (t != null && t.taskId == task && !service.keyboardOpen()) {
+            if (t != null && t.taskId == task && !service.keyboardOpen()
+                    && t.topActivity.getPackageName().equals(activePackage)) {
                 main.postDelayed(watch, 360);
                 return;
             }
@@ -163,6 +179,7 @@ final class NetflixNavigator {
         main.removeCallbacks(watch);
         select(null);
         window = task = -1;
+        activePackage = null;
         pointer = false;
         settleUntil = lastMove = 0;
     }
@@ -170,10 +187,11 @@ final class NetflixNavigator {
     void clear() {
         reset();
         main.removeCallbacks(fit);
+        pendingFitPackage = null;
         owned.clear();
     }
 
-    private void select(NetflixTargets.Item item) {
+    private void select(MobileTargets.Item item) {
         selectedProfile = item != null && item.isProfile();
         if (item == null) {
             selection.setEmpty();
@@ -253,8 +271,8 @@ final class NetflixNavigator {
         confirmArea.set(f.area);
         // With no remote selection, only an already focused existing profile
         // can be activated on the first short press. No action until key-up.
-        if (!pointer && !f.player && selection.isEmpty()) {
-            NetflixTargets.Item first = f.targets().first();
+        if (!pointer && NETFLIX.equals(f.pkg) && !f.netflixPlayer && selection.isEmpty()) {
+            MobileTargets.Item first = f.targets().first();
             if (first != null && first.node.isFocused() && first.isProfile()) {
                 select(first);
                 profileFromFocus = true;
@@ -271,15 +289,15 @@ final class NetflixNavigator {
             gesture(f, x, y, x, y);
             return;
         }
-        if (selection.isEmpty() && f.player && playback.handle(key)) return;
-        NetflixTargets.Item item = f.targets().nearest(selection);
-        if (selectedProfile && (item == null || !item.isProfile() || f.player
+        if (selection.isEmpty() && f.netflixPlayer && playback.handle(key)) return;
+        MobileTargets.Item item = f.targets().nearest(selection);
+        if (selectedProfile && (item == null || !item.isProfile() || f.netflixPlayer
                 || (requireFocus && !item.node.isFocused()))) {
             select(null);
             return;
         }
         if (item == null) {
-            if (f.player) {
+            if (f.netflixPlayer) {
                 // No exposed transport controls. Reveal the native player UI.
                 pointerOn(f);
                 gesture(f, x, y, x, y);
@@ -318,19 +336,19 @@ final class NetflixNavigator {
         }
         // Only one transport step per physical press. Directional repeats
         // still move the pointer and browse rows as before.
-        if (f.player && selection.isEmpty() && horizontal(dir)) {
+        if (f.netflixPlayer && selection.isEmpty() && horizontal(dir)) {
             if (event.getRepeatCount() > 0 || playback.handle(event.getKeyCode())) return true;
         }
         playback.cancel();
-        NetflixTargets targets = f.targets();
-        NetflixTargets.Item from = targets.nearest(selection);
+        MobileTargets targets = f.targets();
+        MobileTargets.Item from = targets.nearest(selection);
         if (from == null) {
-            if (f.player) return false;
+            if (f.netflixPlayer) return false;
             pointerOn(f);
         } else if (selection.isEmpty()) {
             select(from);
         } else {
-            NetflixTargets.Item next = targets.move(from, dir);
+            MobileTargets.Item next = targets.move(from, dir);
             if (next != null) select(next);
             else if (targets.scroll(from, dir)) {
                 ring.hide();
@@ -350,13 +368,9 @@ final class NetflixNavigator {
     // as the D-pad so mixed presses stack and paused playback stays paused.
     boolean miniMedia(int key) {
         Frame f = frame();
-        if (f == null || !f.player) return false;
+        if (f == null || !f.netflixPlayer) return false;
         cancelPress();
-        if (!same(f)) {
-            reset();
-            task = f.task;
-            window = f.root.getWindowId();
-        }
+        if (!same(f)) bind(f);
         if (!main.hasCallbacks(watch)) main.postDelayed(watch, 360);
         return playback.handle(key);
     }
@@ -391,7 +405,7 @@ final class NetflixNavigator {
             if (key == KEYCODE_BACK) {
                 if (task < 0) return false;
                 Frame current = frame();
-                boolean handled = same(current) && (pointer || (!selection.isEmpty() && current.player));
+                boolean handled = same(current) && (pointer || (!selection.isEmpty() && current.netflixPlayer));
                 reset();
                 if (handled) owned.put(key, event.getDownTime());
                 return handled;
@@ -404,10 +418,8 @@ final class NetflixNavigator {
                 return !press && ours;
             }
             if (!same(f)) {
-                reset();
-                if (!press) return true;
-                task = f.task;
-                window = f.root.getWindowId();
+                if (!press) { reset(); return true; }
+                bind(f);
             }
             if (!main.hasCallbacks(watch)) main.postDelayed(watch, 360);
             boolean handled;
@@ -418,7 +430,7 @@ final class NetflixNavigator {
                 main.postAtTime(hold, event.getDownTime() + HOLD_MS);
                 handled = true;
             } else if (media) {
-                handled = playback.handle(key);
+                handled = NETFLIX.equals(f.pkg) && playback.handle(key);
             } else {
                 lastMove = now;
                 handled = move(f, event, dir);

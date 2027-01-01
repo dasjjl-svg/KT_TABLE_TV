@@ -432,9 +432,10 @@ apply_usb_app() (
     pkg=$1
     file=$2
     case "$pkg" in
-        org.ct1105.homepanel.tv|org.ct1105.remotekeys.tv|org.ct1105.tvsettings.diet|org.ct1105.homebrowser.tv|org.ct1105.input.tv|org.ct1105.voice.tv)
+        org.ct1105.homepanel.tv|org.ct1105.remotekeys.tv|org.ct1105.tvsettings.diet|com.android.tv.settings)
+            stamp=/data/system/ct1105-usb-117-$pkg ;;
+        org.ct1105.homebrowser.tv|org.ct1105.input.tv|org.ct1105.voice.tv)
             stamp=/data/system/ct1105-usb-116-$pkg ;;
-        com.android.tv.settings) stamp=/data/system/ct1105-usb-114-$pkg ;;
         *) stamp=/data/system/ct1105-usb-111-$pkg ;;
     esac
     [ -f "$file" ] || exit 1
@@ -898,7 +899,7 @@ stage_wifi_w6 >/dev/null 2>&1 || log_warn "Wi-Fi W6 staging skipped or incomplet
     (
         set --
 #!/system/bin/sh
-# CT1105-SB / CT1105-LW CPU17/CPU23/CPU25/CPU26 post-boot policy. No daemon. The only writes are to
+# CT1105-SB / CT1105-LW / CT1105 CPU17/CPU23/CPU25/CPU26 post-boot policy. No daemon. The only writes are to
 # schedutil/rate_limit_us and policy0/scaling_min_freq. Keep thermal limits.
 set -eu
 PATH=/system/bin:/system/xbin:/vendor/bin
@@ -919,7 +920,7 @@ same() { IFS= read -r actual < "$1" && [ "$actual" = "$2" ]; }
 # Both finishes use the same Lineage product. The boot serial is shared
 # and cannot identify a particular enclosure.
 case "$(tr -d '\000' < /proc/device-tree/model)" in
-    'Kaonmedia CT1105-SB (Hi3798CV200)'|'Kaonmedia CT1105-LW (Hi3798CV200)') ;;
+    'Kaonmedia CT1105-SB (Hi3798CV200)'|'Kaonmedia CT1105-LW (Hi3798CV200)'|'Kaonmedia CT1105 (Hi3798CV200)') ;;
     *) exit 65 ;;
 esac
 case "$(uname -rv)" in

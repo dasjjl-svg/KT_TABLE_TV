@@ -35,7 +35,7 @@ import java.util.List;
  * IR and cabinet shortcuts have separate device filters.
  */
 public final class RemoteKeysService extends AccessibilityService {
-    private static final String HOME = "org.ct1105.homepanel.tv";
+    static final String HOME = "org.ct1105.homepanel.tv";
     private static final String TAG = "RemoteKeysTV";
     private final RemotePolicy policy = new RemotePolicy();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -45,11 +45,11 @@ public final class RemoteKeysService extends AccessibilityService {
     private int heldTrackKeys;
     private MusicFocusNavigator musicFocus;
     private PanelWindow panelWindow;
-    private NetflixNavigator netflix;
+    private MobileNavigator mobile;
     private final MiniPlayerKeys playerKeys = new MiniPlayerKeys(this, main);
     private final LivePanel live = new LivePanel(this, main);
     private final MiniPlayback mini = new MiniPlayback(this, this::mediaOwner,
-            key -> netflix != null && netflix.miniMedia(key),
+            key -> mobile != null && mobile.miniMedia(key),
             (pkg, command, event) -> live.handle(pkg, command) || playerKeys.handle(pkg, command, event));
     private VolumeKeys volume;
     private QuickPanel quick;
@@ -76,14 +76,14 @@ public final class RemoteKeysService extends AccessibilityService {
         }
         if (musicFocus != null) musicFocus.clear();
         musicFocus = new MusicFocusNavigator(this);
-        if (netflix != null) netflix.clear();
-        netflix = new NetflixNavigator(this, main);
+        if (mobile != null) mobile.clear();
+        mobile = new MobileNavigator(this, main);
         musicFocus.refreshSoon();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         playerKeys.event(event);
         if (musicFocus != null) musicFocus.onEvent(event);
-        if (netflix != null) netflix.event(event);
+        if (mobile != null) mobile.event(event);
     }
     @Override public void onInterrupt() {
         cancelExit();
@@ -92,7 +92,7 @@ public final class RemoteKeysService extends AccessibilityService {
         mini.clear();
         playerKeys.reset();
         live.clear();
-        if (netflix != null) netflix.clear();
+        if (mobile != null) mobile.clear();
         if (quick != null) quick.hide();
         if (volume != null) volume.hide();
         if (panelWindow != null) panelWindow.hide();
@@ -260,13 +260,24 @@ public final class RemoteKeysService extends AccessibilityService {
         return true;
     }
 
+    @SuppressWarnings("deprecation")
+    private ActivityManager.RunningTaskInfo topTask() {
+        List<ActivityManager.RunningTaskInfo> tasks = getSystemService(ActivityManager.class).getRunningTasks(1);
+        return tasks.isEmpty() ? null : tasks.get(0);
+    }
+
     private void showQuick() {
         if (quick == null || quick.visible() || !isUnlocked()) return;
+        // HomeSettingsActivity shares the launcher's package. Check the foreground
+        // component at key-down so returning home immediately restores the shortcut.
+        ActivityManager.RunningTaskInfo top = topTask();
+        if (top != null && top.topActivity != null && QuickPolicy.isSettingsScreen(
+                top.topActivity.getPackageName(), top.topActivity.getClassName())) return;
         cancelExit();
         if (volume != null) volume.hide();
         if (musicFocus != null) musicFocus.clear();
         if (panelWindow != null) panelWindow.clearSelection();
-        if (netflix != null) netflix.clear();
+        if (mobile != null) mobile.clear();
         quick.show();
     }
 
@@ -301,8 +312,8 @@ public final class RemoteKeysService extends AccessibilityService {
         return (quick != null && quick.visible()) || (panelWindow != null && panelWindow.selecting());
     }
 
-    boolean fitNetflix(ActivityManager.RunningTaskInfo task) {
-        return panelWindow != null && panelWindow.fitNetflix(task);
+    boolean fitMobile(ActivityManager.RunningTaskInfo task) {
+        return panelWindow != null && panelWindow.fitMobile(task);
     }
 
     boolean isUnlocked() {
@@ -349,10 +360,10 @@ public final class RemoteKeysService extends AccessibilityService {
         if (musicFocus != null && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
                 && musicFocus.guardConfirmation(event)) return true;
         if (first && musicFocus != null) musicFocus.cancelShuffle();
-        if (first && netflix != null && RemotePolicy.isShortcut(scan)) netflix.clear();
+        if (first && mobile != null && RemotePolicy.isShortcut(scan)) mobile.clear();
         if (!RemotePolicy.isShortcut(scan)) {
             if (first) cancelExit();
-            if (netflix != null && netflix.key(event)) return true;
+            if (mobile != null && mobile.key(event)) return true;
             if (musicFocus != null && MusicFocusNavigator.isNavigationKey(event.getKeyCode())) {
                 InputDevice input = event.getDevice();
                 if (input != null && "hix5hd2-ir".equals(input.getName())) {
@@ -393,11 +404,9 @@ public final class RemoteKeysService extends AccessibilityService {
         return true;
     }
 
-    @SuppressWarnings("deprecation")
     private void exitPressed(long time) {
         ActivityManager am = getSystemService(ActivityManager.class);
-        List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(1);
-        ActivityManager.RunningTaskInfo top = tasks.isEmpty() ? null : tasks.get(0);
+        ActivityManager.RunningTaskInfo top = topTask();
         String pkg = top == null || top.topActivity == null ? null : top.topActivity.getPackageName();
         if (pkg == null || top.baseActivity == null || !pkg.equals(top.baseActivity.getPackageName())
                 || !mayClose(pkg)) {

@@ -18,7 +18,7 @@ class ManifestTest(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('INPUT_APK') and os.environ.get('BUILD_TOOLS'),
                          'Set INPUT_APK and BUILD_TOOLS for the aapt2 comparison')
-    def test_only_one_private_boot_receiver_added(self):
+    def test_only_expected_private_components_and_nearby_permissions(self):
         def tree(apk):
             return subprocess.check_output(
                 [Path(os.environ['BUILD_TOOLS']) / 'aapt2', 'dump', 'xmltree',
@@ -35,7 +35,29 @@ class ManifestTest(unittest.TestCase):
                 archive.writestr('AndroidManifest.xml', manifest)
             before, after = tree(source), tree(target)
 
-        # Compare the entire decoded document, including permissions and all old components.
+        def at(rows, name):
+            i, = [i for i, line in enumerate(rows) if f'"{name}"' in line]
+            return i
+
+        # Derive every allowed change from the signed host's original declarations.
+        pos = at(before, 'android.permission.BLUETOOTH')
+        added = []
+        for suffix in ('_CONNECT', '_SCAN'):
+            added.extend([before[pos - 1], before[pos].replace('BLUETOOTH"', 'BLUETOOTH' + suffix + '"')])
+        added.append(before[pos].split('android:name(')[0] + 'android:usesPermissionFlags(0x01010644)=0x00010000')
+        before[pos+1:pos+1] = added
+        factory = 'androidx.core.app.CoreComponentFactory'
+        index = at(before, factory)
+        before[index] = before[index].replace(factory, 'com.android.tv.settings.ct1105.RemoteComponentFactory')
+        original = 'com.android.tv.settings.accessories.AddAccessoryActivity'
+        index = at(before, original)
+        activity = [before[index+i] for i in (-2, 0, 2, 3, 4, 5, 6)]
+        activity[1] = activity[1].replace(original, 'com.android.tv.settings.ct1105.KtPairActivity')
+        self.assertIn('android:exported', activity[2])
+        activity[2] = activity[2].replace('=true', '=false')
+        self.assertIn('=false', activity[2])
+        pos = at(before, 'com.android.tv.settings.accessories.BluetoothPairingRequest') - 1
+        before[pos:pos] = activity
         old = 'com.android.tv.settings.BootReceiver'
         new = 'com.android.tv.settings.ct1105.PanelBootReceiver'
         index, = [i for i, line in enumerate(before) if f'"{old}"' in line]

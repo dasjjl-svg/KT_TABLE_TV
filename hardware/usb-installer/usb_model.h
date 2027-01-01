@@ -5,7 +5,9 @@
 
 static inline int ct1105_usb_model(const char *model)
 {
-	return model && (!strcmp(model, "Kaonmedia CT1105-SB (Hi3798CV200)") ||
+	/* This is the USB kernel DT name, not Android Build.MODEL. Keep the SoC check. */
+	return model && (!strcmp(model, "Kaonmedia CT1105 (Hi3798CV200)") ||
+			 !strcmp(model, "Kaonmedia CT1105-SB (Hi3798CV200)") ||
 			 !strcmp(model, "Kaonmedia CT1105-LW (Hi3798CV200)"));
 }
 #endif

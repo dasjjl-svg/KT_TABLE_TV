@@ -218,24 +218,40 @@ class DevicePreferencesTest(unittest.TestCase):
                 self.assertFalse(system_keys & {"storage", "daydream", "energysaver", "power_and_energy"})
                 self.assertEqual(panel_layouts.row(system, "accessibility").get(ANDROID + "fragment"),
                                  "com.android.tv.settings.accessibility.AccessibilityFragment")
-                display = ElementTree.parse(dest / "xml" / f"display_sound{suffix}.xml").getroot()
+                menu = list(panel_layouts.row(main, "general_settings"))
+                display_entry = panel_layouts.row(main, "display_and_sound")
+                sound_entry = panel_layouts.row(main, "ct1105_sound")
+                self.assertIs(menu[menu.index(display_entry) + 1], sound_entry)
+                self.assertEqual(display_entry.get(ANDROID + "title"), "화면")
+                self.assertEqual(sound_entry.get(ANDROID + "title"), "소리")
+                self.assertEqual(display_entry.get(ANDROID + "fragment"), panel_layouts.WIDGETS + "PanelDisplayFragment")
+                self.assertEqual(sound_entry.get(ANDROID + "fragment"),
+                                 "com.android.tv.settings.device.displaysound.DisplaySoundFragment")
+                display = ElementTree.parse(dest / "xml" / "advanced_display.xml").getroot()
+                audio = ElementTree.parse(dest / "xml" / f"display_sound{suffix}.xml").getroot()
+                self.assertEqual(display.get(ANDROID + "title"), "화면")
+                self.assertEqual(audio.get(ANDROID + "title"), "소리")
                 self.assertEqual([item.get(ANDROID + "title") for item in display], [
-                    "화면", "화면 밝기 조절", "화면 출력 및 HDMI", "화질 모드", "시력 보호", "화면 보호기", "텍스트 크기 조정", "텍스트 굵게 표시", "색상 보정",
-                    "고대비 텍스트", "소리", "음향 모드", "시스템 사운드", "오디오 설명", "자막"])
-                self.check_sound_mode(display, preview=True)
+                    "화면 밝기 조절", "화면 출력 및 HDMI", "화질 모드", "시력 보호", "배경화면", "화면 보호기",
+                    "텍스트 크기 조정", "텍스트 굵게 표시", "색상 보정", "고대비 텍스트"])
+                self.assertEqual([item.get(ANDROID + "title") for item in audio],
+                                 ["음향 모드", "시스템 사운드", "오디오 설명", "자막"])
+                self.check_home_intent(audio[0], "음향 모드", "SOUND_MODE", preview=True)
+                self.assertEqual(audio[1].tag, panel_layouts.SWITCH)
                 for i, (title, action) in enumerate((("화면 출력 및 HDMI", "HDMI"),
                                                        ("화질 모드", "PICTURE_MODE"),
-                                                       ("시력 보호", "EYE_CARE")), 2):
+                                                       ("시력 보호", "EYE_CARE"),
+                                                       ("배경화면", "WALLPAPER")), 1):
                     self.check_home_intent(display[i], title, action, preview=True)
-                self.assertEqual(display[1].get(ANDROID + "fragment"),
+                self.assertEqual(display[0].get(ANDROID + "fragment"),
                                  panel_layouts.WIDGETS + "BrightnessInfoFragment")
-                self.assertIsNone(display[1].find("intent"))
+                self.assertIsNone(display[0].find("intent"))
                 self.assertEqual(panel_layouts.row(display, "daydream").get(ANDROID + "fragment"),
                                  panel_layouts.WIDGETS + "PanelDaydreamFragment")
                 correction = panel_layouts.row(display, "color_correction_only_twopanel")
                 self.assertEqual(correction.get(ANDROID + "fragment"),
                                  "com.android.tv.settings.accessibility.AccessibilityColorCorrectionPreferenceFragment")
-                self.assertEqual(display[-1].find("intent").get(ANDROID + "targetClass"),
+                self.assertEqual(audio[-1].find("intent").get(ANDROID + "targetClass"),
                                  "com.android.tv.settings.system.CaptionSetupActivity")
                 access = ElementTree.parse(dest / "xml" / access_file).getroot()
                 hidden = panel_layouts.row(access, "accessibility_display_category")
@@ -246,7 +262,7 @@ class DevicePreferencesTest(unittest.TestCase):
                 self.assertEqual([item.get(ANDROID + "key") for item in controls], ["accessibility_timeout"])
                 self.assertEqual(panel_layouts.row(hidden, "toggle_bounce_key").tag, panel_layouts.SWITCH)
                 for key in ("toggle_bold_text", "toggle_high_text_contrast", "toggle_audio_description"):
-                    control = panel_layouts.row(display, key)
+                    control = panel_layouts.row(audio if key == "toggle_audio_description" else display, key)
                     self.assertEqual(control.tag, panel_layouts.WIDGETS + "PanelSwitchPreference")
                     self.assertEqual(control.get(ANDROID + "persistent"), "false")
                     self.assertEqual(panel_layouts.row(hidden, key).tag, panel_layouts.SWITCH)
@@ -264,26 +280,23 @@ class DevicePreferencesTest(unittest.TestCase):
                 self.assertEqual(remote.get(ANDROID + "fragment"),
                                  "com.android.tv.settings.accessibility.AccessibilityServiceFragment")
 
-    def test_panel_icons(self):
+    def test_panel_text_only_rows(self):
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp) / "panel"
             panel_layouts.prepare(APP / "res", dest)
-            names = set()
-            for filename in ("main_prefs.xml", "main_prefs_x.xml", "device_two_panel.xml",
-                             "device_x.xml", "keyboard.xml", "channels_and_inputs_vendor.xml",
-                             "display_sound.xml", "display_sound_x.xml", "network.xml", "network_x.xml"):
-                tree = ElementTree.parse(dest / "xml" / filename)
-                for node in tree.iter():
-                    icon = node.get(ANDROID + "icon", "")
-                    if icon.startswith("@drawable/"):
-                        names.add(icon.split("/", 1)[1])
-            self.assertTrue({"ic_keyboard", "ic_device_prefs", "ic_home", "ic_settings",
-                             "ic_remotes_and_accessories", "ic_devices_other"}.issubset(names))
-            for name in names:
-                icon = ElementTree.parse(dest / "drawable" / (name + ".xml")).getroot()
-                self.assertEqual(icon.tag, "vector", name)
-                for dim in ("width", "height"):
-                    self.assertEqual(icon.get(ANDROID + dim), "36dp", name)
+            layouts = list((dest / "xml").glob("*.xml"))
+            self.assertTrue(set(MAIN_LAYOUTS + NETWORK_LAYOUTS).issubset(p.name for p in layouts))
+            for layout in layouts:
+                for node in ElementTree.parse(layout).iter():
+                    self.assertNotIn(ANDROID + "icon", node.attrib, layout.name)
+            theme = ElementTree.parse(dest / "values/panel_theme.xml")
+            dims = {node.get("name"): node.text for node in theme.findall("dimen")}
+            for key in ("lb_preference_item_icon_size", "preference_icon_offset"):
+                self.assertEqual(dims[key], "0dp", key)
+            inset = 12 + int(dims["lb_preference_item_icon_margin_end"].removesuffix("dp"))
+            self.assertEqual(inset, 25)
+            self.assertEqual(dims["tp_preference_category_title_padding_start"], f"{inset}dp")
+            self.assertEqual(dims["tp_preference_min_height"], "56dp")
 
     def test_panel_colors_and_remote_focus(self):
         panel = APP / "panel-res"

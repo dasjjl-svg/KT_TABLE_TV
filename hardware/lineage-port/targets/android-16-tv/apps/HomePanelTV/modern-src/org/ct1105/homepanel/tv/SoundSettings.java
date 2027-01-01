@@ -3,6 +3,7 @@ package org.ct1105.homepanel.tv;
 import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.KeyEvent;
+import android.view.View;
 import android.widget.CheckedTextView;
 import android.widget.TextView;
 import java.util.EnumMap;
@@ -20,7 +21,6 @@ final class SoundSettings {
     private final PanelActivity host;
     private final SoundTuner tuner;
     private final EnumMap<Mode, CheckedTextView> rows = new EnumMap<>(Mode.class);
-    private final TextView status;
     private final TextView bassValue;
     private final TextView trebleValue;
     private final TextView vocalValue;
@@ -34,8 +34,8 @@ final class SoundSettings {
         this.host = host;
         this.tuner = tuner;
         pane = new SettingsPane(host, "음향 모드");
-        status = pane.detail;
-        status.setText("현재 모드를 확인하고 있습니다…");
+        pane.detail.setVisibility(View.GONE);
+        pane.detail.setTextColor(0xffffcd8a);
         TypedValue marker = new TypedValue();
         host.getTheme().resolveAttribute(android.R.attr.listChoiceIndicatorSingle, marker, true);
         for (Mode mode : Mode.values()) {
@@ -100,7 +100,6 @@ final class SoundSettings {
     private void choose(Mode mode) {
         if (busy) return;
         busy = true;
-        status.setText("적용하고 있습니다…");
         tuner.select(mode, result -> render(result, false));
     }
 
@@ -116,21 +115,18 @@ final class SoundSettings {
         else d = Math.max(0, Math.min(QbsClient.DRC_MAX, d + delta));
 
         busy = true;
-        status.setText("음향을 조절하고 있습니다…");
         tuner.adjustCustom(b, t, v, d, result -> render(result, false));
     }
 
     private void togglePolarity() {
         if (busy || latest == null) return;
         busy = true;
-        status.setText("위상 설정을 적용하고 있습니다…");
         tuner.setInvertRight(!latest.invertRight, result -> render(result, false));
     }
 
     private void resetAll() {
         if (busy) return;
         busy = true;
-        status.setText("순정 QBS 기본값을 복원하고 있습니다…");
         tuner.resetDefaults(result -> render(result, false));
     }
 
@@ -152,19 +148,10 @@ final class SoundSettings {
         trebleValue.setText("고음      " + formatDb(result.trebleDbX2));
         vocalValue.setText("음성 명료도      " + formatDb(result.vocalDbX2));
         drcValue.setText(String.format(Locale.US, "음량 평준화      ◀  %d%%  ▶", result.drcStrength));
-        polarityButton.setVisibility(result.qbsKernelActive ? android.view.View.VISIBLE : android.view.View.GONE);
-        rows.get(Mode.CUSTOM).setText(result.qbsKernelActive ? Mode.CUSTOM.label : "사용자 조절");
-        rows.get(Mode.QBS_TV).setText(result.qbsKernelActive ? Mode.QBS_TV.label : "표준");
-        rows.get(Mode.QBS_MUSIC).setText(result.qbsKernelActive ? Mode.QBS_MUSIC.label : "음악");
+        polarityButton.setVisibility(result.qbsKernelActive ? View.VISIBLE : View.GONE);
         polarityButton.setText("오른쪽 채널 위상 반전  ·  " + (result.invertRight ? "켜짐" : "꺼짐"));
 
-        status.setTextColor(result.warning == null ? 0xff9dc5ff : 0xffffcd8a);
-        if (result.warning != null) {
-            status.setText(result.warning);
-        } else {
-            String engine = result.qbsKernelActive ? " · 순정 QBS 엔진"
-                    : (result.mode == Mode.FLAT ? "" : " · 소프트웨어 EQ");
-            status.setText("사용 중  ·  " + rows.get(result.mode).getText() + engine);
-        }
+        pane.detail.setText(result.warning);
+        pane.detail.setVisibility(result.warning == null ? View.GONE : View.VISIBLE);
     }
 }

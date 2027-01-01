@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the real keep-data installer against disposable regular files.
-Usage: python3 verify_114.py <extracted-1.1.4-or-1.1.5-root> <extracted-1.1.6-root>
+Usage: python3 verify_114.py <extracted-1.1.4-to-1.1.6-root> <extracted-1.1.7-root>
 Requires a host C compiler, no devices, root privileges or mounted images.
 """
 import hashlib
@@ -162,8 +162,8 @@ def check(old, new, tmp):
         (usb / name).symlink_to(src / name)
     for line in (b / "manifest.txt").read_text().splitlines()[1:]:
         link(line.split()[2], b)
-    def run(fault, model="SB"):
-        result = subprocess.run(["./verify", "Kaonmedia CT1105-" + model + " (Hi3798CV200)", fault],
+    def run(fault, model="CT1105-SB", soc="Hi3798CV200"):
+        result = subprocess.run(["./verify", f"Kaonmedia {model} ({soc})", fault],
                                 cwd=tmp, capture_output=True, text=True, timeout=240)
         print(model, fault, result.stdout, result.stderr.strip(), flush=True)
         assert result.returncode == 0
@@ -172,17 +172,29 @@ def check(old, new, tmp):
     run("old-manifest")
     link("manifest.txt", b)
     run("moved")
-    run("small", "LW")
-    run("model", "LW-pro")
+    run("small", "CT1105-LW")
+    run("small", "CT1105")
+    for bad in ("CT1105-LW-pro", "CT1105-BW", "CT11050", "CT1105-", "CT1100"):
+        run("model", bad)
+    run("model", "CT1105", "Hi3798MV200")
     for data in (sb[:1024], bytes(2048), sb[:1144] + bytes(904)):
         userdata.write_bytes(data)
         run("bad-userdata")
     userdata.write_bytes(sb + marker)
     for name in ("boot.img", "system.img"):
-        link(name, a)
-        run("old-" + name)
+        # 1.1.6 and 1.1.7 deliberately ship identical boot.img bytes.
+        if sha(a / name) != sha(b / name):
+            link(name, a)
+            run("old-" + name)
+        else:
+            link(name, b)
+            (usb / name).unlink()
+            shutil.copyfile(b / name, usb / name)
+            with (usb / name).open("r+b") as f:
+                f.write(b"corrupt")
+            run("corrupt-" + name, "CT1105")
         link(name, b)
-    for model in ("SB", "LW"):
+    for model in ("CT1105", "CT1105-SB", "CT1105-LW"):
         run("ok", model)
         assert sha(tmp / "mmcblk0p15") == sha(b / "system.img")
         assert sha(tmp / "mmcblk0p8", 32*MiB) == sha(b / "boot.img")
@@ -190,7 +202,7 @@ def check(old, new, tmp):
         assert (tmp / "mmcblk0p2").read_bytes() == env
         assert (tmp / "mmcblk0p10").read_bytes().startswith(b"boot-kernel")
         assert list(map(sha, untouched)) == before
-    print("PASS file-backed keep-data upgrade", old.name, "to 1.1.6, reinstall, corruption and stale marker refusal")
+    print("PASS file-backed keep-data upgrade", old.name, "to 1.1.7, reinstall, corruption and stale marker refusal")
 
 
 if __name__ == "__main__":

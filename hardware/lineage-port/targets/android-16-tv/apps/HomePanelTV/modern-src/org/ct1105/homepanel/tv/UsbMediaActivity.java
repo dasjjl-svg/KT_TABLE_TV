@@ -62,7 +62,6 @@ public final class UsbMediaActivity extends HomePlatform {
     private ListView list;
     private UsbMediaPreview previews;
     private UsbVideoPlayer video;
-    private UsbPhotoViewer photo;
     private UsbMusicControls music;
 
     static Intent intent(Context context, String mode) {
@@ -82,16 +81,11 @@ public final class UsbMediaActivity extends HomePlatform {
             unit = "곡";
             emptyText = "재생할 음악이 없습니다";
             formats = "MP3   ·   M4A   ·   FLAC   ·   WAV   ·   OGG 등";
-        } else if ("photo".equals(mode)) {
-            setTitle("사진");
-            unit = "장";
-            emptyText = "표시할 사진이 없습니다";
-            formats = "JPG   ·   PNG   ·   WebP   ·   HEIC   ·   GIF 등";
         } else {
             finish();
             return;
         }
-        if (!"photo".equals(mode)) previews = new UsbMediaPreview("video".equals(mode));
+        previews = new UsbMediaPreview("video".equals(mode));
         buildBrowser();
         registerHomeBack(this::goBack);
     }
@@ -128,21 +122,6 @@ public final class UsbMediaActivity extends HomePlatform {
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         count = text(16, MUTED);
         header.addView(count);
-        if ("photo".equals(mode)) {
-            TextView restore = text(15, ACCENT);
-            restore.setText("기본 배경 복원");
-            restore.setGravity(Gravity.CENTER);
-            restore.setFocusable(true);
-            int[] focused = {android.R.attr.state_focused};
-            restore.setBackground(surface(focused, KEY, 18));
-            restore.setTextColor(new ColorStateList(new int[][] {focused, PRESSED, {}},
-                    new int[] {WHITE, WHITE, ACCENT}));
-            restore.setOnClickListener(v -> HomeWallpaper.choose(this, null));
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(130), dp(36));
-            rp.setMarginStart(dp(16));
-            header.addView(restore, rp);
-            HomeWallpaper.bindRestore(restore);
-        }
         browser.addView(header, -1, dp(68));
 
         message = column();
@@ -177,7 +156,7 @@ public final class UsbMediaActivity extends HomePlatform {
         back.requestFocus();
     }
 
-    private static long mountedDevice() {
+    static long mountedDevice() {
         try {
             StructStat stat = Os.stat(UsbPlaylist.ROOT.getPath());
             if (stat.st_uid == android.os.Process.myUid() && OsConstants.S_ISDIR(stat.st_mode))
@@ -254,7 +233,6 @@ public final class UsbMediaActivity extends HomePlatform {
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             if ("video".equals(mode)) return UsbPlaylist.videos(UsbPlaylist.ROOT);
-            if ("photo".equals(mode)) return UsbPlaylist.photos(UsbPlaylist.ROOT);
             return UsbPlaylist.scan(UsbPlaylist.ROOT);
         } catch (IOException | RuntimeException unavailable) {
             return null;
@@ -286,9 +264,6 @@ public final class UsbMediaActivity extends HomePlatform {
                 stopService(new Intent(this, UsbMusicService.class));
                 video = new UsbVideoPlayer(this, () -> step(-1), () -> step(1), this::returnToList);
                 root.addView(video);
-            } else if ("photo".equals(mode)) {
-                photo = new UsbPhotoViewer(this, () -> step(-1), () -> step(1), this::returnToList);
-                root.addView(photo);
             } else {
                 music = new UsbMusicControls(this, this::returnToList);
                 root.addView(music);
@@ -296,18 +271,16 @@ public final class UsbMediaActivity extends HomePlatform {
         }
         File file = files.get(selection);
         if (video != null) video.show(file, device, selection, files.size());
-        else if (photo != null) photo.show(file, device, selection, files.size());
         else music.show(file, device);
     }
 
     private void step(int delta) {
-        if (files.size() > 1 && (video != null || photo != null))
+        if (files.size() > 1 && video != null)
             open((selection + delta + files.size()) % files.size());
     }
 
     private void releasePlayer() {
         if (video != null) { video.close(); root.removeView(video); video = null; }
-        if (photo != null) { photo.close(); root.removeView(photo); photo = null; }
         if (music != null) { music.close(); root.removeView(music); music = null; }
         browser.setVisibility(View.VISIBLE);
     }
@@ -318,7 +291,7 @@ public final class UsbMediaActivity extends HomePlatform {
     }
 
     private void goBack() {
-        if (video != null || photo != null || music != null) returnToList();
+        if (video != null || music != null) returnToList();
         else finish();
     }
 
@@ -348,7 +321,7 @@ public final class UsbMediaActivity extends HomePlatform {
         started = false;
         ui.removeCallbacksAndMessages(null);
         cancelScan();
-        if (video != null || music != null || photo != null) returnToList();
+        if (video != null || music != null) returnToList();
         super.onStop();
     }
 

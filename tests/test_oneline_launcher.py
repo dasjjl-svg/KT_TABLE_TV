@@ -26,11 +26,11 @@ class OneLineLauncherTests(unittest.TestCase):
     def write_sum(self, digest):
         (self.release / (ASSET + '.sha256')).write_text(f'{digest}  {ASSET}\n')
 
-    def invoke(self, *arguments, run=True, piped=False):
+    def invoke(self, *arguments, run=True, piped=False, name='KT-TableTV.sh'):
         environment = {**os.environ, 'CT1105_RELEASE_BASE_URL': self.release.as_uri(), 'CT1105_ONECLICK_HOME': str(self.home)}
         environment.pop('CT1105_RELEASE_TAG', None)
         environment['CT1105_NO_RUN'] = '0' if run else '1'
-        script = ROOT / 'KT-TableTV.sh'
+        script = ROOT / name
         if piped:
             return subprocess.run(['/bin/sh', '-s', '--', *arguments], input=script.read_bytes(), env=environment, capture_output=True)
         return subprocess.run(['/bin/sh', str(script), *arguments], stdin=subprocess.DEVNULL, env=environment, capture_output=True)
@@ -81,11 +81,21 @@ class OneLineLauncherTests(unittest.TestCase):
         else:
             self.assertIn(str(self.installed()).encode(), result.stdout)
 
+    def test_oneclick_shortcuts_use_usb_installer(self):
+        for name in ('KT-TableTV-OneClick.sh', 'KT-TableTV-OneClick.command'):
+            with self.subTest(name=name):
+                result = self.invoke(name=name, run=False)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                self.assertEqual(self.installed().read_bytes(), self.binary)
+                result = self.invoke('--verify', 'folder with spaces', name=name)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                self.assertIn(b'|--verify|folder with spaces|', result.stdout)
+
     def test_powershell_launcher_is_ascii_and_points_at_same_release(self):
         text = (ROOT / 'KT-TableTV.ps1').read_bytes()
         text.decode('ascii')
         shell = (ROOT / 'KT-TableTV.sh').read_text(encoding='utf-8')
-        for needle in ('https://github.com/dasjjl-svg/KT_TABLE_TV', 'v1.1.6'):
+        for needle in ('https://github.com/dasjjl-svg/KT_TABLE_TV', 'v1.1.7'):
             self.assertIn(needle.encode(), text)
             self.assertIn(needle, shell)
 

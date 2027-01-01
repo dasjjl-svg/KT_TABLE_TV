@@ -117,8 +117,9 @@ abstract class HomePlatform extends Activity {
 
     final Bundle mediaOptions(ActivityOptions options, int[] bounds, String pkg) {
         Rect frame = bounds == null ? null : new Rect(bounds[0], bounds[1], bounds[2], bounds[3]);
-        if (frame == null && GenieCommandPolicy.NETFLIX_PACKAGE.equals(pkg)) {
-            // Keep this mobile client in a landscape multi-window task even
+        if (frame == null && (GenieCommandPolicy.NETFLIX_PACKAGE.equals(pkg)
+                || QuickSlots.COUPANG_PACKAGE.equals(pkg))) {
+            // Keep these mobile clients in a landscape multi-window task even
             // when expanded. Use the current display (LCD or HDMI), not a
             // fixed resolution. Its visible full-size mode has no panel chrome.
             Rect display = getWindowManager().getMaximumWindowMetrics().getBounds();

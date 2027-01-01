@@ -26,6 +26,15 @@ public final class SettingsPreviewProvider extends ContentProvider {
         HomePanelApp app = (HomePanelApp) getContext().getApplicationContext();
         if (app == null) return Bundle.EMPTY;
         switch (action) {
+            case "WALLPAPER":
+                ArrayList<String> backgrounds = new ArrayList<>();
+                HomeWallpaper.Style active = HomeWallpaper.selected(app);
+                for (HomeWallpaper.Style style : HomeWallpaper.Style.values()) {
+                    if (style != HomeWallpaper.Style.PHOTO || HomeWallpaper.hasPhoto(app))
+                        backgrounds.add(style.label);
+                }
+                backgrounds.add("사진 앱에서 선택");
+                return modes(backgrounds, backgrounds.indexOf(active.label), "확인을 눌러 홈 배경을 미리 보세요.");
             case "PICTURE_MODE":
             case "EYE_CARE":
                 if (app.pqTuner() == null) return Bundle.EMPTY;
@@ -37,24 +46,15 @@ public final class SettingsPreviewProvider extends ContentProvider {
                 } else {
                     for (PqTuner.EyeCare e : PqTuner.EyeCare.values()) options.add(e.label);
                 }
-                return modes(options, picture ? pq.preset.ordinal() : pq.eyeCare.ordinal(), pq.warning);
+                String detail = pq.warning;
+                if (!picture && detail == null) detail = "사용 중  ·  " + pq.eyeCare.label;
+                return modes(options, picture ? pq.preset.ordinal() : pq.eyeCare.ordinal(), detail);
             case "SOUND_MODE":
                 if (app.soundTuner() == null) return Bundle.EMPTY;
                 SoundTuner.Result sound = app.soundTuner().previewSnapshot();
-                ArrayList<String> modes = new ArrayList<>();
-                for (SoundTuner.Mode mode : SoundTuner.Mode.values()) {
-                    String label = mode.label;
-                    if (!sound.qbsKernelActive) {
-                        switch (mode) {
-                            case QBS_TV: label = "표준"; break;
-                            case QBS_MUSIC: label = "음악"; break;
-                            case CUSTOM: label = "사용자 조절"; break;
-                            default: break;
-                        }
-                    }
-                    modes.add(label);
-                }
-                return modes(modes, sound.mode.ordinal(), sound.warning);
+                ArrayList<String> soundOptions = new ArrayList<>();
+                for (SoundTuner.Mode mode : SoundTuner.Mode.values()) soundOptions.add(mode.label);
+                return modes(soundOptions, sound.mode.ordinal(), sound.warning);
             case "HDMI":
                 return hdmi(readHdmi());
             case "IR_REMOTE":
@@ -67,9 +67,8 @@ public final class SettingsPreviewProvider extends ContentProvider {
         }
     }
 
-    private static Bundle modes(ArrayList<String> options, int selected, String warning) {
-        return result(selected, warning != null ? warning : "사용 중  ·  " + options.get(selected),
-                options.toArray(new String[0]));
+    private static Bundle modes(ArrayList<String> options, int selected, String detail) {
+        return result(selected, detail == null ? "" : detail, options.toArray(new String[0]));
     }
 
     private static Bundle result(int selected, String detail, String... labels) {

@@ -82,6 +82,30 @@ public final class QuickSlotsTest {
         check(defaults.equals(new QuickSlots("tile1,tile1,tile2,tile3,tile4,tile5,tile6").encode()));
         check(defaults.equals(new QuickSlots("tile0,tile1,tile2,file:///tmp,tile4,tile5,tile6").encode()));
         hiddenApps(full, plain);
+        coupangShortcut(full, plain);
+    }
+
+    private static void coupangShortcut(int[] full, int[] plain) {
+        QuickSlots s = new QuickSlots(null);
+        String saved = s.placeCoupang(null);
+        check(saved.equals("0,1,6,7,2,3,4,5"));
+        check(s.get(7).equals("pkg:com.coupang.mobile.play"));
+        check(saved.equals(s.placeCoupang(saved)));
+        check(Arrays.equals(GenieCommandPolicy.restoreTileOrder(s.visible(plain), saved),
+                new int[]{0,1,7,2,3,4,5}));
+        check(Arrays.equals(GenieCommandPolicy.restoreTileOrder(
+                s.visible(full, Collections.singleton(QuickSlots.COUPANG)), saved), full));
+        s = new QuickSlots("tile0,tile1,tile2,tile3,tile4,tile5,tile6,video,music,photo");
+        saved = s.placeCoupang("3,1,6,2,0,4,5,9,7,8");
+        check(saved.equals("3,1,6,10,2,0,4,5,9,7,8"));
+        check(s.get(7).equals("video") && s.get(10).equals(QuickSlots.COUPANG));
+        check(s.placeCoupang("10,1,6,2,3,0,4,5,7,8,9").equals("1,6,10,2,3,0,4,5,7,8,9"));
+        s = new QuickSlots("tile0,tile1,tile2,tile3,tile4,tile5,photo");
+        check(s.placeCoupang(null).equals("0,1,6,7,2,3,4,5"));
+        s = new QuickSlots("tile0,tile1,tile2,tile3,tile4,tile5,tile6,video,music,photo,pkg:a,pkg:b");
+        String before = s.encode();
+        check(s.placeCoupang(null) == null && before.equals(s.encode()));
+        System.out.println("PASS Coupang #4 between Netflix and CHZZK, saved order, hidden and full rows");
     }
 
     private static void hiddenApps(int[] full, int[] plain) {

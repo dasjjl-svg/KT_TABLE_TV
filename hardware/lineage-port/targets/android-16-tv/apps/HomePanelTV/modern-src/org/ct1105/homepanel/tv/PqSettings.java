@@ -1,8 +1,8 @@
 package org.ct1105.homepanel.tv;
 
 import android.util.TypedValue;
+import android.view.View;
 import android.widget.CheckedTextView;
-import android.widget.TextView;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -22,7 +22,7 @@ final class PqSettings<T extends Enum<T>> {
     private final T[] options;
     private final Selector<T> selector;
     private final Map<T, CheckedTextView> rows = new LinkedHashMap<>();
-    private final TextView status;
+    private final boolean showStatus;
     private final SettingsPane pane;
     private boolean busy = true;
 
@@ -30,7 +30,7 @@ final class PqSettings<T extends Enum<T>> {
         return new PqSettings<>(
                 host,
                 tuner,
-                "화질 모드",
+                "화질 모드", /* showStatus= */ false,
                 PqTuner.Preset.values(),
                 new Selector<PqTuner.Preset>() {
                     @Override
@@ -55,7 +55,7 @@ final class PqSettings<T extends Enum<T>> {
         return new PqSettings<>(
                 host,
                 tuner,
-                "시력 보호",
+                "시력 보호", /* showStatus= */ true,
                 PqTuner.EyeCare.values(),
                 new Selector<PqTuner.EyeCare>() {
                     @Override
@@ -76,16 +76,16 @@ final class PqSettings<T extends Enum<T>> {
                 });
     }
 
-    private PqSettings(PanelActivity host, PqTuner tuner, String heading,
+    private PqSettings(PanelActivity host, PqTuner tuner, String heading, boolean showStatus,
                        T[] options, Selector<T> selector) {
         this.host = host;
         this.tuner = tuner;
         this.options = options;
         this.selector = selector;
+        this.showStatus = showStatus;
 
         pane = new SettingsPane(host, heading);
-        status = pane.detail;
-        status.setText("현재 설정을 확인하고 있습니다…");
+        setStatus("현재 설정을 확인하고 있습니다…", null);
         TypedValue marker = new TypedValue();
         host.getTheme().resolveAttribute(android.R.attr.listChoiceIndicatorSingle, marker, true);
         for (T option : options) {
@@ -107,7 +107,7 @@ final class PqSettings<T extends Enum<T>> {
     private void choose(T option) {
         if (busy) return;
         busy = true;
-        status.setText("적용하고 있습니다…");
+        setStatus("적용하고 있습니다…", null);
         selector.apply(tuner, option, result -> render(result, false));
     }
 
@@ -121,9 +121,12 @@ final class PqSettings<T extends Enum<T>> {
         if (first && rows.containsKey(selected)) {
             rows.get(selected).requestFocus();
         }
-        status.setTextColor(result.warning == null ? 0xff9dc5ff : 0xffffcd8a);
-        status.setText(result.warning != null
-                ? result.warning
-                : "사용 중  ·  " + selector.labelOf(selected));
+        setStatus("사용 중  ·  " + selector.labelOf(selected), result.warning);
+    }
+
+    private void setStatus(String message, String warning) {
+        pane.detail.setVisibility(showStatus || warning != null ? View.VISIBLE : View.GONE);
+        pane.detail.setTextColor(warning == null ? 0xff9dc5ff : 0xffffcd8a);
+        pane.detail.setText(warning != null ? warning : (showStatus ? message : null));
     }
 }

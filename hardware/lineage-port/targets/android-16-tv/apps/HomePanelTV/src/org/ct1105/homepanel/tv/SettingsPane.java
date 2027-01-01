@@ -24,6 +24,7 @@ import android.widget.TextView;
 final class SettingsPane extends FrameLayout {
     private final PanelActivity host;
     private final LinearLayout column;
+    private View preview;
     final TextView title, detail;
     final ScrollView scroll;
     final LinearLayout rows;
@@ -84,6 +85,11 @@ final class SettingsPane extends FrameLayout {
         }
     }
 
+    void setPreview(View content) {
+        preview = content;
+        addView(content, 0, new FrameLayout.LayoutParams(0, -1, Gravity.LEFT));
+    }
+
     @Override protected void onMeasure(int w, int h) {
         int width = MeasureSpec.getSize(w);
         int height = MeasureSpec.getSize(h);
@@ -91,6 +97,7 @@ final class SettingsPane extends FrameLayout {
         int paneWidth = width < host.dp(600) ? width : Math.round(width * (456f / 960f));
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) column.getLayoutParams();
         params.width = paneWidth;
+        if (preview != null) preview.getLayoutParams().width = width - paneWidth;
         boolean compact = height < host.dp(355);
         int start = Math.min(host.dp(48), paneWidth / 8);
         int end = Math.min(host.dp(38), paneWidth / 12);
@@ -120,7 +127,7 @@ final class SettingsPane extends FrameLayout {
         row.setTextSize(16);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinHeight(host.dp(56));
-        row.setPadding(host.dp(18), host.dp(9), host.dp(16), host.dp(9));
+        row.setPadding(host.dp(25), host.dp(9), host.dp(16), host.dp(9));
         row.setFocusable(true);
         StateListAnimator lift = new StateListAnimator();
         lift.addState(states[0], scale(row, .99f, 70));

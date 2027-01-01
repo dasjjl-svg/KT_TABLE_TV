@@ -8,6 +8,8 @@ import android.provider.Settings;
 /** Presents one action above TvSettings without bringing the singleTask launcher forward. */
 public final class HomeSettingsActivity extends PanelActivity {
     private static final String PREFIX = "org.ct1105.homepanel.tv.action.";
+    private static final int PICK_WALLPAPER = 43;
+    private boolean choosingPhoto;
     private Thread request;
 
     @Override
@@ -26,6 +28,8 @@ public final class HomeSettingsActivity extends PanelActivity {
             new HdmiSettings(this).show();
         } else if ((PREFIX + "PICTURE_MODE").equals(action)) {
             PqSettings.pictureMode(this, ((HomePanelApp) getApplication()).pqTuner()).show();
+        } else if ((PREFIX + "WALLPAPER").equals(action)) {
+            new WallpaperSettings(this).show();
         } else if ((PREFIX + "EYE_CARE").equals(action)) {
             PqSettings.eyeCare(this, ((HomePanelApp) getApplication()).pqTuner()).show();
         } else if ((PREFIX + "SOUND_MODE").equals(action)) {
@@ -72,6 +76,25 @@ public final class HomeSettingsActivity extends PanelActivity {
         request.start();
     }
 
+    void pickWallpaper() {
+        if (choosingPhoto) return;
+        choosingPhoto = true;
+        try {
+            startActivityForResult(PhotoGalleryActivity.intent(this, true), PICK_WALLPAPER);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            choosingPhoto = false;
+            showActionToast("사진 앱을 열 수 없습니다.");
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_WALLPAPER) {
+            choosingPhoto = false;
+            if (resultCode == RESULT_OK) new WallpaperSettings(this).show();
+        }
+    }
+
     @Override
     void openIntent(Intent intent) {
         try {
@@ -98,7 +121,7 @@ public final class HomeSettingsActivity extends PanelActivity {
     @Override
     protected void onStop() {
         // TV-screen and Genie can switch tasks without sending Back to the pane.
-        if (!isChangingConfigurations()) finish();
+        if (!choosingPhoto && !isChangingConfigurations()) finish();
         super.onStop();
     }
 

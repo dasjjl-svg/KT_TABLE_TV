@@ -162,8 +162,10 @@ final class PanelWindow extends BroadcastReceiver {
 
     // A phone splash or a separate player task can disregard the launch bounds.
     // Apply only to the foreground mobile client, never to the display or other apps.
-    boolean fitNetflix(RunningTaskInfo top) {
-        final String pkg = NetflixNavigationPolicy.APP;
+    boolean fitMobile(RunningTaskInfo top) {
+        if (top == null || top.topActivity == null) return false;
+        final String pkg = top.topActivity.getPackageName();
+        if (!MobileNavigationPolicy.supported(pkg)) return false;
         if (expanding || service.checkSelfPermission("android.permission.MANAGE_ACTIVITY_TASKS")
                    != PackageManager.PERMISSION_GRANTED) return false;
         try {
@@ -171,7 +173,7 @@ final class PanelWindow extends BroadcastReceiver {
             if (window == null) return false;
             Rect actual = window.frame;
             Rect screen = screen();
-            if (!NetflixNavigationPolicy.correctBounds(window.mode, actual.width(), actual.height(),
+            if (!MobileNavigationPolicy.correctBounds(window.mode, actual.width(), actual.height(),
                     screen.width(), screen.height())) return false;
             boolean mini = pkg.equals(app) && bounds != null && screen.contains(bounds)
                     && (task == top.taskId || SystemClock.uptimeMillis() < launchDeadline);
@@ -187,7 +189,7 @@ final class PanelWindow extends BroadcastReceiver {
                 .getMaximumWindowMetrics().getBounds();
     }
 
-    // A full-display Netflix task may also be freeform. Require the exact task
+    // A full-display mobile task may also be freeform. Require the exact task
     // and rectangle announced by Home. Never resize or dismiss a window on a key.
     @SuppressWarnings("deprecation")
     String mediaOwner() {
@@ -341,7 +343,7 @@ final class PanelWindow extends BroadcastReceiver {
             Intent open = pm.getLeanbackLaunchIntentForPackage(app);
             if (open == null) open = pm.getLaunchIntentForPackage(app);
             if (open == null) { select(-1); return; }
-            boolean mobile = NetflixNavigationPolicy.APP.equals(app);
+            boolean mobile = MobileNavigationPolicy.supported(app);
             ActivityOptions launch = ActivityOptions.makeBasic();
             if (mobile) launch.setLaunchBounds(screen());
             Bundle options = launch.toBundle();
@@ -362,8 +364,8 @@ final class PanelWindow extends BroadcastReceiver {
             hide();
         } else if (window.frame.equals(screen())) {
             // The surface already fills the display. Clear freeform overrides
-            // without moving it again. Mobile Netflix needs landscape freeform.
-            if (!NetflixNavigationPolicy.APP.equals(app)) resize(window.task, null);
+            // without moving it again. Mobile clients need landscape freeform.
+            if (!MobileNavigationPolicy.supported(app)) resize(window.task, null);
             hide();
         } else if (SystemClock.uptimeMillis() < verifyUntil) {
             main.postDelayed(checkWindow, 100);

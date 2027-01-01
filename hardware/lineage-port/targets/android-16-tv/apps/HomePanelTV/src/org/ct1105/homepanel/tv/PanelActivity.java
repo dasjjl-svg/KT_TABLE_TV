@@ -54,8 +54,18 @@ abstract class PanelActivity extends HomePlatform {
         return panelPrefs().getStringSet(QuickSlots.HIDDEN_PREF, Collections.emptySet());
     }
 
+    // Treat a temporarily unavailable client as hidden only for shortcut layout.
+    // Never persist this synthetic entry in the app drawer's hidden list.
+    final Set<String> hiddenShortcuts() {
+        Set<String> hidden = hiddenApps();
+        if (hidden.contains(QuickSlots.COUPANG) || customIntent(QuickSlots.COUPANG) != null) return hidden;
+        Set<String> result = new java.util.HashSet<>(hidden);
+        result.add(QuickSlots.COUPANG);
+        return result;
+    }
+
     final String shortcutOrder(QuickSlots slots, int[] order) {
-        return slots.saveOrder(order, panelPrefs().getString(HomeLayoutEditor.APPS, null), hiddenApps());
+        return slots.saveOrder(order, panelPrefs().getString(HomeLayoutEditor.APPS, null), hiddenShortcuts());
     }
 
     final PanelApiClient.Config activePanelConfig() {

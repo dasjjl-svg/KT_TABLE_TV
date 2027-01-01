@@ -1,4 +1,4 @@
-# CT1105-SB 및 CT1105-LW USB 설치 프로그램
+# CT1105-SB · CT1105-LW · CT1105 USB 설치 프로그램
 
 > 설치하려는 분은 **[USB 설치 매뉴얼](../../docs/USB_INSTALL_KO.md)** 을 보세요. 이 문서는 동작 방식과 파일 형식, 빌드 방법을 적은 것입니다.
 
@@ -104,6 +104,21 @@ ANDROID_NDK_HOME=/path/to/android-ndk FONT=/path/to/NotoSansKR-Regular.ttf ./bui
 묶음 인자는 선택입니다. 빼면 "설정 유지" 설치만 되는 설치 파일이 됩니다.
 
 글꼴은 빌드할 때만 읽습니다. 글리프가 실행 파일에 들어가므로 배포본에는 Noto Sans KR(OFL 1.1)처럼 임베딩이 허용된 글꼴을 쓰세요.
+
+## v1.1.7 모델 검사 및 앱 업데이트
+
+[설치와 검증 범위](../../docs/TV_UPDATE_1.1.7_KO.md) · [논리 영역별 명세](roles/layout.json)
+
+순정 도우미는 `Build.MODEL`의 `CT1105-SB`, `CT1105_SB`, `CT1105-LW`, `CT1105_LW`, `CT1105`를 정확히 대조합니다. USB 부팅 뒤에는 커널의 기기 트리에서 `Kaonmedia <모델> (Hi3798CV200)` 전체를 대조합니다. 모델명 부분은 SB·LW의 하이픈 표기와 접미사 없는 CT1105입니다. Android가 보고하는 짧은 이름을 기기 트리 값으로 대신 쓰지 않습니다. 기존 파티션 검사와 USB 외의 작업 조건은 유지합니다.
+
+이 릴리스의 호스트 검증은 다음과 같습니다. 각 배포본을 별도 디렉터리에 풀고 실행합니다.
+
+    python3 -B roles/verify.py /path/to/1.1.7/ct1105/system.img
+    python3 -B upgrade/verify_114.py /path/to/1.1.4 /path/to/1.1.7
+    python3 -B upgrade/verify_114.py /path/to/1.1.5 /path/to/1.1.7
+    python3 -B upgrade/verify_114.py /path/to/1.1.6 /path/to/1.1.7
+
+아래 이전 버전 예시는 해당 태그에서 실행합니다.
 
 ## v1.1.6 시스템 업데이트
 

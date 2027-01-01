@@ -84,7 +84,7 @@ final class MiniPlayback {
         try {
             String pkg = owner.get();
             if (pkg == null || RemotePolicy.isMusicApp(pkg)) return false;
-            boolean handled = NetflixNavigationPolicy.APP.equals(pkg)
+            boolean handled = MobileNavigationPolicy.NETFLIX.equals(pkg)
                     ? netflix.test(key) : dispatch(pkg, key);
             if (!handled && !local.handle(pkg, key, event)) return false;
             held.put(id, event.getDownTime());

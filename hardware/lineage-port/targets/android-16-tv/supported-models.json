@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "product": "lineage_ct1105_sb_tv",
+  "device": "ct1105_sb_android16",
+  "supported_models": ["CT1105-SB", "CT1105-LW", "CT1105"],
+  "aliases": {
+    "CT1105_SB": "CT1105-SB",
+    "1105-SB": "CT1105-SB",
+    "CT1105_LW": "CT1105-LW",
+    "1105-LW": "CT1105-LW"
+  }
+}

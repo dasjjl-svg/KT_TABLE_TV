@@ -135,8 +135,11 @@ public final class HomeActivity extends PanelActivity {
     private final BroadcastReceiver packageChangedReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             homeIconsStale = true;
-            if (intent.getData() != null && !GenieCommandPolicy.NETFLIX_PACKAGE.equals(
-                    intent.getData().getSchemeSpecificPart())) return;
+            if (intent.getData() != null) {
+                String pkg = intent.getData().getSchemeSpecificPart();
+                if (!GenieCommandPolicy.NETFLIX_PACKAGE.equals(pkg)
+                        && !QuickSlots.COUPANG_PACKAGE.equals(pkg)) return;
+            }
             if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
                     && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
             availabilityChanged = true;
@@ -147,7 +150,10 @@ public final class HomeActivity extends PanelActivity {
     private void refreshOptionalTile() {
         if (!availabilityChanged || idle || editor == null || homeMediaRow == null) return;
         availabilityChanged = false;
-        if (mediaTiles.length == quickSlots.visible(availableMediaTiles(), savedHidden).length) return;
+        // Installation can add a new binding even if the row previously held the same count.
+        if (hiddenShortcuts().equals(savedHidden)
+                && mediaTiles.length == quickSlots.visible(availableMediaTiles(), savedHidden).length
+                && panelPrefs().getBoolean(QuickSlots.COUPANG_PLACED, false)) return;
         int oldPosition = homeMediaRow.indexOfChild(homeMediaRow.getFocusedChild());
         if (oldPosition < 0) oldPosition = lastMediaTile;
         int oldId = mediaTiles.length == 0 ? -1 : editor.appAt(oldPosition);
@@ -650,8 +656,7 @@ public final class HomeActivity extends PanelActivity {
     private View settingsButton() {
         boolean quickPanel = supportsQuickPanel();
         ImageView gear = headerButton(quickPanel ? "빠른 설정" : GenieCommandPolicy.SETTINGS_LABEL,
-                quickPanel ? customIcon("pkg:com.android.tv.settings", dp(26))
-                        : new SettingsGear(focusText(WHITE)), quickPanel ? 4 : 7);
+                new SettingsGear(focusText(WHITE)), 7);
         gear.setNextFocusRightId(gear.getId());
         // Commit on key-up only, so a held OK never activates a control in the new panel.
         gear.setOnClickListener(v -> {
@@ -667,21 +672,18 @@ public final class HomeActivity extends PanelActivity {
         if (appList == null) return;
         ShapeDrawable grid = new ShapeDrawable(new Shape() {
             @Override public void draw(Canvas canvas, Paint paint) {
-                float w = getWidth();
-                paint.setColor(0xff506eda);
-                canvas.drawRoundRect(0, 0, w, w, w * .34f, w * .34f, paint);
-                float size = w * .25f, gap = w * .33f;
+                float size = getWidth() * .43f;
+                float gap = getWidth() - size;
                 for (int i = 0; i < 4; i++) {
-                    float x = w * .21f + (i % 2) * gap, y = w * .21f + (i / 2) * gap;
-                    paint.setColor(i == 1 ? 0xff9effff : Color.WHITE);
-                    float radius = size * (i == 1 ? .5f : .36f);
-                    canvas.drawRoundRect(x, y, x + size, y + size, radius, radius, paint);
+                    float x = (i % 2) * gap, y = (i / 2) * gap;
+                    canvas.drawRoundRect(x, y, x + size, y + size, size / 4, size / 4, paint);
                 }
             }
         });
-        grid.setIntrinsicWidth(dp(26));
-        grid.setIntrinsicHeight(dp(26));
-        ImageView button = headerButton("앱 목록", grid, 4);
+        grid.setTintList(focusText(WHITE));
+        grid.setIntrinsicWidth(dp(18));
+        grid.setIntrinsicHeight(dp(18));
+        ImageView button = headerButton("앱 목록", grid, 8);
         appListButton = button;
         button.setNextFocusRightId(settings.getId());
         settings.setNextFocusLeftId(button.getId());
@@ -1235,10 +1237,22 @@ public final class HomeActivity extends PanelActivity {
         mediaRow.setPadding(0, 0, 0, dp(6));
         // Keep images indexed by app ID even if the user moves a tile while icons load.
         ImageView[] icons = new ImageView[QuickSlots.MAX];
-        savedQuickApps = panelPrefs().getString(QuickSlots.PREF, null);
-        savedOrder = panelPrefs().getString(HomeLayoutEditor.APPS, null);
+        SharedPreferences shortcuts = panelPrefs();
+        savedQuickApps = shortcuts.getString(QuickSlots.PREF, null);
+        savedOrder = shortcuts.getString(HomeLayoutEditor.APPS, null);
         quickSlots = new QuickSlots(savedQuickApps);
-        savedHidden = hiddenApps();
+        savedHidden = hiddenShortcuts();
+        if (!savedHidden.contains(QuickSlots.COUPANG)
+                && !shortcuts.getBoolean(QuickSlots.COUPANG_PLACED, false)) {
+            String inserted = quickSlots.placeCoupang(savedOrder);
+            if (inserted != null) {
+                savedOrder = inserted;
+                savedQuickApps = quickSlots.encode();
+                shortcuts.edit().putString(QuickSlots.PREF, savedQuickApps)
+                        .putString(HomeLayoutEditor.APPS, savedOrder)
+                        .putBoolean(QuickSlots.COUPANG_PLACED, true).apply();
+            }
+        }
         mediaTiles = quickSlots.visible(availableMediaTiles(), savedHidden);
         availabilityChanged = false;
         if (mediaTiles.length == 0) mediaRow.setVisibility(View.GONE);
@@ -2465,7 +2479,7 @@ public final class HomeActivity extends PanelActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!hiddenApps().equals(savedHidden)
+        if (!hiddenShortcuts().equals(savedHidden)
                 || !TextUtils.equals(savedQuickApps, panelPrefs().getString(QuickSlots.PREF, null))
                 || !TextUtils.equals(savedOrder, panelPrefs().getString(HomeLayoutEditor.APPS, null))) {
             homeIconsStale = true;

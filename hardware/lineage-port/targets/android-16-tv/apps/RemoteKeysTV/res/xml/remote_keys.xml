@@ -1,6 +1,6 @@
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:packageNames="com.metrolist.music,com.netflix.mediaclient,kr.co.afreecatv.atv"
+    android:packageNames="com.metrolist.music,com.netflix.mediaclient,com.coupang.mobile.play,kr.co.afreecatv.atv"
     android:accessibilityEventTypes="typeViewFocused|typeViewScrolled|typeWindowStateChanged|typeWindowContentChanged"
     android:notificationTimeout="55"
     android:accessibilityFlags="flagRequestFilterKeyEvents|flagReportViewIds|flagRetrieveInteractiveWindows"

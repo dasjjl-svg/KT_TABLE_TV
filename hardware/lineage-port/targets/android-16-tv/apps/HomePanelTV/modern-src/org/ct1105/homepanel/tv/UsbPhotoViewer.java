@@ -1,5 +1,6 @@
 package org.ct1105.homepanel.tv;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
@@ -7,6 +8,7 @@ import android.graphics.ImageDecoder;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -41,12 +43,16 @@ final class UsbPhotoViewer extends FrameLayout {
     private final TextView title, position, status, wallpaper;
     private final LinearLayout info;
     private final Runnable hide;
+    private final Runnable onWallpaperSaved;
+    private Dialog confirmation;
     private Bitmap currentPhoto;
     private Future<?> pending;
     private int generation;
 
-    UsbPhotoViewer(Context context, Runnable previous, Runnable next, Runnable back) {
+    UsbPhotoViewer(Context context, Runnable previous, Runnable next, Runnable back,
+                   Runnable onWallpaperSaved) {
         super(context);
+        this.onWallpaperSaved = onWallpaperSaved;
         setBackgroundColor(CANVAS);
         setFocusableInTouchMode(true);
         image = new ImageView(context);
@@ -88,8 +94,8 @@ final class UsbPhotoViewer extends FrameLayout {
         LinearLayout controls = new LinearLayout(context);
         controls.setGravity(Gravity.END);
         info.addView(controls, compact ? -1 : -2, -2);
-        addControl(controls, "← 이전", previous);
-        addControl(controls, "다음 →", next);
+        if (previous != null) addControl(controls, "← 이전", previous);
+        if (next != null) addControl(controls, "다음 →", next);
         addControl(controls, "확인  정보", this::performClick);
         addControl(controls, "뒤로  목록", back);
         addView(info, new LayoutParams(-1, -2, Gravity.BOTTOM));
@@ -99,10 +105,10 @@ final class UsbPhotoViewer extends FrameLayout {
             boolean pressed = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
             switch (key) {
                 case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                    if (pressed) previous.run();
+                    if (pressed && previous != null) previous.run();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_MEDIA_NEXT:
-                    if (pressed) next.run();
+                    if (pressed && next != null) next.run();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
                     if (pressed) chooseWallpaper();
@@ -121,11 +127,16 @@ final class UsbPhotoViewer extends FrameLayout {
 
     private void chooseWallpaper() {
         Bitmap photo = currentPhoto;
+        if (confirmation != null && confirmation.isShowing()) return;
         if (photo != null && !photo.isRecycled() && isAttachedToWindow() && !worker.isShutdown())
-            HomeWallpaper.choose(getContext(), photo);
+            confirmation = HomeWallpaper.choose(getContext(), photo, onWallpaperSaved);
     }
 
     private void clearPhoto() {
+        if (confirmation != null) {
+            confirmation.dismiss();
+            confirmation = null;
+        }
         // The wallpaper dialog may still be saving a previously displayed bitmap.
         currentPhoto = null;
         wallpaper.cancelPendingInputEvents();
@@ -177,12 +188,31 @@ final class UsbPhotoViewer extends FrameLayout {
     }
 
     void show(File file, long device, int index, int total) {
+        show(file.getName(), index, total, (width, height) -> decode(file, device, width, height));
+    }
+
+    void show(Uri uri, int index, int total) {
+        show("기기 사진", index, total, (width, height) ->
+                decode(getContext(), uri, width, height));
+    }
+
+    static Bitmap decode(Context context, Uri uri, int width, int height) {
+        try {
+            return decode(ImageDecoder.createSource(context.getContentResolver(), uri), width, height);
+        } catch (IOException | RuntimeException | OutOfMemoryError unavailable) {
+            return null;
+        }
+    }
+
+    private interface PhotoLoader { Bitmap load(int width, int height); }
+
+    private void show(String name, int index, int total, PhotoLoader loader) {
         if (worker.isShutdown()) return;
         requestFocus();
         if (pending != null) pending.cancel(true);
         int ticket = ++generation;
         position.setText((index + 1) + " / " + total);
-        title.setText(file.getName());
+        title.setText(name);
         reveal(true);
         clearPhoto();
         status.setText("사진을 불러오는 중…");
@@ -191,7 +221,7 @@ final class UsbPhotoViewer extends FrameLayout {
         int width = Math.min(1920, getWidth() > 0 ? getWidth() : display.widthPixels);
         int height = Math.min(1080, getHeight() > 0 ? getHeight() : display.heightPixels);
         pending = worker.submit(() -> {
-            Bitmap photo = decode(file, device, width, height);
+            Bitmap photo = loader.load(width, height);
             if (Thread.currentThread().isInterrupted() || worker.isShutdown()) {
                 if (photo != null) photo.recycle();
                 return;
@@ -209,12 +239,13 @@ final class UsbPhotoViewer extends FrameLayout {
                     currentPhoto = photo;
                     wallpaper.setVisibility(VISIBLE);
                     reveal(true);
+                    if (onWallpaperSaved != null) chooseWallpaper();
                 }
             });
         });
     }
 
-    private static Bitmap decode(File file, long device, int width, int height) {
+    static Bitmap decode(File file, long device, int width, int height) {
         try {
             FileDescriptor fd = UsbMediaFile.open(file, device);
             try {
@@ -233,23 +264,27 @@ final class UsbPhotoViewer extends FrameLayout {
                     data.flip();
                     source = ImageDecoder.createSource(data);
                 }
-                // ImageDecoder applies EXIF orientation and decodes only the first animation frame.
-                return ImageDecoder.decodeBitmap(source, (decoder, header, ignored) -> {
-                    Size size = header.getSize();
-                    int w = size.getWidth(), h = size.getHeight();
-                    if (w <= 0 || h <= 0 || (long) w * h > 200_000_000L || Thread.currentThread().isInterrupted())
-                        throw new IllegalArgumentException("Invalid or cancelled image");
-                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                    double scale = Math.min((double) width / w, (double) height / h);
-                    if (scale < 1) decoder.setTargetSize(Math.max(1, (int) Math.round(w * scale)),
-                            Math.max(1, (int) Math.round(h * scale)));
-                });
+                return decode(source, width, height);
             } finally {
                 Os.close(fd);
             }
         } catch (IOException | ErrnoException | RuntimeException | OutOfMemoryError unavailable) {
             return null;
         }
+    }
+
+    // ImageDecoder applies EXIF orientation and decodes only the first animation frame.
+    private static Bitmap decode(ImageDecoder.Source source, int width, int height) throws IOException {
+        return ImageDecoder.decodeBitmap(source, (decoder, header, ignored) -> {
+            Size size = header.getSize();
+            int w = size.getWidth(), h = size.getHeight();
+            if (w <= 0 || h <= 0 || (long) w * h > 200_000_000L || Thread.currentThread().isInterrupted())
+                throw new IllegalArgumentException("Invalid or cancelled image");
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            double scale = Math.min((double) width / w, (double) height / h);
+            if (scale < 1) decoder.setTargetSize(Math.max(1, (int) Math.round(w * scale)),
+                    Math.max(1, (int) Math.round(h * scale)));
+        });
     }
 
     void close() {

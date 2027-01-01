@@ -12,6 +12,9 @@ import org.ct1105.homepanel.tv.PqTuner.Result;
 
 public final class PqTunerTest {
     public static void main(String[] args) {
+        assert Preset.STANDARD.label.equals("표준");
+        assert Preset.CLEAR.label.equals("또렷한 화면");
+        assert Preset.CINEMA.label.equals("부드러운 화면");
         Context storage = new Context();
         Looper worker = new Looper();
         final boolean[] online = {false};
