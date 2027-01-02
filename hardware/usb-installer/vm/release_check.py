@@ -4,7 +4,7 @@
 
 Takes the installer out of ct1105.img, puts the files of STICK_FOLDER on a virtual stick and erases and installs a
 stock TV of the real size. Then every byte that the files hold is compared with the storage. The kernel is the one of
-the virtual TV, not that of ct1105.img. CT1105-BW is not covered: its installer needs KT's own files. About 15 minutes.
+the virtual TV, not that of ct1105.img. CT1105-BW is not covered: its installer needs KT's own files. About two minutes.
 """
 import struct
 import sys

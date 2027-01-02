@@ -33,11 +33,11 @@
 
 | 대상 | 마지막 수정을 넣은 빌드로 통과 | 마지막 수정 직전 빌드로 통과 |
 | --- | --- | --- |
-| 설치 프로그램 | `stock`(백업 → 설치 → 복원, 복원 중 전원 차단), `bw`(CT1105-BW로 같은 과정), `run`(USB 구동 메뉴와 카운트다운), `undo`(③만 한 TV 되돌리기, 슬롯 1·2) | `backup`(백업 중 전원 차단과 이어 하기) |
+| 설치 프로그램 | `stock`(백업 → 설치 → 복원, 복원 중 전원 차단), `bw`(CT1105-BW로 같은 과정), `run`(USB 구동 메뉴와 카운트다운), `undo`(③만 한 TV 되돌리기, 슬롯 1·2), `backup`(백업 중 전원 차단과 이어 하기), 배포 파일 설치(아래) | 없음 |
 | USB로 LineageOS | `refusals`(손상된 파일 거절), `probe`·`marked`(논리 파티션과 USB 표시), `android`(재시작, 쓰는 중 전원 차단) | `emmc`, `trimmed`, `unplug`(USB 분리), `far`(`sys.boot_completed=1`까지 시작) |
 | USB로 Home Assistant | `first`(첫 시작), `broken`(잘못된 파일), `damaged`(데이터 오류), `pulled`(USB 분리), `installer`(설치 프로그램에서 시작) | `again`(다시 시작과 전원 차단), `update`(이미지 교체), `parts`(나뉜 데이터 파일), `clock`(시간 서버 없음), `radio`(QEMU의 FTDI 동글), `alone`(네트워크 없음) |
 
-설치 프로그램 시험에는 배포하는 `ct1105.img`, `kttvboot.img`, `system.img`를 쓰지 않았습니다. 최종 `installer.c`를 시험용으로 빌드하고, 내장 저장소를 3,157 MiB로 줄여 지어낸 작은 시스템을 설치했습니다. `bw`는 KT 파일의 해시도 지어낸 값으로 바꿨습니다. 배포하는 시스템 이미지는 아래의 설정 유지 업데이트 재현과 USB로 LineageOS 시험에서 사용했습니다. Home Assistant 시험은 모두 합성 이미지입니다. [가상 TV의 시나리오](../hardware/usb-installer/vm/README.md#시나리오) · [run-lineage의 시험](../hardware/usb-installer/run-lineage/README.md)
+배포하는 `ct1105.img`에서 꺼낸 설치 프로그램으로 배포하는 `system.img`, `boot.img`, `env.bin`과 초기화용 묶음 3개를 실제 크기(7.8 GB)의 가상 저장소에 설치하고, 파일의 모든 바이트가 제자리에 쓰였는지 비교했습니다. 그 밖의 설치 프로그램 시험에는 배포하는 `ct1105.img`, `kttvboot.img`, `system.img`를 쓰지 않았습니다. 최종 `installer.c`를 시험용으로 빌드하고, 내장 저장소를 3,157 MiB로 줄여 지어낸 작은 시스템을 설치했습니다. `bw`는 KT 파일의 해시도 지어낸 값으로 바꿨습니다. 배포하는 시스템 이미지는 아래의 설정 유지 업데이트 재현과 USB로 LineageOS 시험에서 사용했습니다. Home Assistant 시험은 모두 합성 이미지입니다. [가상 TV의 시나리오](../hardware/usb-installer/vm/README.md#시나리오) · [run-lineage의 시험](../hardware/usb-installer/run-lineage/README.md)
 
 ## 설치 검증
 
