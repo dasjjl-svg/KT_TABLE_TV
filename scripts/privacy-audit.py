@@ -21,6 +21,10 @@ INSTALLER_LOGO = 'hardware/usb-installer/logo.png'
 INSTALLER_LOGO_SHA256 = 'eb1bf57e800b09a71b93d1e8ee9f811d4fba5d5a0337c0fa42042679b421ee76'
 
 PINNED_IMAGES = {
+    'docs/port-status/images/v118-menu.png': '1602524085861ab3db9c931b2a29f248e9b44d473123d8784559a4cb1151ece6',
+    'docs/port-status/images/v118-restore.png': 'cbe4d52d8579063a654cf4a95d9671160c77f3414b35045114e0233d9eacb899',
+    'docs/port-status/images/v118-usb-lineage.png': '07c3fa63f593eb8c175275f504d7383e4068889df68aca38c7e775a4002b96ee',
+    'docs/port-status/images/v118-usb-ha.png': '814e28f6ebd13e97d6103bec3fc6fbde0a98ae3f97e19e8c8ddb0b02cc74e772',
     'docs/port-status/images/v117-photos.png': 'e3bbf6e262d94b2ff063cd3fa80e2ae4e0fc80ed938c1ead5954f14855cb3bfa',
     'docs/port-status/images/v117-wallpaper.png': '9f7b6884b370654c39628b7a3fe52aafd724f87f81aab847d1548682a169cf92',
     'docs/port-status/images/v117-picture.png': 'b5b777a332abdf38493389ada3d2e3e06d816c8ab6e05de114800535ed3ed8b1',
@@ -43,6 +47,15 @@ PINNED_IMAGES = {
     'docs/port-status/images/soop.png': 'f20a3555582fead7e0c4d7f8469368373f11e7eb18f35cb04676fe9d9028ab40',
     'docs/port-status/images/sound.png': 'd925fc9cb435a925944dcfb2f00fffa1dbc2c1adb6c95f735e3a660f27997e5c',
     'docs/port-status/images/video.png': '3081af325650a04508700dee430c81136d9c3cdb671a415d37b87b6d5d725ebf',
+}
+
+# Made by the scripts beside them: empty ext4 file systems and invented test data. Nothing in them is from a device.
+PINNED_BINARIES = {
+    'tools/usb-oneclick/hausb/ext4/2g.ext4.gz': '4fb0f71f02883840fec54bd08c5fcf79d9ae605fbc224f83ab06ca1d00eb7b1c',
+    'tools/usb-oneclick/hausb/ext4/4g.ext4.gz': '210752a4f9439e6e74aef2422ca8fa1a921cb040bb20c659f1bd91b0aad17c52',
+    'tools/usb-oneclick/hausb/ext4/8g.ext4.gz': '36fcc7a4a6fe79bd6cc93e56f091bb8ffb2bc51c82bc920f8531927fbb564d90',
+    'tools/usb-oneclick/hausb/testdata/far.zst': '1f7c1bfb2c957c8a3e5cf68a8db9666868af04891e098506a68954d7b2f66735',
+    'tools/usb-oneclick/hausb/testdata/layer.tar.zst': '3e64205239467ede9135fd34f53a8ea62e996ed5a7a24cb194d6694fcc4808bb',
 }
 
 FORBIDDEN_DIRS = {
@@ -69,6 +82,7 @@ MAC_PLACEHOLDERS = frozenset({
     b'ff:ff:ff:ff:ff:ff',
     b'02:00:00:00:00:00',  # Android WifiInfo.getBSSID() when access is restricted.
 })
+DOCUMENTATION_MAC = b'00:00:5e:00:53:'  # RFC 7042, for examples; no device has such an address.
 TAILNET = re.compile(rb'(?i)\b[a-z0-9][a-z0-9.-]*\.ts\.net\b')
 HOME_PATH = re.compile(rb'/(?:Users|home|Volumes)/([^/\s\x00\x22\x27]+)')
 CREDENTIAL = re.compile(rb'(?i)[\x22\x27]?(?:access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|client[_-]?secret|token)[\x22\x27]?\s*[:=]\s*[\x22\x27]([^\x22\x27\r\n]{12,})[\x22\x27]')
@@ -238,7 +252,7 @@ class Auditor:
                 except ValueError:
                     pass
             for match in MAC.finditer(data):
-                if match[0].lower() not in MAC_PLACEHOLDERS:
+                if match[0].lower() not in MAC_PLACEHOLDERS and not match[0].lower().startswith(DOCUMENTATION_MAC):
                     self.flag(name, 'device_mac_address')
         for match in TAILNET.finditer(data):
             dummy = fixture and any(word in match[0].lower() for word in (b'fixture', b'test', b'dummy'))
@@ -394,7 +408,7 @@ class Auditor:
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 self.flag(name, 'filesystem_link_or_special_file')
                 return
-            image_digest = PINNED_IMAGES.get(name)
+            image_digest = PINNED_IMAGES.get(name) or PINNED_BINARIES.get(name)
             if (image_digest is None and not self.path(name)) or not self.budget(name, info.st_size):
                 return
             descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))

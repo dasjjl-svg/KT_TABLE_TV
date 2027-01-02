@@ -142,6 +142,11 @@ public final class SystemBackupProtocolTest {
             expect("ok", runValue(root, arm, output, function.replace("BootMediaMain", "UsbInstallArmMain")));
             expect("error", runValue(root, arm, output, "helper_fixture(){ return 1; };"));
             reject(new Action() { public void run() { SystemBackupProtocol.usbInstallArm(apk + ";id", NONCE, 1234, 21); }});
+            for (SystemBackupProtocol.Helper helper : SystemBackupProtocol.Helper.values()) {
+                String longest = wire(SystemBackupProtocol.rootProbe("/data/app/dev.homepanel.community-999/base.apk",
+                        NONCE, 4194304, 1048575, helper));
+                check(("setprop " + SystemBackupProtocol.KEY + " " + longest).length() < 700, "helper_command_length");
+            }
             reject(new Action() { public void run() { SystemBackupProtocol.rootProbe(apk, NONCE, 1234, 21, null); }});
             for (SystemBackupProtocol.Helper helper : new SystemBackupProtocol.Helper[]{
                     SystemBackupProtocol.Helper.MAINTENANCE_STATUS, SystemBackupProtocol.Helper.MAINTENANCE_START_UPDATE,

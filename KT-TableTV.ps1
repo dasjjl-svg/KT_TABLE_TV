@@ -1,8 +1,8 @@
-# KT Table TV (CT1105-SB / CT1105-LW / CT1105) one-click tool launcher for Windows 10/11 x64.
+# KT Table TV (CT1105-SB / CT1105-LW / CT1105 / CT1105-BW) one-click tool launcher for Windows 10/11 x64.
 #
 #   irm https://github.com/dasjjl-svg/KT_TABLE_TV/releases/latest/download/KT-TableTV.ps1 | iex
 #
-# Downloads the standalone one-click executable from v1.1.7, checks its SHA-256
+# Downloads the standalone one-click executable from v1.1.8, checks its SHA-256
 # and starts it. This launcher only downloads and runs: it does not touch any disk and does
 # not elevate. The executable asks before it writes to a USB drive.
 # ASCII source with JSON-escaped Korean strings for Windows PowerShell 5.1 over HTTP.
@@ -14,7 +14,7 @@
     Set-StrictMode -Version 2.0
     $ErrorActionPreference = 'Stop'
     $RepoUrl = 'https://github.com/dasjjl-svg/KT_TABLE_TV'
-    $ReleaseTag = 'v1.1.7'
+    $ReleaseTag = 'v1.1.8'
     $Asset = 'KT-TableTV-OneClick-Windows-x64.exe'
     $Words = ConvertFrom-Json -InputObject @'
 {

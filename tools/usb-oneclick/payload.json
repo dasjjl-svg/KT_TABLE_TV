@@ -1,25 +1,35 @@
 {
-  "version": "1.1.7",
+  "version": "1.1.8",
   "models": [
     "CT1105-SB",
     "CT1105-LW",
-    "CT1105"
+    "CT1105",
+    "CT1105-BW",
+    "CT1105-BB"
   ],
-  "archive": "CT1105-USB-Installer-v1.1.7.zip",
-  "bytes": 794558709,
-  "sha256": "dd495f5ab6f9a0c34606eeb2a645aaa7e5a433aabfc657999ab7d4f604ccf3bc",
+  "archive": "CT1105-USB-Installer-v1.1.8.zip",
+  "bytes": 828528996,
+  "sha256": "1e49a16f5614ec1f6d1cea159b19e61b78071fd8506aec9c1c4e29b447105fe3",
   "files": {
     "README.txt": {
-      "bytes": 20235,
-      "sha256": "bc1d3694d14538ba963c82ff8a397489ae801a3c9a1520b4fd914d3c39bcf95b"
+      "bytes": 77169,
+      "sha256": "19a20668751c9561e1f187411441d7f05c7adcc41cf9157444fb112c4f0b6332"
     },
     "SmartFactory.apk": {
-      "bytes": 215413,
-      "sha256": "14baac6b873dabbc57239402368fd084b286f3ec543932fc77d3d2c8860f43a0"
+      "bytes": 237948,
+      "sha256": "ec066b0fe7f44f20b49d79608bf21cec94d9fbb71d97ac11e0d4b8cd0c506bf0"
     },
     "THIRD_PARTY_NOTICES.md": {
-      "bytes": 13391,
-      "sha256": "d823964e59bb9d623416506f2a229ee1effd2ed50dffc2628d94be420c16d528"
+      "bytes": 21936,
+      "sha256": "ae79745472ed92a2d3bc2b7b0207cd848ab0fe9cdff3b52a6ee580340aab61ce"
+    },
+    "ct1105.img": {
+      "bytes": 31555584,
+      "sha256": "c0c7d9fcfcb8a7dba507d9c6affec4e93741eb5dab748a46cd0a33a8812f8eaa"
+    },
+    "ct1105/boot-bw.img": {
+      "bytes": 33554432,
+      "sha256": "0e5dc38d1ed2930ad38c5e7f6590881bee6703fda10d539fe3263d5ed386b37e"
     },
     "ct1105/boot.img": {
       "bytes": 33554432,
@@ -34,8 +44,8 @@
       "sha256": "c1ba50ce0a701c9dc72b7288425728fcfa6ee9e4372a92af351e1cd08f82c82a"
     },
     "ct1105/manifest.txt": {
-      "bytes": 590,
-      "sha256": "8f6a6ff6f2087814df4287c59e0fbc3e621173bac9cfa531ae65fc3756cc7fa9"
+      "bytes": 688,
+      "sha256": "4c75873883775325fb82669f4a50add50d8666dbf94a9aa57b34ef6aa836a0a3"
     },
     "ct1105/system.img": {
       "bytes": 838860800,
@@ -49,9 +59,9 @@
       "bytes": 360710520,
       "sha256": "af358b125b43355bda9d56196006ab4fcb686ebf1bb56d84e040cebd7be8fa69"
     },
-    "ct1105.img": {
-      "bytes": 29065216,
-      "sha256": "368a4bdb7be0f6ea04cfa551a132c37961425820d81e4192b11a88bf6701d4b3"
+    "kttvboot.img": {
+      "bytes": 31555584,
+      "sha256": "94c8531fb20be290a6bd76f78240033d5858f09ba18c6277cdd9d51e6100d1fd"
     }
   }
 }

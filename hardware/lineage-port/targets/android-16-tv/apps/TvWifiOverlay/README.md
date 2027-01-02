@@ -1,6 +1,6 @@
 # CT1105-SB 와이파이 일시 거절 재시도
 
-[v1.1.7](../../../../../../docs/TV_UPDATE_1.1.7_KO.md)의 첫 부팅 스크립트는 `org.ct1105.wifi.retry` 오버레이를 활성화합니다. 아래 커널 #35 시험과 이후 [W6 서비스](../../host/wifi-w6/README.md)의 재시도 조건, [절전 후 연결](../../../../../../docs/WORK_IN_PROGRESS_KO.md#전원과-wi-fi)은 구분해서 확인하세요.
+v1.1.7과 [v1.1.8](../../../../../../docs/TV_UPDATE_1.1.8_KO.md)의 첫 부팅 스크립트는 `org.ct1105.wifi.retry` 오버레이를 활성화합니다. 아래 커널 #35 시험과 이후 [W6 서비스](../../host/wifi-w6/README.md)의 재시도 조건, [절전 후 연결](../../../../../../docs/WORK_IN_PROGRESS_KO.md#전원과-wi-fi)은 구분해서 확인하세요.
 
 LineageOS 23.2 커널 #35에서 `org.ct1105.wifi.retry`를 추가해 사용한다. TV에 포함된 정적 오버레이 `com.android.tv.overlay.wifi.resources`는 변경하지 않는다. 별도 APK는 매니페스트와 정수 리소스 하나로 구성한다.
 

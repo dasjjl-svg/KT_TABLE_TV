@@ -12,6 +12,8 @@ public final class SystemBackupProtocol {
     public static final long DD_SEEK_LIMIT = 2147483648L;
     /** A large-offset helper that has not exited after this many seconds is killed (one hung on 2026-11-24). */
     public static final int LARGE_READ_KILL_SECONDS = 25;
+    /** The service builds the whole "setprop key value" line in 1024 bytes. Root helpers stay well below it. */
+    static final int MAX_HELPER_COMMAND = 700;
     public enum Helper { BOOT_MEDIA, SPI_CONTROLLER, SPI_IDENTITY, SPI_BACKUP, SPI_READ, LIVEUSB_EXPORT, USB_INSTALL_ARM,
         MAINTENANCE_STATUS, MAINTENANCE_START_UPDATE, MAINTENANCE_CONFIGURE_HOME, MAINTENANCE_RESTORE_HOME,
         MAINTENANCE_REPAIR_HOME, MAINTENANCE_UART_PROBE, MAINTENANCE_FACTORY_OVERLAY, MAINTENANCE_CONFIGURE_RETURN,
@@ -116,7 +118,7 @@ public final class SystemBackupProtocol {
                 + " /system/bin/app_process32 /system/bin net.quber.afactorymode."
                 + entry + (maintenance == null ? "" : " " + maintenance) + " >"
                 + destination(pid, fd) + " 2>/dev/null;then echo ok;else echo error;fi";
-        return command(nonce, script);
+        return command(nonce, script, MAX_HELPER_COMMAND);
     }
 
     public static void requirePanelApk(String apk) {
@@ -294,9 +296,11 @@ public final class SystemBackupProtocol {
         return "/proc/" + pid + "/fd/" + fd;
     }
 
-    private static byte[] command(String nonce, String script) {
+    private static byte[] command(String nonce, String script) { return command(nonce, script, 900); }
+
+    private static byte[] command(String nonce, String script, int maximum) {
         String value = "\"" + nonce + ":$(" + script + ")\"";
-        if (utf8("setprop " + KEY + " " + value).length + 1 > 900) {
+        if (utf8("setprop " + KEY + " " + value).length + 1 > maximum) {
             throw new IllegalArgumentException("command_too_long");
         }
         return pair(KEY, value);

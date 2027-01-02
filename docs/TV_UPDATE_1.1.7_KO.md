@@ -1,8 +1,14 @@
 # CT1105 USB 설치 v1.1.7 변경 내역과 검증 결과
 
+> **보존용 기록**　이 문서는 v1.1.7의 변경 내역과 당시 검증 결과입니다. 현재 버전은 [v1.1.8](TV_UPDATE_1.1.8_KO.md)이고 설치는 [USB 설치 매뉴얼](USB_INSTALL_KO.md)을 따릅니다.
+>
+> **지금과 다른 점**　아래에는 순정 복구에 UART가 필요하다고 적혀 있습니다. v1.1.8부터 설치 전에 순정 백업을 만든 TV는 [USB로 순정을 복원](STOCK_RESTORE_KO.md)할 수 있습니다. 백업 없이 설치한 TV와, v1.1.7의 ③만 누르고 아직 설치하지 않은 TV는 이 방법으로 되돌릴 수 없습니다. CT1105-BW를 거부한다는 설명과 도우미 1.44도 당시 기준입니다. v1.1.8은 도우미 1.45를 쓰고, BW를 실험적으로 지원하며, 구형 KT 소프트웨어의 라이브러리를 한 종류 더 인식합니다. 시스템과 앱은 v1.1.7과 같아서 v1.1.7을 잘 쓰고 있다면 다시 설치할 필요가 없습니다.
+>
+> [버전별 기록](README.md#이전-버전)
+
 구형 KT 소프트웨어에서 모델명을 `CT1105`로만 표시해도 순정 USB 도우미로 백업과 설치 준비를 진행할 수 있습니다. **CT1105-SB · CT1105-LW · CT1105 모두 같은 딸깍툴과 USB 한 종류를 사용**합니다. 사진을 홈 배경으로 저장하는 기능을 추가하고 리모컨의 빠른 설정을 개편했습니다. 초기화 설치용 USB에 넷플릭스 모바일판을 추가했습니다.
 
-[딸깍툴 받기](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.7) · [USB 설치 매뉴얼](USB_INSTALL_KO.md) · [실제 화면 4장](../README.md#사진과-설정-화면) · [v1.1.6에서 바뀐 소스 전체](https://github.com/dasjjl-svg/KT_TABLE_TV/compare/v1.1.6...v1.1.7)
+[딸깍툴 받기](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.7) · [당시 USB 설치 매뉴얼](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/docs/USB_INSTALL_KO.md) · [실제 화면 4장](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/README.md#사진과-설정-화면) · [v1.1.6에서 바뀐 소스 전체](https://github.com/dasjjl-svg/KT_TABLE_TV/compare/v1.1.6...v1.1.7)
 
 > [!WARNING]
 > **순정에서 설치하거나 ‘초기화하고 설치’를 선택하면 계정·앱·설정이 지워집니다.** 순정 도우미의 ②는 부트파일만 백업합니다. 개인 자료는 별도로 보관하세요. ③부터 부팅 설정이 바뀌고 순정 복구에는 UART 연결이 필요합니다.
@@ -44,13 +50,13 @@ USB에는 **넷플릭스 모바일 9.93.0, SmartTube 32.80, 라프텔 TV 2.1.11,
 
 PC에서는 USB 저장장치와 설치 파일을 검사합니다. TV의 모델을 사용자가 선택할 필요는 없습니다.
 
-1. 순정 Android USB 도우미의 [모델 검사](../hardware/panel-app/src/net/quber/afactorymode/UsbInstallerModels.java)는 ②와 ③에서 `CT1105`, `CT1105-SB`, `CT1105-LW`, `CT1105_SB`, `CT1105_LW`라는 **전체 문자열**을 허용합니다. `CT1105-BW`, `CT11050`, `CT1100`, 빈 값이나 잘못된 접미사를 거부합니다.
-2. [USB 설치기](../hardware/usb-installer/usb_model.h)는 부팅한 커널의 기기 트리에서 제조사와 SoC를 포함한 이름을 따로 대조합니다. 예를 들어 `Kaonmedia CT1105 (Hi3798CV200)`를 허용합니다. 저장장치 배치와 파일 무결성 검사도 유지했습니다.
-3. [제품 설정](../hardware/lineage-port/targets/android-16-tv/supported-models.json)은 세 표기를 `lineage_ct1105_sb_tv`로 연결합니다. 설치 뒤 공통 이미지의 기기 정보에 SB가 표시될 수 있습니다. 다른 기기의 백업을 사용하지 마세요.
+1. 순정 Android USB 도우미의 [모델 검사](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/hardware/panel-app/src/net/quber/afactorymode/UsbInstallerModels.java)는 ②와 ③에서 `CT1105`, `CT1105-SB`, `CT1105-LW`, `CT1105_SB`, `CT1105_LW`라는 **전체 문자열**을 허용합니다. `CT1105-BW`, `CT11050`, `CT1100`, 빈 값이나 잘못된 접미사를 거부합니다.
+2. [USB 설치기](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/hardware/usb-installer/usb_model.h)는 부팅한 커널의 기기 트리에서 제조사와 SoC를 포함한 이름을 따로 대조합니다. 예를 들어 `Kaonmedia CT1105 (Hi3798CV200)`를 허용합니다. 저장장치 배치와 파일 무결성 검사도 유지했습니다.
+3. [제품 설정](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/hardware/lineage-port/targets/android-16-tv/supported-models.json)은 세 표기를 `lineage_ct1105_sb_tv`로 연결합니다. 설치 뒤 공통 이미지의 기기 정보에 SB가 표시될 수 있습니다. 다른 기기의 백업을 사용하지 마세요.
 
 ## 설치 묶음에서 바뀐 파일
 
-[v1.1.6 파일 목록](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.6/tools/usb-oneclick/payload.json)과 [v1.1.7 파일 목록](../tools/usb-oneclick/payload.json)의 SHA-256을 대조했습니다. ZIP은 **753,397,433 → 794,558,709바이트**로 41,161,276바이트 커졌습니다. 내부 11개 중 7개가 바뀌었습니다.
+[v1.1.6 파일 목록](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.6/tools/usb-oneclick/payload.json)과 [v1.1.7 파일 목록](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/tools/usb-oneclick/payload.json)의 SHA-256을 대조했습니다. ZIP은 **753,397,433 → 794,558,709바이트**로 41,161,276바이트 커졌습니다. 내부 11개 중 7개가 바뀌었습니다.
 
 | 파일 | 변경 내용 |
 | --- | --- |
@@ -62,7 +68,7 @@ PC에서는 USB 저장장치와 설치 파일을 검사합니다. TV의 모델�
 | `README.txt` · `THIRD_PARTY_NOTICES.md` | 구형 KT 모델의 설치 안내, 배포 구성 및 외부 구성 요소 고지 갱신 |
 | `ct1105/boot.img` · `env.bin` · `tmpdata.pack` · `cache.pack` | 네 파일은 모두 `ct1105/` 아래에 있으며 이전 배포본과 바이트 단위로 동일 |
 
-물리 파티션 19개와 p15의 [논리 파티션 6개](../hardware/usb-installer/roles/layout.json) 배치를 유지합니다. 내장 부팅 커널은 `#51x1-lp6-cpu26ro`입니다. C01·C03 영상 가속, W6 Wi-Fi, HiPQ·QBS와 전압 쓰기 제한을 유지합니다. [기존 제외 목록](../hardware/usb-installer/roles/removed-apps.json)의 앱 18개·오버레이 2개도 그대로여서 채널 목록, 설정 검색, 연락처, 백업에 제약이 있습니다.
+물리 파티션 19개와 p15의 [논리 파티션 6개](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/hardware/usb-installer/roles/layout.json) 배치를 유지합니다. 내장 부팅 커널은 `#51x1-lp6-cpu26ro`입니다. C01·C03 영상 가속, W6 Wi-Fi, HiPQ·QBS와 전압 쓰기 제한을 유지합니다. [기존 제외 목록](../hardware/usb-installer/roles/removed-apps.json)의 앱 18개·오버레이 2개도 그대로여서 채널 목록, 설정 검색, 연락처, 백업에 제약이 있습니다.
 
 [첫 부팅 갱신 코드](../hardware/usb-installer/upgrade/apps.sh)는 바뀐 네 패키지에만 새 완료 기록을 사용합니다. 설치된 파일을 다시 읽어 일치 여부를 확인하고, 설정 앱 확인이 끝나야 오버레이를 활성화합니다. 설치에 실패하면 완료로 기록하지 않습니다. 앱 데이터를 강제로 지우거나 버전을 강제로 낮추지 않습니다.
 
@@ -74,7 +80,7 @@ PC에서는 USB 저장장치와 설치 파일을 검사합니다. TV의 모델�
 | `SmartFactory.apk` | 215,413 | `14baac6b873dabbc57239402368fd084b286f3ec543932fc77d3d2c8860f43a0` |
 | `CT1105-Netflix-Mobile-v1.1.7.zip` | 41,127,826 | `6dfb7ed00c2ddc65410affebf0b13941a20d30ed62d4cdfa2fb895ca3eb63455` |
 
-[배포 파일 전체 SHA256SUMS](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/SHA256SUMS) · [딸깍툴 검증 모드](../tools/usb-oneclick/README.md) · [외부 구성 요소 고지](../THIRD_PARTY_NOTICES.md)
+[배포 파일 전체 SHA256SUMS](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/SHA256SUMS) · [딸깍툴 검증 모드](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/tools/usb-oneclick/README.md) · [외부 구성 요소 고지](https://github.com/dasjjl-svg/KT_TABLE_TV/blob/v1.1.7/THIRD_PARTY_NOTICES.md)
 
 ## 확인한 범위
 

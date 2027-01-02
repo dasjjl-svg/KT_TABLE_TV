@@ -33,6 +33,8 @@ public final class AdbNetworkSetup {
     private static final int MAX_RESULT = 2000;
     private static final long CALL_TIMEOUT_MS = 5000;
     private static final long POLL_MS = 8000;
+    /** Both USB helpers read the SPI flash twice, which may take 10 minutes. See UsbInstallFlow.WRITE_DEADLINE_MS. */
+    static final long USB_HELPER_TIMEOUT_MS = 780000L;
 
     private AdbNetworkSetup() {}
 
@@ -46,7 +48,7 @@ public final class AdbNetworkSetup {
             if (context == null || !"CT1105_SB".equals(Build.MODEL)) return "result=blocked_device\n";
             final Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
             if (!secure(context, get)) return "result=blocked_security_preconditions\n";
-            if (!reviewedService()) return "result=blocked_service_build_mismatch\n";
+            final int setProperty = reviewedService().setProperty;
             String originalPort = property(get, PORT_PROPERTY);
             String originalDaemon = property(get, "init.svc.adbd");
             add(result, "before.port=" + portLabel(originalPort));
@@ -65,7 +67,7 @@ public final class AdbNetworkSetup {
                 return finish(result, "blocked_existing_tcp_listener");
             }
             phase = "binder_lookup";
-            final IBinder binder = findService();
+            final Service binder = findService(setProperty);
             if (binder == null) return finish(result, "blocked_service_unavailable");
             if (!secure(context, get) || !originalPort.equals(property(get, PORT_PROPERTY))
                     || !originalDaemon.equals(property(get, "init.svc.adbd"))) {
@@ -135,6 +137,8 @@ public final class AdbNetworkSetup {
                 return finish(result, "failed_no_daemon_no_restore_needed");
             }
             return finish(result, "indeterminate_daemon_or_listener_no_rollback");
+        } catch (HiSysManagerBuilds.UnknownBuild error) {
+            return "result=blocked_service_build_mismatch\n";
         } catch (TimeoutException error) {
             add(result, "phase=" + phase);
             add(result, "binder.call_may_still_complete=true");
@@ -165,8 +169,7 @@ public final class AdbNetworkSetup {
             if (context == null || !"CT1105_SB".equals(Build.MODEL)) return "result=blocked_device\n";
             final Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
             if (!secure(context, get)) return "result=blocked_security_preconditions\n";
-            if (!reviewedService()) return "result=blocked_service_build_mismatch\n";
-            final IBinder binder = findService();
+            final Service binder = findService(reviewedService().setProperty);
             if (binder == null) return "result=blocked_service_unavailable\n";
             return ServiceInspectionRunner.run(new ServiceInspectionRunner.Channel() {
                 public String read() throws Exception {
@@ -177,6 +180,8 @@ public final class AdbNetworkSetup {
                     return transact(binder, request);
                 }
             });
+        } catch (HiSysManagerBuilds.UnknownBuild error) {
+            return "result=blocked_service_build_mismatch\n";
         } catch (TimeoutException error) {
             return "binder.call_may_still_complete=true\nresult=indeterminate_lookup_timeout_no_further_calls\n";
         } catch (InterruptedException error) {
@@ -191,15 +196,26 @@ public final class AdbNetworkSetup {
         }
     }
 
-    private static IBinder findService() throws Exception {
-        return bounded(new Callable<IBinder>() {
-            public IBinder call() throws Exception {
+    /** The service and the number of its setProperty command, which depends on the KT build. */
+    private static final class Service {
+        final IBinder binder;
+        final int setProperty;
+
+        Service(IBinder binder, int setProperty) {
+            this.binder = binder;
+            this.setProperty = setProperty;
+        }
+    }
+
+    private static Service findService(final int setProperty) throws Exception {
+        return bounded(new Callable<Service>() {
+            public Service call() throws Exception {
                 Method check = Class.forName("android.os.ServiceManager").getMethod("checkService", String.class);
                 Object service = check.invoke(null, "HiSysManager");
                 if (!(service instanceof IBinder)) return null;
                 IBinder candidate = (IBinder) service;
                 if (!DESCRIPTOR.equals(candidate.getInterfaceDescriptor())) throw new IllegalStateException("descriptor_mismatch");
-                return candidate;
+                return new Service(candidate, setProperty);
             }
         });
     }
@@ -221,8 +237,8 @@ public final class AdbNetworkSetup {
             if (context == null || !UsbInstallerModels.supportsBackup(Build.MODEL, usbInstaller))
                 throw new IllegalStateException("device_mismatch");
             Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
-            if (!secure(context, get) || !reviewedService()) throw new IllegalStateException("backup_preconditions");
-            IBinder binder = findService();
+            if (!secure(context, get)) throw new IllegalStateException("security_preconditions");
+            Service binder = findService(reviewedService().setProperty);
             if (binder == null) throw new IllegalStateException("service_unavailable");
             BackupAccess access = new BackupAccess(context, get, binder);
             ready = true;
@@ -236,7 +252,7 @@ public final class AdbNetworkSetup {
         private boolean closed;
         private final SystemBackupSource.Channel channel;
 
-        private BackupAccess(final Context context, final Method get, final IBinder binder) {
+        private BackupAccess(final Context context, final Method get, final Service binder) {
             channel = new SystemBackupSource.Channel() {
                 public int transact(byte[] request) throws Exception {
                     if (!secure(context, get)) throw new IllegalStateException("security_preconditions_changed");
@@ -314,7 +330,7 @@ public final class AdbNetworkSetup {
                 public SystemBackupSource.Result call() throws Exception {
                     return SystemBackupSource.armUsbInstall(channel, apk);
                 }
-            }, 120000L);
+            }, USB_HELPER_TIMEOUT_MS);
         }
 
         SystemBackupSource.Result exportLiveUsbStockInputs(final String apk) throws Exception {
@@ -323,7 +339,7 @@ public final class AdbNetworkSetup {
                 public SystemBackupSource.Result call() throws Exception {
                     return SystemBackupSource.exportLiveUsbStockInputs(channel, apk);
                 }
-            }, 630000L);
+            }, USB_HELPER_TIMEOUT_MS);
         }
 
         public void close() {
@@ -346,32 +362,36 @@ public final class AdbNetworkSetup {
                 && "1".equals(property(get, "ro.adb.secure")) && "1".equals(property(get, "ro.secure"));
     }
 
-    private static boolean reviewedService() throws Exception {
-        String path = "/system/lib/libhisysmanagerservice.so";
+    /** The service build of this TV. Nothing is sent to a service whose command numbers are not known. */
+    private static HiSysManagerBuilds.Build reviewedService() throws Exception {
+        String path = HiSysManagerBuilds.LIBRARY;
         StructStat before = Os.lstat(path);
-        if (!OsConstants.S_ISREG(before.st_mode) || before.st_size != 111864) return false;
+        if (!OsConstants.S_ISREG(before.st_mode)) throw new IllegalStateException("service_library_unreadable");
+        if (before.st_size > HiSysManagerBuilds.MAX_BYTES) throw new HiSysManagerBuilds.UnknownBuild(before.st_size, "not_read");
         long deadline = SystemClock.elapsedRealtime() + 2000;
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         FileDescriptor descriptor = Os.open(path, OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW | OsConstants.O_NONBLOCK, 0);
         try (FileInputStream input = new FileInputStream(descriptor)) {
-            if (!sameService(before, Os.fstat(descriptor))) return false;
+            if (!sameService(before, Os.fstat(descriptor))) throw new IllegalStateException("service_library_changed");
             byte[] buffer = new byte[8192];
             long remaining = before.st_size;
             while (remaining > 0) {
-                if (Thread.currentThread().isInterrupted() || SystemClock.elapsedRealtime() >= deadline) return false;
+                if (Thread.currentThread().isInterrupted() || SystemClock.elapsedRealtime() >= deadline) {
+                    throw new IllegalStateException("service_library_unreadable");
+                }
                 int count = input.read(buffer, 0, (int) Math.min(buffer.length, remaining));
-                if (count <= 0) return false;
+                if (count <= 0) throw new IllegalStateException("service_library_changed");
                 digest.update(buffer, 0, count);
                 remaining -= count;
             }
-            if (input.read() != -1 || !sameService(before, Os.fstat(descriptor)) || !sameService(before, Os.lstat(path))) return false;
+            if (input.read() != -1 || !sameService(before, Os.fstat(descriptor)) || !sameService(before, Os.lstat(path))) {
+                throw new IllegalStateException("service_library_changed");
+            }
         }
-        String expected = "f8af347fbc807748b185d9fa1ce74e3bd04ab0a85b4171594f1b2a45df9f263b";
-        byte[] actual = digest.digest();
-        for (int i = 0; i < actual.length; i++) {
-            if ((actual[i] & 255) != Integer.parseInt(expected.substring(i * 2, i * 2 + 2), 16)) return false;
-        }
-        return true;
+        String sha256 = HelperFiles.hex(digest.digest());
+        HiSysManagerBuilds.Build build = HiSysManagerBuilds.find(before.st_size, sha256);
+        if (build == null) throw new HiSysManagerBuilds.UnknownBuild(before.st_size, sha256);
+        return build;
     }
 
     private static boolean sameService(StructStat first, StructStat second) {
@@ -386,13 +406,13 @@ public final class AdbNetworkSetup {
         return (String) value;
     }
 
-    private static int transact(final IBinder binder, final byte[] payload) throws Exception {
+    private static int transact(final Service binder, final byte[] payload) throws Exception {
         return bounded(new Callable<Integer>() {
             public Integer call() throws Exception { return rawTransact(binder, payload); }
         });
     }
 
-    private static int rawTransact(IBinder binder, byte[] payload) throws Exception {
+    private static int rawTransact(Service service, byte[] payload) throws Exception {
         Parcel data = Parcel.obtain();
         Parcel strings = Parcel.obtain();
         Parcel reply = Parcel.obtain();
@@ -400,7 +420,7 @@ public final class AdbNetworkSetup {
             data.writeInterfaceToken(DESCRIPTOR);
             strings.unmarshall(payload, 0, payload.length);
             data.appendFrom(strings, 0, payload.length);
-            if (!binder.transact(42, data, reply, 0)) throw new IllegalStateException("transaction_rejected");
+            if (!service.binder.transact(service.setProperty, data, reply, 0)) throw new IllegalStateException("transaction_rejected");
             if (reply.dataSize() != 4) throw new IllegalStateException("unexpected_reply_length");
             reply.setDataPosition(0);
             return reply.readInt();

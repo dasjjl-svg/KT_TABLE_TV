@@ -1,0 +1,62 @@
+mmc: dw_mmc-hi3798cv200: CT1105-BW timing
+
+The SB driver writes eMMC pad values and picks the DDR52 sample phase from a
+voltage flag. Both belong to the SB board. On CT1105-BW keep the pads as the
+bootloader left them, sample DDR52 at 225 degrees and keep the 100 MHz source
+clock in every mode, as measured on that board. No change for CT1105-SB.
+
+--- a/drivers/mmc/host/dw_mmc-hi3798cv200.c
++++ b/drivers/mmc/host/dw_mmc-hi3798cv200.c
+@@ -8,6 +8,7 @@
+ #include <linux/mfd/syscon.h>
+ #include <linux/mmc/host.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+@@ -23,6 +24,7 @@
+ 	struct clk *sample_clk;
+ 	struct clk *drive_clk;
+ 	u32 io_1v8;
++	bool ct1105_bw;
+ };
+ 
+ static void dw_mci_hi3798cv200_set_ios(struct dw_mci *host, struct mmc_ios *ios)
+@@ -60,7 +62,8 @@
+ 		clk_set_phase(priv->sample_clk, 45);
+ 	} else if (ios->timing == MMC_TIMING_MMC_HS ||
+ 		   ios->timing == MMC_TIMING_SD_HS) {
+-		target_hz = 50000000UL;
++		/* The CT1105-BW phases were measured with a fixed 100 MHz source. */
++		target_hz = priv->ct1105_bw ? 100000000UL : 50000000UL;
+ 		clk_set_phase(priv->drive_clk, 180);
+ 		clk_set_phase(priv->sample_clk, 45);
+ 	} else if (ios->timing == MMC_TIMING_MMC_DDR52 ||
+@@ -174,7 +177,14 @@
+ 		goto disable_sample_clk;
+ 	}
+ 
+-	{
++	priv->ct1105_bw = of_machine_is_compatible("kaonmedia,ct1105-bw");
++	if (priv->ct1105_bw) {
++		/*
++		 * Keep the pad settings of the bootloader. The values below are
++		 * for the CT1105-SB board. DDR52 samples at 225 degrees here.
++		 */
++		priv->io_1v8 = 1;
++	} else {
+ 		static const u8 hs_pads[] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10 };
+ 		void __iomem *sc = ioremap(0xf80000f4UL, 0x4UL);
+ 		void __iomem *pad = ioremap(0xf8a21000UL, 0x40UL);
+@@ -194,8 +204,8 @@
+ 	}
+ 	clk_set_phase(priv->drive_clk, 180);
+ 	clk_set_phase(priv->sample_clk, 45);
+-	dev_info(host->dev, "CT1105-SB eMMC phase/pad init ready (io_1v8=%u, bus_hz=%u)\n",
+-		 priv->io_1v8, host->bus_hz);
++	dev_info(host->dev, "CT1105-%s eMMC phase/pad init ready (io_1v8=%u, bus_hz=%u)\n",
++		 priv->ct1105_bw ? "BW" : "SB", priv->io_1v8, host->bus_hz);
+ 	host->priv = priv;
+ 	return 0;
+ 

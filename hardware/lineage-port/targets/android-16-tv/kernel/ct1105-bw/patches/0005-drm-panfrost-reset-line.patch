@@ -1,0 +1,36 @@
+drm/panfrost: use the reset line when both GPU resets time out
+
+After a delayed bus fault the Mali-T720 may ignore its soft and hard reset
+commands. If the device tree gives the GPU a reset line, pulse it and reset once
+more. The CT1105-SB tree has no such property, so nothing changes there.
+
+--- a/drivers/gpu/drm/panfrost/panfrost_gpu.c
++++ b/drivers/gpu/drm/panfrost/panfrost_gpu.c
+@@ -11,6 +11,7 @@
+ #include <linux/iopoll.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
++#include <linux/reset.h>
+ 
+ #include "panfrost_device.h"
+ #include "panfrost_features.h"
+@@ -77,6 +78,19 @@
+ 		gpu_write(pfdev, GPU_CMD, GPU_CMD_HARD_RESET);
+ 		ret = readl_relaxed_poll_timeout(pfdev->iomem + GPU_INT_RAWSTAT, val,
+ 						 val & GPU_IRQ_RESET_COMPLETED, 100, 10000);
++		if (ret && pfdev->rstc) {
++			/* After a bus fault only the reset line of the SoC helps. */
++			dev_err(pfdev->dev, "gpu hard reset timed out, using the reset line\n");
++			reset_control_assert(pfdev->rstc);
++			udelay(2);
++			reset_control_deassert(pfdev->rstc);
++			udelay(20);
++			gpu_write(pfdev, GPU_INT_MASK, 0);
++			gpu_write(pfdev, GPU_INT_CLEAR, GPU_IRQ_RESET_COMPLETED);
++			gpu_write(pfdev, GPU_CMD, GPU_CMD_SOFT_RESET);
++			ret = readl_relaxed_poll_timeout(pfdev->iomem + GPU_INT_RAWSTAT, val,
++							 val & GPU_IRQ_RESET_COMPLETED, 100, 10000);
++		}
+ 		if (ret) {
+ 			dev_err(pfdev->dev, "gpu hard reset timed out\n");
+ 			return ret;

@@ -1,6 +1,10 @@
 # `v5` 통합 기술 문서: 내장 `QCA6174A` PCIe Wi-Fi + `I2C0..4` CRG 수정 + `Mali-T720` (`Panfrost`) GPU
 
-**v5 이후 변경**　아래는 초기 Live-USB의 Wi-Fi·GPU 통합 기록입니다. [v1.1.7](TV_UPDATE_1.1.7_KO.md)은 CPU26 커널과 W6 Android 서비스를 사용합니다. [W6의 재연결](../hardware/lineage-port/targets/android-16-tv/host/wifi-w6/README.md)과 [후속 개발기의 절전 복귀](WORK_IN_PROGRESS_KO.md#전원과-wi-fi)는 서로 다른 시험입니다. GPU 전압 제어와 AVS는 검증이 남았습니다.
+> **보존용 기록**　이 문서는 초기 Live-USB에 Wi-Fi·I2C·GPU를 통합한 v5의 개발 기록입니다. 현재 버전은 [v1.1.8](TV_UPDATE_1.1.8_KO.md)이고 설치는 [USB 설치 매뉴얼](USB_INSTALL_KO.md)을 따릅니다.
+>
+> **지금과 다른 점**　지금은 CPU26 커널과 W6 Android 서비스를 씁니다. [W6의 재연결](../hardware/lineage-port/targets/android-16-tv/host/wifi-w6/README.md)과 [후속 개발기의 절전 복귀](WORK_IN_PROGRESS_KO.md#전원과-wi-fi)는 서로 다른 시험입니다. GPU 전압 제어와 AVS는 검증이 남았습니다. CT1105-BW의 Wi-Fi는 [별도 커널](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-bw/README.md)을 쓰며 실기에서 확인하지 않았습니다.
+>
+> [버전별 기록](README.md#이전-버전)
 
 본 문서는 `candidate-20261130-wifi-bt-usb2hs-v5`에 반영된 순정 커널(`mmcblk0p18.analysis.elf`) 역공학 분석 결과 및 커널·Android 16 AIDL 통합 내역을 정리합니다.
 
@@ -18,13 +22,13 @@
   - `ch[0..4]` = `0xf8b10000` .. `0xf8b14000`, GIC IRQ = `70..74` (`SPI 38..42`)
 - **결정적 원인 2가지 (`PERI_CRG27` = `0xf8a2206c`)**:
   1. **메인라인 Linux `drivers/clk/hisilicon/crg-hi3798cv200.c`의 +4비트 오프셋 오타**:
-     - 순정 `I2C_EnableClock`은 `(CRG27 & 0xffdddddd) | 0x00111111`을 기록하여 `I2C0..4` 클럭 게이트로 **비트 `0, 4, 8, 12, 16`**을 사용합니다.
-     - 반면 업스트림 `crg-hi3798cv200.c`는 `HISTB_I2C0_CLK..HISTB_I2C4_CLK`를 **비트 `4, 8, 12, 16, 20`**으로 4비트 밀려서 정의하고 있어, `i2c2`가 런타임 서스펜드될 때 비트 `12`(`i2c3`의 실제 클럭!)를 꺼버렸습니다.
+     - 순정 `I2C_EnableClock`은 `(CRG27 & 0xffdddddd) | 0x00111111`을 기록하여 `I2C0..4` 클럭 게이트로 비트 `0, 4, 8, 12, 16`을 사용합니다.
+     - 반면 업스트림 `crg-hi3798cv200.c`는 `HISTB_I2C0_CLK..HISTB_I2C4_CLK`를 비트 `4, 8, 12, 16, 20`으로 4비트 밀려서 정의하고 있어, `i2c2`가 런타임 서스펜드될 때 비트 `12`(`i2c3`의 실제 클럭!)를 꺼버렸습니다.
   2. **`CRG27` 소프트 리셋 비트(`1, 5, 9, 13, 17` = `0x00222222`) 미해제**:
      - Fastboot는 I2C를 사용하지 않으므로 전원 인가 직후 `CRG27`의 소프트 리셋 비트들이 `1`(리셋 유지) 상태이며, 메인라인 `i2c-hix5hd2.c`에는 `reset_control_deassert` 호출이 없습니다.
 
 ### 1.3 `v5` 해결책 및 안전 지향 `ct1105_amp_ctl`
-- `build_ct1105_wifi_bt_usb2hs_kernel.sh`에서 `crg-hi3798cv200.c`의 `HISTB_I2C0..4_CLK` 게이트를 **`0, 4, 8, 12, 16`**으로 정정하고, `hisi_ct1105_usb_init.c`의 `ct1105_init_i2c_clocks()`에서 `(CRG27 & 0xffdddddd) | 0x00111111`로 소프트 리셋을 해제합니다.
+- `build_ct1105_wifi_bt_usb2hs_kernel.sh`에서 `crg-hi3798cv200.c`의 `HISTB_I2C0..4_CLK` 게이트를 `0, 4, 8, 12, 16`으로 정정하고, `hisi_ct1105_usb_init.c`의 `ct1105_init_i2c_clocks()`에서 `(CRG27 & 0xffdddddd) | 0x00111111`로 소프트 리셋을 해제합니다.
 - **오디오 안전 수칙 준수(`ct1105_amp_ctl`)**:
   - 부팅 시 자동 앰프 초기화/언뮤트는 절대 수행하지 않습니다.
   - 검증된 상태 머신(`experimental-aiao-amp/amp_core.c`)을 그대로 링크한 수동 진단 도구 `/data/local/tmp/ct1105_amp_ctl`을 포함하며, `probe-rx`(리시버 상태 1바이트 읽기), `prepare-muted --profile {analog|digital}`(항상 `0x0e=0x0f` 소프트 뮤트로 종료), `off`(전원 차단 시퀀스)만 제공하고 언뮤트 명령은 의도적으로 배제되어 있습니다.

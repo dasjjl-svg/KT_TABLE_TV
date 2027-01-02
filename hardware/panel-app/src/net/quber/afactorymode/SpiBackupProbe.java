@@ -28,10 +28,17 @@ public final class SpiBackupProbe {
             if (Process.myUid() != 0) return completed = failed("helper_uid_invalid", "stage=" + stage + "\n");
             stage = "controller_preflight";
             SpiControllerProbe.Result controller = SpiControllerProbe.readSynchronousForHelper();
-            if (!"ok".equals(controller.status) || !"register_snapshots_read".equals(controller.reason)) {
-                return completed = failed("backup_preflight_failed", "stage=" + stage + "\npreflight_reason=" + controller.reason + "\n");
+            // The Java preflight reads the registers through system libraries whose builds it knows. On
+            // another KT build it stops before that. The native code needs none of them and repeats
+            // every check on the kernel, the clock, the registers and their owner, so go on with it.
+            boolean otherLibraries = controller.reason.endsWith("library_hash_mismatch");
+            if (!otherLibraries) {
+                if (!"ok".equals(controller.status) || !"register_snapshots_read".equals(controller.reason)) {
+                    return completed = failed("backup_preflight_failed", "stage=" + stage + "\npreflight_reason="
+                            + controller.reason + "\n" + controller.measured);
+                }
+                SpiIdentityPolicy.requirePreflight(new String(controller.data, UTF8), controller.evidence);
             }
-            SpiIdentityPolicy.requirePreflight(new String(controller.data, UTF8), controller.evidence);
             stage = "native_library";
             System.load(SpiIdentityProbe.verifiedLibrary());
             stage = "native_backup";
@@ -46,11 +53,11 @@ public final class SpiBackupProbe {
             String text = new String(reply[0], UTF8);
             Map<String, String> report = SpiBackupPolicy.nativeReport(text, reply[1]);
             String evidence = "caller_uid=0\nstage=complete\nnative_sha256=" + SpiIdentityBuildConfig.SHA256
-                    + "\nnative_duration_ms=" + duration + "\n" + text;
+                    + "\nnative_duration_ms=" + duration + "\n" + controller.measured + text;
             if ("ok".equals(report.get("status"))) {
                 return completed = new Result("ok", report.get("reason"), reply[1], evidence);
             }
-            return completed = failed(report.get("reason"), "stage=native_backup\nnative_duration_ms=" + duration + "\n" + text);
+            return completed = failed(report.get("reason"), "stage=native_backup\nnative_duration_ms=" + duration + "\n" + controller.measured + text);
         } catch (Exception error) {
             String detail = "stage=" + stage + "\n";
             String message = error.getMessage();

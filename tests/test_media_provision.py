@@ -116,10 +116,10 @@ pm() {
                 return run.call_args_list
         device = "ct1105_sb_android16"
         with self.assertRaises(ValueError):
-            call("CT1105-BW", device, "")
+            call("CT1104", device, "")
         with self.assertRaises(ValueError):
             call("CT1105", "other", "")
         self.assertEqual(len(call("CT1105_SB", device, "package:" + ADDON.PACKAGE)), 3)
-        for model in ("CT1105", "CT1105-LW", "CT1105-SB"):
+        for model in ("CT1105", "CT1105-LW", "CT1105-SB", "CT1105-BW", "CT1105_BB"):
             args = call(model, device, "")[-1].args[0]
             self.assertEqual(args, ["adb", "install-multiple", "--user", "0", *ADDON.FILES])

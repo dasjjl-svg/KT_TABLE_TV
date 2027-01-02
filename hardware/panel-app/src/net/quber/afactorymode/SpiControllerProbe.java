@@ -35,12 +35,17 @@ public final class SpiControllerProbe {
     public static final class Result {
         public final String status, reason, evidence;
         public final byte[] data;
+        /** What was found instead of the kernel or a library that was expected. */
+        final String measured;
 
-        private Result(SpiControllerPolicy.Result result, String evidence) {
+        private Result(SpiControllerPolicy.Result result, String evidence) { this(result, evidence, ""); }
+
+        private Result(SpiControllerPolicy.Result result, String evidence, String measured) {
             status = result.status;
             reason = result.reason;
             data = result.data.clone();
             this.evidence = evidence;
+            this.measured = measured;
         }
     }
 
@@ -62,7 +67,7 @@ public final class SpiControllerProbe {
             result = ONCE.read(access);
         }
         if ("ok".equals(result.status)) access.evidence.stage = "complete";
-        Result output = new Result(result, access.evidence.snapshot());
+        Result output = new Result(result, access.evidence.snapshot(), access.measured.toString());
         synchronized (SpiControllerProbe.class) { completed = output; }
         return output;
     }
@@ -101,6 +106,7 @@ public final class SpiControllerProbe {
 
     private static final class AndroidAccess implements SpiControllerPolicy.Access {
         final Evidence evidence = new Evidence();
+        final StringBuilder measured = new StringBuilder();
         SpiControllerPolicy.Deadline deadline;
         FileDescriptor device;
         Method peek;
@@ -111,19 +117,26 @@ public final class SpiControllerProbe {
             this.deadline = deadline;
             evidence.stage = "platform";
             deadline.check();
-            try { BootMediaPolicy.verifyPlatform(Build.MODEL, Build.HARDWARE, Build.VERSION.SDK_INT, Build.CPU_ABI); }
+            if (!UsbInstallerModels.supports(Build.MODEL)) throw fail("error", "platform_mismatch");
+            // The name was checked above; the rest has to be the same on every model.
+            try { BootMediaPolicy.verifyPlatform("CT1105_SB", Build.HARDWARE, Build.VERSION.SDK_INT, Build.CPU_ABI); }
             catch (BootMediaPolicy.Failure error) { throw fail(error.status, error.reason); }
             deadline.check();
             evidence.stage = "kernel";
             String kernel = new String(readBounded("/proc/sys/kernel/osrelease", 256, deadline, "kernel"), UTF8).trim();
             try { BootMediaPolicy.verifyKernel(kernel); }
-            catch (BootMediaPolicy.Failure error) { throw fail(error.status, error.reason); }
+            catch (BootMediaPolicy.Failure error) {
+                measured.append("kernel=").append(kernel.replaceAll("[^!-~]", "_")).append('\n');
+                throw fail(error.status, error.reason);
+            }
             evidence.stage = "library";
-            if (!LIBRARY_SHA256.equals(libraryHash(LIBRARY, deadline))) throw fail("error", "library_hash_mismatch");
-            evidence.stage = "java_library";
-            if (!JAVA_LIBRARY_SHA256.equals(libraryHash(JAVA_LIBRARY, deadline))) throw fail("error", "java_library_hash_mismatch");
-            evidence.stage = "c_library";
-            if (!C_LIBRARY_SHA256.equals(libraryHash(C_LIBRARY, deadline))) throw fail("error", "c_library_hash_mismatch");
+            // All three are read before any is refused, so one run reports every difference.
+            boolean library = reviewedLibrary("libhi_common", LIBRARY, LIBRARY_SHA256);
+            boolean javaLibrary = reviewedLibrary("libjavacore", JAVA_LIBRARY, JAVA_LIBRARY_SHA256);
+            boolean cLibrary = reviewedLibrary("libc", C_LIBRARY, C_LIBRARY_SHA256);
+            if (!library) throw fail("error", "library_hash_mismatch");
+            if (!javaLibrary) throw fail("error", "java_library_hash_mismatch");
+            if (!cLibrary) throw fail("error", "c_library_hash_mismatch");
             evidence.stage = "page_size";
             if (Os.sysconf(OsConstants._SC_PAGESIZE) != PAGE_SIZE) throw fail("error", "page_size_mismatch");
             deadline.check();
@@ -170,6 +183,18 @@ public final class SpiControllerProbe {
                 clockMapped = true;
                 deadline.check();
             } catch (ErrnoException error) { throw errno(error, "hi_mem"); }
+        }
+
+        private boolean reviewedLibrary(String name, String path, String expected) throws SpiControllerPolicy.Failure {
+            String found;
+            try { found = libraryHash(path, deadline); }
+            catch (SpiControllerPolicy.Failure error) {
+                if (!"library_absent".equals(error.reason) && !"library_invalid".equals(error.reason)) throw error;
+                found = error.reason;
+            }
+            if (expected.equals(found)) return true;
+            measured.append(name).append("_sha256=").append(found).append('\n');
+            return false;
         }
 
         public int readClock() throws SpiControllerPolicy.Failure {

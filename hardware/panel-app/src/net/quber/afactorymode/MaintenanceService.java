@@ -533,7 +533,8 @@ public final class MaintenanceService extends Service {
             int version = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
             if (version != 53 || prefs.getInt("consoleEvidenceVersion", -1) == version) return;
             JSONObject evidence = state.optJSONObject("consoleEvidence");
-            if (evidence == null) throw new IllegalStateException("console_evidence_unavailable");
+            // Only the build that first had versionCode 53 collected this. There is nothing to report now.
+            if (evidence == null) return;
             ConsoleEvidence.validate(evidence);
             JSONObject body = new JSONObject();
             body.put("schema", 1); body.put("package", getPackageName());

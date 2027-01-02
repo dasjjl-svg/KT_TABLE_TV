@@ -1,0 +1,117 @@
+wifi: ath10k: CT1105-BW radio data and lost interrupt enable bits
+
+CT1105-BW loses copy engine interrupt enable bits in the same way as CT1105-SB,
+so use the existing CT1105 handling on both boards. Take the radio data only from
+board-ct1105-bw.bin, which holds the data of the stock system of the same unit,
+and leave Wi-Fi off while that file is empty. Started from a USB stick, the file comes
+later: the installer puts it there and then asks for the driver again. Until then the
+driver does not touch the chip. No change for CT1105-SB.
+
+--- a/drivers/net/wireless/ath/ath10k/core.c
++++ b/drivers/net/wireless/ath/ath10k/core.c
+@@ -1619,10 +1619,39 @@
+ 	return -1;
+ }
+ 
++/*
++ * CT1105-BW uses only the radio data of its own stock system. The boot image
++ * carries this file filled with zeros and the installer writes the data into
++ * it. Never fall back to the data of another board when that did not happen.
++ */
++static int ath10k_core_fetch_ct1105_bw_board(struct ath10k *ar)
++{
++	const struct firmware *fw;
++
++	fw = ath10k_fetch_fw_file(ar, ar->hw_params.fw.dir, "board-ct1105-bw.bin");
++	if (IS_ERR(fw))
++		return PTR_ERR(fw);
++	if (!fw->size || !memchr_inv(fw->data, 0, fw->size)) {
++		ath10k_err(ar, "ct1105: the stock radio data of this unit is missing\n");
++		release_firmware(fw);
++		return -ENODATA;
++	}
++
++	ar->normal_mode_fw.board = fw;
++	ar->normal_mode_fw.board_data = fw->data;
++	ar->normal_mode_fw.board_len = fw->size;
++	ar->bd_api = 1;
++	return 0;
++}
++
+ int ath10k_core_fetch_board_file(struct ath10k *ar, int bd_ie_type)
+ {
+ 	char boardname[100], fallback_boardname1[100], fallback_boardname2[100];
+ 	int ret;
++
++	if (bd_ie_type == ATH10K_BD_IE_BOARD &&
++	    of_machine_is_compatible("kaonmedia,ct1105-bw"))
++		return ath10k_core_fetch_ct1105_bw_board(ar);
+ 
+ 	if (bd_ie_type == ATH10K_BD_IE_BOARD) {
+ 		/* With variant and chip id */
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -10658,7 +10658,6 @@
+ 	/* Machine compatibility is invariant. Avoid walking DT from NAPI. */
+ 	WRITE_ONCE(ct1105_scan_board,
+ 		   of_machine_is_compatible("kaonmedia,ct1105-sb") &&
+-		   !of_machine_is_compatible("kaonmedia,ct1105-bw") &&
+ 		   of_machine_is_compatible("hisilicon,hi3798cv200"));
+ 
+ 	if (!is_valid_ether_addr(ar->mac_addr)) {
+--- a/drivers/net/wireless/ath/ath10k/pci.c
++++ b/drivers/net/wireless/ath/ath10k/pci.c
+@@ -9,6 +9,7 @@
+ #include <linux/delay.h>
+ #include <linux/of.h>
+ #include <linux/module.h>
++#include <linux/firmware.h>
+ #include <linux/interrupt.h>
+ #include <linux/spinlock.h>
+ #include <linux/bitops.h>
+@@ -3815,6 +3816,25 @@
+ 	.get_num_banks	= ath10k_pci_get_num_banks,
+ };
+ 
++/*
++ * The radio data of a CT1105-BW is read from the TV itself, so a start from a USB
++ * stick gets the file only after this driver has come up. Leave the chip alone until
++ * then: it may not answer a second time after a start that failed half way.
++ */
++static bool ath10k_pci_ct1105_bw_waits(struct device *dev)
++{
++	const struct firmware *fw;
++	bool empty;
++
++	if (!of_machine_is_compatible("kaonmedia,ct1105-bw"))
++		return false;
++	if (firmware_request_nowarn(&fw, QCA6174_HW_3_0_FW_DIR "/board-ct1105-bw.bin", dev))
++		return true;
++	empty = !memchr_inv(fw->data, 0, fw->size);
++	release_firmware(fw);
++	return empty;
++}
++
+ static int ath10k_pci_probe(struct pci_dev *pdev,
+ 			    const struct pci_device_id *pci_dev)
+ {
+@@ -3827,6 +3847,11 @@
+ 	int (*pci_soft_reset)(struct ath10k *ar);
+ 	int (*pci_hard_reset)(struct ath10k *ar);
+ 	u32 (*targ_cpu_to_ce_addr)(struct ath10k *ar, u32 addr);
++
++	if (ath10k_pci_ct1105_bw_waits(&pdev->dev)) {
++		dev_info(&pdev->dev, "ct1105: waiting for the radio data of this TV\n");
++		return -ENODEV;
++	}
+ 
+ 	switch (pci_dev->device) {
+ 	case QCA988X_2_0_DEVICE_ID_UBNT:
+@@ -4082,7 +4107,6 @@
+ 	int ret1, ret2;
+ 
+ 	ct1105_sb = of_machine_is_compatible("kaonmedia,ct1105-sb") &&
+-		    !of_machine_is_compatible("kaonmedia,ct1105-bw") &&
+ 		    of_machine_is_compatible("hisilicon,hi3798cv200");
+ 	ret1 = pci_register_driver(&ath10k_pci_driver);
+ 	if (ret1)

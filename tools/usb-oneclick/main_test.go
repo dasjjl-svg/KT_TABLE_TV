@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -22,8 +23,14 @@ func fixture(t *testing.T, mutate string) (payload, string) {
 	}
 	var data bytes.Buffer
 	z := zip.NewWriter(&data)
+	if mutate == "bw" {
+		p.Models = append(p.Models, "CT1105-BW", "CT1105-BB")
+		for _, name := range bwFiles {
+			p.Files[name] = spec{}
+		}
+	}
 	for name := range p.Files {
-		value := []byte("sample-" + name)
+		value := sample(name, "sample-")
 		p.Files[name] = hashOf(value)
 		if name == "ct1105/system.img" {
 			switch mutate {
@@ -55,7 +62,21 @@ func fixture(t *testing.T, mutate string) (payload, string) {
 	}
 	return p, out
 }
+func sample(name, kind string) []byte {
+	value := []byte(kind + name)
+	if name == manifestName {
+		value = append([]byte(manifestHead), value...)
+	}
+	if slices.Contains(bwFiles, name) {
+		value = append(bytes.Repeat(value, 1+60000/len(value)), "end"...)
+		clear(value[bl31At : bl31At+bl31Bytes])
+	}
+	return value
+}
 func ok() error { return nil }
+
+const plenty = 1 << 40
+
 func TestReleaseModels(t *testing.T) {
 	original := embedded
 	defer func() { embedded = original }()
@@ -71,14 +92,14 @@ func TestReleaseModels(t *testing.T) {
 func TestCopyAndReadback(t *testing.T) {
 	p, src := fixture(t, "")
 	target := t.TempDir()
-	if e := p.put(src, target, ok); e != nil {
+	if e := p.put(src, target, plenty, nil, ok); e != nil {
 		t.Fatal(e)
 	}
 	if e := p.verifyDir(target); e != nil {
 		t.Fatal(e)
 	}
-	if e := p.put(src, target, ok); e == nil {
-		t.Fatal("replaced existing files")
+	if e := p.put(src, target, plenty, nil, ok); e != nil {
+		t.Fatal("own stick not updated", e)
 	}
 	if e := os.WriteFile(filepath.Join(target, "ct1105", "boot.img"), []byte("mismatch"), 0600); e != nil {
 		t.Fatal(e)
@@ -95,13 +116,11 @@ func TestArchiveFailures(t *testing.T) {
 				p.SHA256 = strings.Repeat("0", 64)
 			}
 			out := t.TempDir()
-			if e := p.put(src, out, ok); e == nil {
+			if e := p.put(src, out, plenty, nil, ok); e == nil {
 				t.Fatal("invalid input installed")
 			}
-			for _, n := range top {
-				if _, e := os.Lstat(filepath.Join(out, n)); !os.IsNotExist(e) {
-					t.Fatal("partial publication")
-				}
+			if left, e := os.ReadDir(out); e != nil || len(left) > 0 {
+				t.Fatal("partial publication", left, e)
 			}
 		})
 	}
@@ -110,7 +129,7 @@ func TestDisconnect(t *testing.T) {
 	p, src := fixture(t, "")
 	out := t.TempDir()
 	n := 0
-	if e := p.put(src, out, func() error {
+	if e := p.put(src, out, plenty, nil, func() error {
 		n++
 		if n == 3 {
 			return errors.New("removed")
@@ -130,7 +149,7 @@ func TestExistingData(t *testing.T) {
 	if err := os.WriteFile(marker, []byte("saved"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if e := p.put(src, out, ok); e == nil {
+	if e := p.put(src, out, plenty, nil, ok); e == nil {
 		t.Fatal("nonempty")
 	}
 	got, _ := os.ReadFile(marker)
@@ -178,7 +197,7 @@ func TestReleaseCopy(t *testing.T) {
 		t.Fatal(e)
 	}
 	out := t.TempDir()
-	if e = p.put(src, out, ok); e != nil {
+	if e = p.put(src, out, plenty, nil, ok); e != nil {
 		t.Fatal(e)
 	}
 	if e = p.verifyDir(out); e != nil {

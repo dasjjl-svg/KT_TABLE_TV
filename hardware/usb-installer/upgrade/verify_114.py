@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the real keep-data installer against disposable regular files.
-Usage: python3 verify_114.py <extracted-1.1.4-to-1.1.6-root> <extracted-1.1.7-root>
+Usage: python3 verify_114.py <extracted-1.1.4-to-1.1.7-root> <extracted-1.1.8-root>
 Requires a host C compiler, no devices, root privileges or mounted images.
 """
 import hashlib
@@ -25,8 +25,10 @@ HOST = r"""
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "digest.h"
 #include "usb_model.h"
 #include "usb_layout.h"
 #define USB_DIR "."
@@ -38,6 +40,8 @@ HOST = r"""
 #define say(...) ((void)0)
 #define sync() ((void)0)
 #define ioctl(...) 0
+#define usb_writable(...) 0
+#define MIB (1024u * 1024u)
 static char problem[300], usb_dev[32] = "host";
 static uint8_t *block;
 static int opened;
@@ -68,33 +72,42 @@ int main(int argc, char **argv) {
     model_name = argv[1]; fault = argv[2];
     int rc = install_run(0);
     if (rc) fprintf(stderr, "%s\n", problem);
-    if (!strcmp(fault, "ok")) return rc || opened != 4;
+    if (!strcmp(fault, "ok")) return rc;
     return (!rc || opened) ? 2 : 0;
 }
 """
 
 
-def harness(root, layout):
-    src = (HERE / "installer.c").read_text()
+def harness(root, layout, changes=()):
+    src = (HERE / "installer.c").read_text(encoding="utf-8")
+
     def code(begin, end):
         start = src.index(begin)
         return src[start:src.index(end, start)]
+
     defs = "static const char *names[] = {0," + ",".join('"' + n + '"' for n in layout) + "};\n"
     for index, key in enumerate(("offsets", "sizes")):
         defs += "static const unsigned long long " + key + "[] = {0," + ",".join(
             str(item[index]) + "ULL" for item in layout.values()) + "};\n"
-    body = defs + HOST + code("static const uint32_t sha_k", "static uint32_t crc32_of")
-    body += code("static int fail(", "static void *painter") + code("static int stream(", "/* One manifest")
-    body += code("#define PAYLOAD_DIR", "/* Zeroes the whole partition")
-    body += "static int write_pack(const struct item *it) { abort(); }\n"
+    body = defs + HOST + code("#define BW_P1_SHA256", "#define ENV_BYTES")
     body += code("static int part_read(", "static const char *env_get(")
-    body = body.replace('"/dev/mmcblk0p%d"', '"./mmcblk0p%d"').replace('"/dev/block/mmcblk0p%d"', '"./mmcblk0p%d"')
+    body += "static int full_read(int, uint8_t *, size_t, uint64_t);\n"
+    body += code("/* ---- which board this is", "static void inspect(void)")
+    body += code("static int fail(const char *format, ...)\n{", "static void *painter")
+    body += code("static int stream(", "/* One manifest")
+    body += code("#define PAYLOAD_DIR", '#include "stock.h"')
+    body += '#include "stock.h"\n' + code("/* Blocks that already hold", "/* ---- run a system from the stick")
+    body += code("#define PACK_MAGIC", "/*\n * Zeroes the whole partition")
+    body += "static int write_pack(const struct item *it) { (void)it; abort(); }\n"
     body += code("static int can_keep_userdata(", "static int install_result") + MAIN
-    body = body.replace('"/dev/%s", part', '"./%s", part')
+    for old, new in (('"/dev/mmcblk0', '"./mmcblk0'), ('"/dev/block/mmcblk0', '"./mmcblk0'), ('"/dev/%s", part', '"./%s", part'),
+                     *changes):
+        assert old in body, old
+        body = body.replace(old, new)
     body = body.replace("fd = open(path, O_RDWR | O_CLOEXEC);",
                         'printf(" %s", name); opened++; fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);')
     assert '"/dev/' not in body and body.count("opened++") == 1
-    (root / "host.c").write_text(body)
+    (root / "host.c").write_text(body, encoding="utf-8")
     subprocess.run(["cc", "-std=gnu11", "-O2", "-I", HERE, "host.c", "-o", "verify"], cwd=root, check=True)
 
 
@@ -144,8 +157,8 @@ def check(old, new, tmp):
     assert sb[1080:1082] == b"\x53\xef" and sb[1144:1151] == b"CT1105_"
     print("Both boot images, USB kernels, BL31, 19 entries and keep-data marker OK", flush=True)
     harness(tmp, layout)
-    for n in [2, 8, 9, 10, 14, 15, 18, 19]:
-        (tmp / f"mmcblk0p{n}").write_bytes(sb if n == 19 else b"unchanged")
+    for n in [1, 2, 8, 9, 10, 14, 15, 18, 19]:
+        (tmp / f"mmcblk0p{n}").write_bytes(sb if n in (14, 19) else bytes(131072) if n == 1 else b"unchanged")
     for name, n in [("system.img", 15), ("boot.img", 8)]:
         shutil.copyfile(a / name, tmp / f"mmcblk0p{n}")
     with (tmp / "mmcblk0p8").open("ab") as fd:
@@ -181,6 +194,11 @@ def check(old, new, tmp):
         userdata.write_bytes(data)
         run("bad-userdata")
     userdata.write_bytes(sb + marker)
+    metadata = tmp / "mmcblk0p14"
+    for data in (b"Hisilicon_ADVCA_ImgHead_MagicNum".ljust(2048, b"\1"), bytes(2048)):     # a restore that was cut short
+        metadata.write_bytes(data)
+        run("stock-metadata")
+    metadata.write_bytes(sb)
     for name in ("boot.img", "system.img"):
         # 1.1.6 and 1.1.7 deliberately ship identical boot.img bytes.
         if sha(a / name) != sha(b / name):
@@ -195,6 +213,7 @@ def check(old, new, tmp):
             run("corrupt-" + name, "CT1105")
         link(name, b)
     for model in ("CT1105", "CT1105-SB", "CT1105-LW"):
+        (tmp / "mmcblk0p10").write_bytes(bytes(4096))       # the bootloader took the command and cleared it
         run("ok", model)
         assert sha(tmp / "mmcblk0p15") == sha(b / "system.img")
         assert sha(tmp / "mmcblk0p8", 32*MiB) == sha(b / "boot.img")
@@ -202,7 +221,7 @@ def check(old, new, tmp):
         assert (tmp / "mmcblk0p2").read_bytes() == env
         assert (tmp / "mmcblk0p10").read_bytes().startswith(b"boot-kernel")
         assert list(map(sha, untouched)) == before
-    print("PASS file-backed keep-data upgrade", old.name, "to 1.1.7, reinstall, corruption and stale marker refusal")
+    print("PASS file-backed keep-data upgrade", old.name, "to 1.1.8, reinstall, corruption and stale marker refusal")
 
 
 if __name__ == "__main__":

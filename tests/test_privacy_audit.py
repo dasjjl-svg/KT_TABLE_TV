@@ -218,6 +218,24 @@ class PrivacyAuditTests(unittest.TestCase):
         self.write('screens.zip', self.archive([(screens[0], original)]))
         self.assertIn('forbidden_artifact', self.categories(self.scan()))
 
+    def test_generated_binaries_are_pinned_to_their_bytes_and_location(self):
+        for name in audit.PINNED_BINARIES:
+            data = (SCRIPT.parents[1] / name).read_bytes()
+            target = self.write(name, data)
+            self.assertTrue(self.scan()['ok'], name)
+            target.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+            self.assertIn('forbidden_artifact', self.categories(self.scan()))
+            target.unlink()
+            self.write('other/' + Path(name).name, data)
+            self.assertFalse(self.scan()['ok'], name)
+            (self.root / 'other' / Path(name).name).unlink()
+
+    def test_documentation_mac_addresses_are_allowed(self):
+        self.write('example.txt', ':'.join(('00', '00', '5E', '00', '53', '1A')))
+        self.assertTrue(self.scan()['ok'])
+        self.write('example.txt', ':'.join(('00', '00', '5E', '00', '54', '1A')))
+        self.assertIn('device_mac_address', self.categories(self.scan()))
+
     def test_only_explicit_root_git_metadata_exemption_is_allowed(self):
         self.write('.git/config', 'metadata')
         self.assertIn('forbidden_directory', self.categories(self.scan()))

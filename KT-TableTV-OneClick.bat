@@ -7,6 +7,7 @@ rem The three Lineage-* launchers pass their legacy Live-USB subcommands.
 if "%~1"=="" goto :installer
 if "%~1"=="--verify" goto :installer
 if "%~1"=="--changes" goto :installer
+if "%~1"=="--stock" goto :installer
 if "%~1"=="selftest" goto :installer
 set "TAG=%CT1105_RELEASE_TAG%"
 if "%TAG%"=="" set "TAG=v0.33-liveusb"

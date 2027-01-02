@@ -1,17 +1,26 @@
 # Mac 패널 서버와 순정 Android용 앱 설치
 
-**Android 16 TV를 설치하려면** [macOS 유니버설 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.7/KT-TableTV-OneClick-macOS.zip)을 풀고 `USB 만들기.command`를 여세요. [공통 USB 매뉴얼](USB_INSTALL_KO.md)을 따릅니다. 세 모델 표기에 같은 도구를 사용하며 서버 설치와 아래 앱 빌드를 생략합니다.
+이 문서는 **KT 순정 Android 5.1.1을 그대로 두고** 홈 패널 앱을 얹어 쓰는 방법입니다. 집에 있는 Mac을 패널 서버로 사용합니다. Android 16 TV로 바꾸는 방법이 아닙니다.
 
-아래 1~7단계는 서버를 직접 운영하며 순정 Android 5.1.1에 관리형 패널 앱을 설치하는 별도 절차입니다. 여기서 만드는 개인용 `SmartFactory.apk`를 v1.1.7 USB에 복사하지 마세요. [두 설치 방식의 차이](README.md#설치-방식-고르기)
+| 하고 싶은 일 | 볼 곳 |
+| --- | --- |
+| **Android 16 TV(LineageOS) 설치**, 설치하지 않고 USB로 쓰기 | [macOS 유니버설 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.8/KT-TableTV-OneClick-macOS.zip)을 풀고 `USB 만들기.command`를 엽니다. [USB 설치 매뉴얼](USB_INSTALL_KO.md)이나 [USB로 구동](USB_RUN_KO.md)을 따릅니다. CT1105-SB·LW·CT1105·BW에 같은 도구를 씁니다. |
+| 이미 LineageOS를 설치한 TV의 홈패널을 내 HA에 연결 | 아래 1·2단계와 `Start.command`로 서버만 준비하고 [HA 안내 8단계](HOME_ASSISTANT_KO.md#8-패널-로그인)로 갑니다. 3·5·6단계는 필요 없습니다. |
+| 순정 Android에 관리형 패널 앱 설치 | 아래 1~7단계를 따릅니다. |
+| LineageOS를 설치한 TV에서 순정으로 돌아와 이 방식을 쓰기 | 설치 전에 만든 [순정 백업으로 복원](STOCK_RESTORE_KO.md)한 다음 아래를 따릅니다. |
 
-Windows 사용자는 [Windows 설치](WINDOWS_KO.md), Linux 사용자는 [Linux 설치](LINUX_KO.md)에서 서버 준비를 마친 뒤 이 문서의 5~6단계를 따릅니다. 1~4·7단계는 Mac용 안내입니다.
+순정에 설치하는 관리형 패널은 **CT1105-SB만** 지원합니다. 앱이 모델명을 검사하므로 LW·BW·접미사 없는 CT1105에서는 설치 단계가 `device_mismatch`로 중단됩니다.
+
+> **`SmartFactory.apk`가 두 종류입니다.** 아래 3단계에서 만드는 파일은 본인 서버의 주소와 토큰이 든 **개인용**입니다. v1.1.8 설치 USB에 덮어쓰거나 다른 사람에게 주지 마세요. 설치 USB에는 [릴리스](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/tag/v1.1.8)에 들어 있는 파일만 씁니다.
+
+Windows 사용자는 [Windows 설치](WINDOWS_KO.md), Linux 사용자는 [Linux 설치](LINUX_KO.md)에서 서버 준비를 마친 뒤 이 문서의 5\~6단계를 따릅니다. 1\~4·7단계는 Mac용 안내입니다.
 
 모든 명령은 다운로드한 `KT_TABLE_TV` 폴더에서 실행합니다. USB 메모리는 최초 설치용이며, 설치를 마친 뒤에는 단말 내부의 앱이 실행됩니다. 서버 PC와 Home Assistant는 계속 켜져 있어야 합니다.
 
 ## 1. 준비
 
-- CT1105-SB, 정상 전원 어댑터, 작동하는 리모컨, USB 메모리
-- Mac mini와 설치 폴더를 둘 저장장치. 외장 SSD를 사용해도 됩니다.
+- KT 순정 화면으로 켜지는 CT1105-SB, 정상 전원 어댑터, 작동하는 리모컨, USB 메모리
+- 계속 켜 둘 Mac과 설치 폴더를 둘 저장장치. 외장 SSD를 사용해도 됩니다.
 - 집 내부 네트워크에서 서로 통신 가능한 Mac·Home Assistant·CT1105-SB
 - Node.js **22.12 이상**, Python **3.10 이상**, JDK **17 이상**, Xcode Command Line Tools
 - 처음 Android SDK/NDK를 받기 위한 인터넷과 수 GB 이상의 여유 공간
@@ -90,14 +99,14 @@ Mac 브라우저에서 `http://localhost:4173`을 열고 **Home Assistant 연결
 
 ## 5. USB로 최초 설치
 
-1. USB 메모리의 최상위 폴더에 `SmartFactory.apk`를 복사합니다. 다른 파일을 지우거나 메모리를 포맷할 필요는 없습니다. 기존 같은 이름의 파일이 있다면 먼저 본인 Mac에 보관합니다.
+1. USB 메모리의 최상위 폴더에 3단계에서 만든 `SmartFactory.apk`를 복사합니다. LineageOS 설치 USB가 아닌 다른 USB를 쓰세요. 다른 파일을 지우거나 메모리를 포맷할 필요는 없습니다. 기존 같은 이름의 파일이 있다면 먼저 본인 Mac에 보관합니다.
 2. Mac에서 USB를 안전하게 꺼냅니다. CT1105-SB 전원을 끄고 USB를 꽂은 뒤 켭니다.
 3. 도우미와 Wi-Fi가 올라올 때까지 기다립니다. 먼저 **뒤로 → 관리 → 고급 진단 → 개발자 옵션**을 열어 사용 스위치와 **USB 디버깅**을 켭니다. 확인창이 나오면 직접 확인합니다. 이 설정은 설치·관리 동작의 필수 검사 조건이며, Mac과 USB 케이블을 연결하거나 네트워크 ADB 시험을 실행할 필요는 없습니다.
 4. 패널로 돌아와 **뒤로 → 홈 패널 설치·업데이트**를 한 번 선택합니다.
 5. 도우미가 서버에서 관리형 앱을 받아 검증·설치하고 엽니다. 완료 전에 전원이나 USB를 빼지 않습니다.
 6. **새로 설치된 앱**에서 **뒤로 → 관리 → 기본 홈·자동 시작 설정**을 선택하고 확인창을 읽은 뒤 승인합니다. 이 두 번째 단계가 기본 홈을 바꾸는 단계입니다. USB 도우미 실행만으로는 기본 홈이 바뀌지 않습니다.
 
-실패하면 계속 같은 버튼을 누르지 말고 [문제 해결](OPERATIONS_KO.md)을 확인합니다. 초기화·펌웨어 업그레이드는 이 설치 절차에 포함되지 않습니다. 이미 다른 서명의 설치 도우미가 남아 있는 기기는 새 설치와 조건이 다릅니다. 관리 실행은 검토된 제조사 서비스 파일의 크기·SHA와 기기 보안 설정도 대조합니다. 다른 펌웨어에서 `backup_preconditions` 등으로 중단되면 검사를 삭제해서 진행하지 말고 호환성 확인 대상으로 기록합니다. USB 디버깅을 나중에 끄면 설치·관리 작업이 중단될 수 있습니다.
+실패하면 계속 같은 버튼을 누르지 말고 [문제 해결](OPERATIONS_KO.md)을 확인합니다. 초기화·펌웨어 업그레이드는 이 설치 절차에 포함되지 않습니다. 이미 다른 서명의 설치 도우미가 남아 있는 기기는 새 설치와 조건이 다릅니다. 관리 실행은 검토된 제조사 서비스 파일의 크기·SHA와 기기 보안 설정도 대조합니다. `security_preconditions`는 USB 디버깅 등 보안 설정을, `service_build_unknown`은 확인하지 못한 KT 소프트웨어를 뜻합니다(v1.1.7 이하 소스로 만든 앱에서는 둘 다 `backup_preconditions`). 다른 펌웨어에서 이렇게 중단되면 검사를 삭제해서 진행하지 말고 호환성 확인 대상으로 기록합니다. USB 디버깅을 나중에 끄면 설치·관리 작업이 중단될 수 있습니다.
 
 ## 6. USB 없는 부팅 확인
 

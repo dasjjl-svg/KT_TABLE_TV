@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -31,6 +32,11 @@ APPROVED_CERT_SHA1 = '27196e386b875e76adf700e7ea84e4c6eee33dfa'
 APPROVED_SPKI_SHA256 = '3d3df7dc9bf26e02d4cd76256d41d45e41a4dedebe7feb95c40e3697681be8a7'
 MANAGED_APPROVED_FIRST_VERSION = 40
 BOOTSTRAP_APPROVED_FIRST_VERSION = 47
+
+# What buttons 2 and 3 do on a stock TV, on files instead of a TV. StockSignaturesTest also checks real
+# stock data if CT1105_STOCK_CAPTURES names a folder with it.
+USB_INSTALL_TESTS = ('BoardProfilesTest', 'BwEnvironmentTest', 'StockSignaturesTest', 'UsbInstallFlowTest',
+                     'StockDiagnosticsTest', 'UsbHelperMessagesTest')
 
 
 def uses_approved_signer(package, version):
@@ -167,6 +173,17 @@ def offline_asset():
     if len(page) > 512 * 1024:
         raise ValueError('Offline page too large')
     return page
+
+
+def require_same_models():
+    """The app and the native flash reader each have the list of model names. They must not drift apart."""
+    java = (APP / 'src/net/quber/afactorymode/UsbInstallerModels.java').read_text()
+    native = (APP / 'native/spi_identity.c').read_text()
+    lists = [re.search(pattern, text, re.DOTALL) for pattern, text in (
+        (r'String\[\] NAMES = \{(.*?)\};', java), (r'spi_model_known.*?names\[\] = \{(.*?)\};', native))]
+    names = [re.findall(r'"([^"]+)"', found.group(1)) if found else [] for found in lists]
+    if len(names[0]) < 5 or names[0] != names[1]:
+        raise ValueError('UsbInstallerModels.java and spi_identity.c list different models')
 
 
 def build_uart_native():
@@ -435,6 +452,10 @@ def main():
          APP / 'src/net/quber/afactorymode/LiveUsbStockExportPolicy.java', APP / 'tests/LiveUsbStockExportPolicyTest.java',
          APP / 'src/net/quber/afactorymode/UsbInstallArmPolicy.java', APP / 'tests/UsbInstallArmPolicyTest.java',
          APP / 'src/net/quber/afactorymode/UsbInstallerModels.java', APP / 'tests/UsbInstallerModelsTest.java',
+         *[APP / f'src/net/quber/afactorymode/{name}.java' for name in (
+             'HiSysManagerBuilds', 'BoardProfiles', 'StockSignatures', 'BwEnvironment', 'HelperFiles', 'Bl31Range',
+             'StockFolder', 'StockDiagnostics', 'UsbInstallFlow', 'UsbInstallerRelease', 'UsbHelperMessages')],
+         APP / 'tests/FakeTv.java', *[APP / f'tests/{name}.java' for name in USB_INSTALL_TESTS],
          APP / 'src/net/quber/afactorymode/UartAttemptPolicy.java', APP / 'tests/UartAttemptPolicyTest.java',
          APP / 'src/net/quber/afactorymode/FactoryOverlayAttemptPolicy.java', APP / 'tests/FactoryOverlayAttemptPolicyTest.java',
          APP / 'src/net/quber/afactorymode/FactoryOverlayPolicy.java', APP / 'tests/FactoryOverlayPolicyTest.java',
@@ -472,6 +493,9 @@ def main():
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.LiveUsbStockExportPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UsbInstallArmPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UsbInstallerModelsTest'])
+    require_same_models()
+    for name in USB_INSTALL_TESTS:
+        run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.' + name])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.UartAttemptPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.FactoryOverlayAttemptPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.FactoryOverlayPolicyTest'])
@@ -481,6 +505,7 @@ def main():
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.BootReadinessProvenancePolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.MediaCapabilityAttemptPolicyTest'])
     run([JDK / 'java', '-cp', BUILD / 'tests', 'net.quber.afactorymode.MediaCapabilitySnapshotPolicyTest'])
+    run([sys.executable, '-B', APP / 'tests/pin_release_test.py'])
     native_library, native_config = build_native()
     uart_library, uart_config = build_uart_native()
     run([JDK / 'javac', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', JAR,

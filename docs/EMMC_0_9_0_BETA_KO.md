@@ -1,8 +1,10 @@
 # CT1105-SB eMMC 업데이트 · v0.9.0-beta 기록
 
-> **보존용 기록**　현재 GitHub 릴리스 목록에 이 베타의 설치 ZIP과 실행 스크립트가 없습니다. [당시 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v0.9.0-beta)만 참고하세요. 아래 작업은 v1.1.7의 설치·복구 절차로 사용할 수 없습니다.
+> **보존용 기록**　이 문서는 v0.9.0-beta의 eMMC 업데이트 기록입니다. 현재 버전은 [v1.1.8](TV_UPDATE_1.1.8_KO.md)이고 설치는 [USB 설치 매뉴얼](USB_INSTALL_KO.md)을 따릅니다.
 >
-> [v1.1.7 공통 USB 설치](USB_INSTALL_KO.md) · [현재 백업 범위](WORK_IN_PROGRESS_KO.md#twrp-v4와-백업)
+> **지금과 다른 점**　현재 GitHub 릴리스 목록에 이 베타의 설치 ZIP과 실행 스크립트가 없습니다. [당시 소스](https://github.com/dasjjl-svg/KT_TABLE_TV/tree/v0.9.0-beta)만 참고하세요. 아래 명령과 백업은 v1.1.8의 설치·복원에 쓸 수 없습니다. UART 복구 콘솔도 이제 필요하지 않습니다. 설치와 업데이트는 USB로 하며, 설치 전에 순정 백업을 만든 TV는 [USB로 순정을 복원](STOCK_RESTORE_KO.md)할 수 있습니다.
+>
+> [버전별 기록](README.md#이전-버전)
 
 > **기존에 eMMC로 부팅하는 LineageOS 23.2 전용**입니다. CT1105-SB의 호환되는 시스템 이미지 두 종류만 지원합니다. 순정 TV에 처음 설치하거나 Live-USB를 eMMC로 전환할 수 없습니다. 부팅용 USB와 복구 환경은 포함되지 않습니다.
 

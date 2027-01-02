@@ -11,7 +11,7 @@ struct fake {
     unsigned prepares, owns, reads, writes, buffers, pauses, closes, started;
     unsigned fail_read, fail_write, fail_buffer, fail_own;
     unsigned restore_collision, completed_fault, timeout_command, clear_late;
-    unsigned clock_failure_command, deadline_after_buffer, second_snapshot_mutation;
+    unsigned clock_failure_command, deadline_after_buffer, second_snapshot_mutation, second_snapshot_op;
     unsigned backup, array_started, array_done, ids_done, statuses_done;
     unsigned read_probe, buffer_mode;
     uint32_t read_origin, read_count;
@@ -240,6 +240,7 @@ static int fake_pause(void *opaque, unsigned millis) {
     if (f->pause_reason) { mark_fault(f); return f->pause_reason; }
     f->time += millis;
     if (millis == 100 && f->second_snapshot_mutation) f->regs[R_TIMING] ^= 1;
+    if (millis == 100 && f->second_snapshot_op) f->regs[R_OP] = f->second_snapshot_op;
     return SPI_OK;
 }
 
@@ -632,6 +633,64 @@ static void read_probe_tests(void) {
     printf("SPI read probe fake-MMIO: independent wire bits; stale/partial/512-alias/missing-address models; report maximum %zu bytes.\n", maximum_report);
 }
 
+static void model_tests(void) {
+    static const char *const known[] = {"CT1105", "CT1105_SB", "CT1105-SB", "CT1105_LW", "CT1105-LW",
+        "CT1105_BW", "CT1105-BW", "CT1105_BB", "CT1105-BB"};
+    static const char *const unknown[] = {"", "CT110", "CT11050", "CT1105_", "CT1105-", "CT1105 ", " CT1105",
+        "ct1105", "ct1105_sb", "CT1105_SB ", "CT1105_BW2", "CT1105BW", "CT1100-LW", "CT1105_BC"};
+    size_t i;
+    for (i = 0; i < sizeof(known) / sizeof(known[0]); i++) CHECK(spi_model_known(known[i]));
+    for (i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) CHECK(!spi_model_known(unknown[i]));
+    CHECK(!spi_model_known(NULL));
+}
+
+/* The state one finished read leaves must be a valid start; nothing else may differ from power-on. */
+static void finished_read_tests(void) {
+    static const uint32_t leftovers[] = {0x84, 0xc4};
+    static const uint32_t refused[] = {0, 1, 0x04, 0x85, 0xc5, 0x80, 0xc0, 0x184, 0x1c5, 0x284, 0x400000c4};
+    struct fake f;
+    struct spi_result result;
+    struct spi_backup_result backup;
+    struct spi_read_probe_result probe;
+    struct spi_read_probe_buffers buffers;
+    uint32_t left[R_COUNT];
+    uint8_t *payload = malloc(SPI_ARRAY_BYTES);
+    size_t i, reg;
+    CHECK(payload != NULL);
+    for (i = 0; i < sizeof(leftovers) / sizeof(leftovers[0]); i++) {
+        fake_init(&f); f.regs[R_OP] = leftovers[i]; result = fake_run(&f);
+        CHECK(result.reason == SPI_OK && result.restored && f.started == 4);
+        check_restored(&f);
+        fake_init(&f); f.regs[R_OP] = leftovers[i]; probe = fake_read_probe_run(&f, &buffers);
+        CHECK(probe.progress.common.reason == SPI_OK && probe.progress.common.restored);
+        fake_init(&f); f.regs[R_OP] = leftovers[i]; backup = fake_backup_run(&f, payload);
+        CHECK(backup.common.reason == SPI_OK && backup.payload_bytes == SPI_ARRAY_BYTES);
+        check_restored(&f);
+        /* The registers exactly as that read left them start the next one. */
+        memcpy(left, f.regs, sizeof(left));
+        CHECK(left[R_OP] == 0x84);
+        fake_init(&f); memcpy(f.regs, left, sizeof(left)); backup = fake_backup_run(&f, payload);
+        CHECK(backup.common.reason == SPI_OK && backup.payload_bytes == SPI_ARRAY_BYTES);
+
+        for (reg = 0; reg < R_COUNT; reg++) {
+            if (reg == R_OP) continue;
+            fake_init(&f); f.regs[R_OP] = leftovers[i]; f.regs[reg] ^= 0x100; backup = fake_backup_run(&f, payload);
+            CHECK(backup.common.reason != SPI_OK && !f.writes && !f.started);
+        }
+        fake_init(&f); f.regs[R_OP] = leftovers[i]; f.clock = 0x80; result = fake_run(&f);
+        CHECK(result.reason == SPI_PREFLIGHT && !f.writes);
+        fake_init(&f); f.regs[R_OP] = leftovers[i]; f.second_snapshot_mutation = 1; result = fake_run(&f);
+        CHECK(result.reason == SPI_COLLISION && !f.writes);
+        fake_init(&f); f.regs[R_OP] = leftovers[i]; f.second_snapshot_op = leftovers[!i]; result = fake_run(&f);
+        CHECK(result.reason == SPI_COLLISION && !f.writes);
+    }
+    for (i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        fake_init(&f); f.regs[R_OP] = refused[i]; backup = fake_backup_run(&f, payload);
+        CHECK(backup.common.reason == ((refused[i] & 1) ? SPI_ACTIVE : SPI_COLLISION) && !f.writes && !f.started);
+    }
+    free(payload);
+}
+
 int main(void) {
     struct fake f, golden;
     struct spi_result result;
@@ -767,6 +826,8 @@ int main(void) {
     CHECK(spi_claim_once() && !spi_claim_once());
     backup_tests();
     read_probe_tests();
+    model_tests();
+    finished_read_tests();
     printf("SPI identity fake-MMIO: %u checks passed; %u individual read and %u write fault sites covered.\n",
             checks, golden_reads, golden_writes);
     return 0;

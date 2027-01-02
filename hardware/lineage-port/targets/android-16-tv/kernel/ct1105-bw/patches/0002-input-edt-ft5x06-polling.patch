@@ -1,0 +1,130 @@
+Input: edt-ft5x06 - poll when there is no interrupt
+
+The touch controller of CT1105-BW has no usable interrupt line. Without an
+interrupt in the device tree read it every 16 ms through the input polling
+helper. After five failed reads in a row the touches are released. Nothing
+changes for a device that has an interrupt.
+
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -68,6 +68,9 @@
+ #define TOUCH_EVENT_ON			0x02
+ #define TOUCH_EVENT_RESERVED		0x03
+ 
++/* Number of points, in the same read as the points. Not on the M06. */
++#define FT5X06_TD_STATUS		0x02
++
+ #define EDT_NAME_LEN			23
+ #define EDT_SWITCH_MODE_RETRIES		10
+ #define EDT_SWITCH_MODE_DELAY		5 /* msec */
+@@ -147,6 +150,7 @@
+ 	enum edt_ver version;
+ 	unsigned int crc_errors;
+ 	unsigned int header_errors;
++	unsigned int failed_polls;
+ };
+ 
+ struct edt_i2c_chip_data {
+@@ -296,24 +300,39 @@
+ 	.write = edt_M06_i2c_write,
+ };
+ 
+-static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
+-{
+-	struct edt_ft5x06_ts_data *tsdata = dev_id;
++/* Panels without a usable interrupt line are read at about 60 Hz. */
++#define EDT_POLL_INTERVAL_MS		16
++#define EDT_POLL_FAILURES		5
++
++static void edt_ft5x06_report_points(struct edt_ft5x06_ts_data *tsdata, bool timed)
++{
+ 	struct device *dev = &tsdata->client->dev;
+ 	u8 rdbuf[63];
+-	int i, type, x, y, id;
++	int i, points, type, x, y, id;
+ 	int error;
+ 
+ 	memset(rdbuf, 0, sizeof(rdbuf));
+ 	error = regmap_bulk_read(tsdata->regmap, tsdata->tdata_cmd, rdbuf,
+ 				 tsdata->tdata_len);
++	points = tsdata->max_support_points;
+ 	if (error) {
+ 		dev_err_ratelimited(dev, "Unable to fetch data, error: %d\n",
+ 				    error);
+-		goto out;
+-	}
+-
+-	for (i = 0; i < tsdata->max_support_points; i++) {
++		/* A poll lets go of the touches, once, when the bus stays silent. */
++		if (!timed || ++tsdata->failed_polls != EDT_POLL_FAILURES)
++			return;
++		points = 0;
++	} else if (timed) {
++		tsdata->failed_polls = 0;
++		/*
++		 * A poll also runs while nothing touches the panel. The controller then
++		 * counts no points and the point registers may hold old data.
++		 */
++		if (!(rdbuf[FT5X06_TD_STATUS] & 0x0f))
++			points = 0;
++	}
++
++	for (i = 0; i < points; i++) {
+ 		u8 *buf = &rdbuf[i * tsdata->point_len + tsdata->tdata_offset];
+ 
+ 		type = buf[0] >> 6;
+@@ -340,11 +359,22 @@
+ 					       x, y, true);
+ 	}
+ 
++	/* A poll can miss the "up" event of a point. */
++	if (timed)
++		input_mt_drop_unused(tsdata->input);
+ 	input_mt_report_pointer_emulation(tsdata->input, true);
+ 	input_sync(tsdata->input);
+-
+-out:
++}
++
++static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
++{
++	edt_ft5x06_report_points(dev_id, false);
+ 	return IRQ_HANDLED;
++}
++
++static void edt_ft5x06_timer_read(struct input_dev *touch)
++{
++	edt_ft5x06_report_points(input_get_drvdata(touch), true);
+ }
+ 
+ struct edt_ft5x06_attribute {
+@@ -1332,14 +1362,21 @@
+ 		return error;
+ 	}
+ 
+-	irq_flags = irq_get_trigger_type(client->irq);
+-	if (irq_flags == IRQF_TRIGGER_NONE)
+-		irq_flags = IRQF_TRIGGER_FALLING;
+-	irq_flags |= IRQF_ONESHOT;
+-
+-	error = devm_request_threaded_irq(&client->dev, client->irq,
+-					  NULL, edt_ft5x06_ts_isr, irq_flags,
+-					  client->name, tsdata);
++	if (client->irq > 0) {
++		irq_flags = irq_get_trigger_type(client->irq);
++		if (irq_flags == IRQF_TRIGGER_NONE)
++			irq_flags = IRQF_TRIGGER_FALLING;
++		irq_flags |= IRQF_ONESHOT;
++
++		error = devm_request_threaded_irq(&client->dev, client->irq,
++						  NULL, edt_ft5x06_ts_isr, irq_flags,
++						  client->name, tsdata);
++	} else {
++		input_set_drvdata(input, tsdata);
++		error = input_setup_polling(input, edt_ft5x06_timer_read);
++		if (!error)
++			input_set_poll_interval(input, EDT_POLL_INTERVAL_MS);
++	}
+ 	if (error) {
+ 		dev_err(&client->dev, "Unable to request touchscreen IRQ.\n");
+ 		return error;

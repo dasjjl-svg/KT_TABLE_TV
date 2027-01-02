@@ -1,6 +1,7 @@
 package net.quber.afactorymode;
 
 import java.nio.charset.Charset;
+import java.util.Arrays;
 import java.util.zip.CRC32;
 
 /** Checks for the step that makes a stock TV boot the USB installer on its next start. */
@@ -14,6 +15,19 @@ public final class UsbInstallArmPolicy {
     public static final long BOOTARGS2_SECTORS = 2048L;
     public static final long MISC_START_SECTOR = 286720L;
     public static final long MISC_SECTORS = 40960L;
+    /** The bootloader reads this much of misc; a stock TV keeps all of it zero between restarts. */
+    public static final int MISC_HEAD_BYTES = 0x1800;
+    private static final long MIB = 2048L;
+    /** {start, size} in sectors. The stock kernel command line gives this layout for both slots. */
+    private static final Object[][] AREAS = {
+        {"bootargs1", 0L, MIB},
+        {"bootargs2", BOOTARGS2_START_SECTOR, BOOTARGS2_SECTORS},
+        {"deviceinfo", 2 * MIB, 2 * MIB},
+        {"fastplay", 60 * MIB, 40 * MIB},
+        {"misc", MISC_START_SECTOR, MISC_SECTORS},
+        {"trustedcore", 461 * MIB, 40 * MIB},
+        {"kernel", 1421 * MIB, 40 * MIB},
+    };
     private static final String USB_BOOT = "fatload usb 0:1 0x01000000 ct1105.img";
     private static final String EMMC_BOOT = "mmc read 0 0x01000000 0x1E000 0x11000";
 
@@ -22,10 +36,7 @@ public final class UsbInstallArmPolicy {
     /** The env must be intact, try the USB stick first and still fall back to the internal storage. */
     public static void validateEnv(byte[] env) {
         require(env != null && env.length == ENV_BYTES, "env_size_invalid");
-        CRC32 crc = new CRC32();
-        crc.update(env, 4, ENV_BYTES - 4);
-        long stored = (env[0] & 255L) | (env[1] & 255L) << 8 | (env[2] & 255L) << 16 | (env[3] & 255L) << 24;
-        require(stored == crc.getValue(), "env_crc_invalid");
+        require(crcValid(env), "env_crc_invalid");
         String command = variable(env, "bootcmd");
         require(command != null, "env_bootcmd_missing");
         int usb = command.indexOf(USB_BOOT);
@@ -84,14 +95,78 @@ public final class UsbInstallArmPolicy {
         return null;
     }
 
+    /** Where the stock layout puts an area. Its partition number is not known, its name may differ. */
+    public static long startSector(String name) { return (Long) area(name)[1]; }
+
     public static void requireGeometry(String name, long startSector, long sectors) {
-        if ("bootargs2".equals(name)) {
-            require(startSector == BOOTARGS2_START_SECTOR && sectors == BOOTARGS2_SECTORS, "bootargs2_layout_unexpected");
-        } else if ("misc".equals(name)) {
-            require(startSector == MISC_START_SECTOR && sectors == MISC_SECTORS, "misc_layout_unexpected");
-        } else {
-            throw new IllegalArgumentException("partition_not_allowed");
+        Object[] area = area(name);
+        require(startSector == (Long) area[1] && sectors == (Long) area[2], name + "_layout_unexpected");
+    }
+
+    private static Object[] area(String name) {
+        for (Object[] area : AREAS) if (area[0].equals(name)) return area;
+        throw new IllegalArgumentException("partition_not_allowed");
+    }
+
+    /** The slot the stock system was started from. */
+    public static int bootSlot(String cmdline) {
+        int slot = 0;
+        for (String word : cmdline == null ? new String[0] : cmdline.trim().split("\\s+")) {
+            if (!word.startsWith("bootid=")) continue;
+            int found = word.equals("bootid=1") ? 1 : word.equals("bootid=2") ? 2 : 0;
+            require(found != 0 && (slot == 0 || slot == found), "boot_slot_unknown");
+            slot = found;
         }
+        require(slot != 0, "boot_slot_unknown");
+        return slot;
+    }
+
+    /** True if this boot environment already starts the installer from the USB stick. */
+    public static boolean isUsbFirst(byte[] area) {
+        if (area == null || area.length < ENV_BYTES || !crcValid(area)) return false;
+        String command = variable(Arrays.copyOf(area, ENV_BYTES), "bootcmd");
+        return command != null && command.contains("fatload usb 0:1 ");
+    }
+
+    /**
+     * What is wrong with the stock boot settings of a slot, or null. The installer goes by the same
+     * conditions (stock_env_ok in usb-installer/stock.h) and puts back no settings that fail one.
+     * The signature block behind them is checked by StockSignatures.
+     */
+    static String stockProblem(byte[] area, int slot) {
+        if (area == null || area.length < ENV_BYTES || !crcValid(area)) return "crc_invalid";
+        if (area[ENV_BYTES - 1] != 0) return "end_missing";
+        boolean own = false, other = false, boots = false;
+        for (String entry : new String(area, 4, ENV_BYTES - 4, Charset.forName("ISO-8859-1")).split("\0")) {
+            if (entry.length() == 0) break;
+            // A variable of its own, or a word of the kernel command line.
+            for (String word : entry.split(" ")) {
+                if (word.equals("bootid=" + slot)) own = true;
+                else if (word.startsWith("bootid=")) other = true;
+            }
+            if (entry.startsWith("bootcmd=")) boots = entry.contains("bootm") && !entry.contains("usb");
+        }
+        return other ? "other_slot" : !own ? "slot_missing" : !boots ? "command_unexpected" : null;
+    }
+
+    /** True if misc holds exactly our own command, false if it is empty. Anything else is refused. */
+    public static boolean commandPending(byte[] head) {
+        require(head != null && head.length == MISC_HEAD_BYTES, "misc_size_invalid");
+        if (isZero(head)) return false;
+        require(Arrays.equals(head, Arrays.copyOf(bootControlBlock(), MISC_HEAD_BYTES)), "misc_in_use");
+        return true;
+    }
+
+    public static boolean isZero(byte[] data) {
+        for (byte b : data) if (b != 0) return false;
+        return true;
+    }
+
+    private static boolean crcValid(byte[] env) {
+        CRC32 crc = new CRC32();
+        crc.update(env, 4, ENV_BYTES - 4);
+        long stored = (env[0] & 255L) | (env[1] & 255L) << 8 | (env[2] & 255L) << 16 | (env[3] & 255L) << 24;
+        return stored == crc.getValue();
     }
 
     private static boolean matches(byte[] data, int offset, byte[] prefix) {

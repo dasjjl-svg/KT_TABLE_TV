@@ -1,6 +1,10 @@
 # CT1105-SB 블루투스·무선 모듈 전원 및 Android 16 AIDL HAL 통합 (`bt-usb2hs-v4`)
 
-**2027-01-01 확인 범위**　아래 v4는 내장 블루투스 초기화 기록입니다. 현재 SB 실기에서 컨트롤러 활성화와 [설정 앱](../hardware/lineage-port/targets/android-16-tv/apps/TvSettingsPanel/README.md)의 약 60초 검색을 확인했습니다. [KT18·KT19](port-status/progress.md#추가-확인-또는-구현이-필요한-7개)는 휴대폰 음악 수신과 주변기기 페어링·재연결을 각각 시험해야 합니다. 새 USB 설치 뒤의 동작은 미확인입니다.
+> **보존용 기록**　이 문서는 내장 블루투스를 처음 켠 v4의 개발 기록입니다. 현재 버전은 [v1.1.8](TV_UPDATE_1.1.8_KO.md)이고 설치는 [USB 설치 매뉴얼](USB_INSTALL_KO.md)을 따릅니다.
+>
+> **지금과 다른 점**　2027-01-01에 CT1105-SB 개발기에서 컨트롤러 활성화와 [설정 앱](../hardware/lineage-port/targets/android-16-tv/apps/TvSettingsPanel/README.md)의 약 60초 검색을 확인했습니다. [KT18·KT19](port-status/progress.md#추가-확인-또는-구현이-필요한-7개)의 휴대폰 음악 수신과 주변기기 페어링·재연결은 각각 시험해야 합니다. 새 USB로 설치한 뒤의 동작은 미확인입니다.
+>
+> [버전별 기록](README.md#이전-버전)
 
 ## 1. 하드웨어 및 커널 계층 원인 규명 (`Hi3798CV200`)
 

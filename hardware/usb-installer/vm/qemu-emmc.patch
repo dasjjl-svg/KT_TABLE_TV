@@ -1,0 +1,155 @@
+SPDX-License-Identifier: GPL-2.0-or-later
+
+Virtual TV only: let the emulated eMMC of QEMU 11.2.0 move whole commands at a time.
+The unpatched emulator works as well, but takes about 250 microseconds per 512 bytes.
+
+--- a/hw/sd/sd.c
++++ b/hw/sd/sd.c
+@@ -196,6 +196,9 @@
+     uint32_t data_offset;
+     size_t data_size;
+     uint8_t data[512];
++    /* Blocks of the running multiple-block command, see sd_run_usable(). */
++    uint8_t *run;
++    uint32_t run_at, run_len;
+     struct {
+         uint32_t write_counter;
+         uint8_t key[RPMB_KEY_MAC_LEN];
+@@ -1147,6 +1150,82 @@
+     }
+ }
+ 
++/*
++ * Whole blocks of a multiple-block command with a block count (CMD23). Without
++ * this each byte takes a coroutine and each block a request to the image file.
++ * A read fetches the rest of the command at once. A write collects blocks and
++ * stores them when the command is complete or stopped, or RUN_BYTES are full.
++ */
++#define RUN_BYTES (512 * KiB)
++
++static void sd_run_start(SDState *sd)
++{
++    sd->run = sd->run ?: g_malloc(RUN_BYTES);
++    sd->run_at = sd->run_len = 0;
++}
++
++static bool sd_run_usable(SDState *sd, size_t length)
++{
++    uint32_t len = sd_blk_len(sd);
++
++    return sd->multi_blk_cnt && sd->data_offset == 0 && length >= len &&
++           sd->size > SDSC_MAX_CAPACITY &&
++           sd->data_start + (uint64_t)sd->multi_blk_cnt * len <= sd->size &&
++           (sd->ext_csd[EXT_CSD_PART_CONFIG] & EXT_CSD_PART_CONFIG_ACC_MASK) !=
++               EXT_CSD_PART_CONFIG_ACC_RPMB;
++}
++
++static void sd_run_step(SDState *sd)
++{
++    sd->data_start += sd_blk_len(sd);
++    if (--sd->multi_blk_cnt == 0) {
++        sd->state = sd_transfer_state;
++    }
++}
++
++static size_t sd_run_read(SDState *sd, void *buf)
++{
++    uint32_t len = sd_blk_len(sd);
++
++    if (sd->run_at == sd->run_len) {
++        sd->run_at = 0;
++        sd->run_len = MIN((uint64_t)sd->multi_blk_cnt * len, RUN_BYTES);
++        if (blk_pread(sd->blk, sd->data_start + sd_part_offset(sd),
++                      sd->run_len, sd->run, 0) < 0) {
++            fprintf(stderr, "sd_run_read: read error on host side\n");
++        }
++    }
++    memcpy(buf, sd->run + sd->run_at, len);
++    sd->run_at += len;
++    sd_run_step(sd);
++    return len;
++}
++
++static void sd_run_store(SDState *sd)
++{
++    if (sd->run_len &&
++        blk_pwrite(sd->blk, sd->data_start - sd->run_len + sd_part_offset(sd),
++                   sd->run_len, sd->run, 0) < 0) {
++        fprintf(stderr, "sd_run_store: write error on host side\n");
++    }
++    sd->run_len = 0;
++}
++
++static size_t sd_run_write(SDState *sd, const void *buf)
++{
++    uint32_t len = sd_blk_len(sd);
++
++    memcpy(sd->run + sd->run_len, buf, len);
++    sd->run_len += len;
++    sd->blk_written++;
++    sd->csd[14] |= 0x40;
++    sd_run_step(sd);
++    if (sd->multi_blk_cnt == 0 || sd->run_len == RUN_BYTES) {
++        sd_run_store(sd);
++    }
++    return len;
++}
++
+ static bool rpmb_calc_hmac(SDState *sd, const RPMBDataFrame *frame,
+                            unsigned int num_blocks, uint8_t *mac)
+ {
+@@ -1913,6 +1992,7 @@
+         return sd_r1b;
+     case sd_receivingdata_state:
+         sd->state = sd_programming_state;
++        sd_run_store(sd);
+         /* Bzzzzzzztt .... Operation complete.  */
+         sd->state = sd_transfer_state;
+         return sd_r1;
+@@ -2399,6 +2479,7 @@
+             sd->state = sd_sendingdata_state;
+             sd->data_start = addr;
+             sd->data_offset = 0;
++            sd_run_start(sd);
+             return sd_r1;
+ 
+         default:
+@@ -2420,6 +2501,7 @@
+             sd->state = sd_receivingdata_state;
+             sd->data_start = addr;
+             sd->data_offset = 0;
++            sd_run_start(sd);
+             sd->blk_written = 0;
+ 
+             if (sd->size <= SDSC_MAX_CAPACITY) {
+@@ -2722,6 +2804,9 @@
+         break;
+ 
+     case 25:  /* CMD25:  WRITE_MULTIPLE_BLOCK */
++        if (sd_run_usable(sd, length)) {
++            return sd_run_write(sd, buf);
++        }
+         /*
+          * Only read one byte at a time. We will be called again with the
+          * remaining.
+@@ -2880,6 +2965,9 @@
+         break;
+ 
+     case 18:  /* CMD18:  READ_MULTIPLE_BLOCK */
++        if (sd_run_usable(sd, length)) {
++            return sd_run_read(sd, buf);
++        }
+         /*
+          * We will only read one byte at a time. We will be called again with
+          * the remaining buffer.
+--- a/hw/sd/sdhci-internal.h
++++ b/hw/sd/sdhci-internal.h
+@@ -278,7 +278,7 @@
+ #define SDHC_REGISTERS_MAP_SIZE         0x100
+ #define SDHC_INSERTION_DELAY            (NANOSECONDS_PER_SECOND)
+ #define SDHC_TRANSFER_DELAY             100
+-#define SDHC_ADMA_DESCS_PER_DELAY       5
++#define SDHC_ADMA_DESCS_PER_DELAY       128
+ #define SDHC_CMD_RESPONSE               (3 << 0)
+ 
+ enum {

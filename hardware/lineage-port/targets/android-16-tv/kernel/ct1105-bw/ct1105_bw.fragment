@@ -1,0 +1,4 @@
+# Options that the CT1105-BW device tree needs on top of the CT1105-SB kernel config.
+# The touch driver (EDT_FT5X06) and the PL061 GPIO driver are already built in.
+CONFIG_I2C_GPIO=y
+CONFIG_INPUT_CT1105_BW_KEYS=y

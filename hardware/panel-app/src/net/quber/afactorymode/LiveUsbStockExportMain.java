@@ -35,20 +35,70 @@ public final class LiveUsbStockExportMain {
             } else if (!UsbInstallerModels.supports(Build.MODEL)) {
                 reason = "unsupported_device_model";
             } else {
-                JSONObject exported = performExport();
-                status = "ok";
-                reason = "stock_inputs_exported_to_usb";
-                summaryBytes = exported.toString().getBytes(UTF8);
-                evidence += "bootid=" + exported.optInt("bootid_detected", 2)
-                        + "\nusb_mount=" + exported.optString("usb_target", "verified") + "\n";
+                StockTv tv = new StockTv();
+                byte[] spi = null;
+                String problem = "ok";
+                try { spi = tv.spi(); }
+                catch (IOException failed) { problem = sanitizeCode(failed.getMessage(), "spi_backup_failed"); }
+                String spiReason = problem;
+                BoardProfiles.Decision board = null;
+                if (spi != null) {
+                    evidence += BoardProfiles.describeFastboot(spi);
+                    try { board = BoardProfiles.KNOWN.decide(spi, tv.serviceSha256()); }
+                    catch (IllegalArgumentException unknown) { problem = "bootloader_unreviewed"; }
+                }
+                if (board != null) evidence += "profile=" + board.profile.id + "\n";
+                // Button 3 stops at any other settings and asks for the diagnostic folder.
+                String settings = spi == null ? "unreadable" : StockDiagnostics.activeSettings(tv, spi);
+                evidence += "active_settings=" + settings + "\n";
+                // The full export is made for the CT1105-SB software. Other TVs get the diagnostic folder.
+                if (board != null && board.profile.bw()) problem = "export_not_for_bw";
+                else if (board != null && tv.otherLibraries()) problem = "export_other_software";
+                boolean expected = !"ok".equals(problem) && (spi != null || "kernel_mismatch".equals(problem));
+                if ("ok".equals(problem)) {
+                    try {
+                        JSONObject exported = performExport(tv.usb, spi);
+                        status = "ok";
+                        reason = "stock_inputs_exported_to_usb";
+                        summaryBytes = exported.toString().getBytes(UTF8);
+                        evidence += "bootid=" + exported.optInt("bootid_detected", 2)
+                                + "\nusb_mount=" + exported.optString("usb_target", "verified") + "\n";
+                    } catch (IllegalArgumentException bad) {
+                        problem = sanitizeCode(bad.getMessage(), "validation_failed");
+                    } catch (IOException io) {
+                        problem = sanitizeCode(io.getMessage(), "io_failed");
+                    }
+                }
+                if (!"ok".equals(status)) reason = problem;
+                evidence += tv.spiSummary();
+                if (!"ok".equals(status) || !board.bootloaderReviewed || !UsbInstallFlow.expectedSettings(settings)) {
+                    evidence += "export_reason=" + problem + "\n";
+                    try {
+                        StockDiagnostics.write(tv, BoardProfiles.KNOWN, spi, spiReason, problem);
+                        evidence += "diagnostics=saved\n";
+                        if (expected) {
+                            status = "ok";
+                            reason = "diagnostics_saved_to_usb";
+                        }
+                    } catch (IOException failed) {
+                        // Where the folder is all that this button can make, its failure is the answer, not the kind of TV.
+                        String code = sanitizeCode(failed.getMessage(), "io_failed");
+                        evidence += "diagnostics=" + code + "\n";
+                        if (expected) reason = code;
+                    }
+                }
             }
         } catch (IllegalArgumentException bad) {
             reason = sanitizeCode(bad.getMessage(), "validation_failed");
         } catch (IOException io) {
             reason = sanitizeCode(io.getMessage(), "io_failed");
         } catch (Throwable error) {
+            status = "error";
             reason = "unexpected_export_exception";
+            summaryBytes = new byte[0];
         }
+        // The app accepts 2048 characters.
+        if (evidence.length() > 2000) evidence = evidence.substring(0, 2000) + "\n";
         try {
             JSONObject reply = new JSONObject()
                     .put("version", 1)
@@ -67,17 +117,10 @@ public final class LiveUsbStockExportMain {
         return fallback;
     }
 
-    private static JSONObject performExport() throws Exception {
-        String mounts = new String(readBoundedFile("/proc/mounts", 65536), UTF8);
-        LiveUsbStockExportPolicy.UsbMount usb = LiveUsbStockExportPolicy.findUsbVfatMount(mounts);
-
-        SpiBackupProbe.Result spi = SpiBackupProbe.readSynchronousForHelper();
-        if (!"ok".equals(spi.status) || spi.data.length != LiveUsbStockExportPolicy.SPI_FULL_BYTES) {
-            throw new IOException(sanitizeCode(spi.reason, "spi_backup_failed"));
-        }
-        int bootId = LiveUsbStockExportPolicy.detectBootId(spi.data);
-        byte[] fastboot = LiveUsbStockExportPolicy.extractFastboot(spi.data);
-        byte[] bootargs = LiveUsbStockExportPolicy.extractBootargs(spi.data);
+    private static JSONObject performExport(LiveUsbStockExportPolicy.UsbMount usb, byte[] spi) throws Exception {
+        int bootId = LiveUsbStockExportPolicy.detectBootId(spi);
+        byte[] fastboot = LiveUsbStockExportPolicy.extractFastboot(spi);
+        byte[] bootargs = LiveUsbStockExportPolicy.extractBootargs(spi);
 
         String[] kernelDevs = bootId == 2
                 ? new String[]{"/dev/block/mmcblk0p18", "/dev/block/mmcblk0p15"}

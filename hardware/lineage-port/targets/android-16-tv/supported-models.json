@@ -3,10 +3,24 @@
   "product": "lineage_ct1105_sb_tv",
   "device": "ct1105_sb_android16",
   "supported_models": ["CT1105-SB", "CT1105-LW", "CT1105"],
+  "models": {
+    "CT1105-SB": {"status": "supported", "board": "sb", "hardware_checked": true},
+    "CT1105-LW": {"status": "supported", "board": "sb", "hardware_checked": false},
+    "CT1105": {"status": "supported", "board": "sb", "hardware_checked": false},
+    "CT1105-BW": {"status": "experimental", "board": "bw", "hardware_checked": false},
+    "CT1105-BB": {"status": "recognised", "board": null, "hardware_checked": false}
+  },
+  "statuses": {
+    "supported": "The USB release installs on it with the CT1105-SB board images.",
+    "experimental": "Separate board images. Built from verified facts, not run on a unit by this project.",
+    "recognised": "The name is accepted. It installs only if the checks on the unit match a known board."
+  },
   "aliases": {
     "CT1105_SB": "CT1105-SB",
     "1105-SB": "CT1105-SB",
     "CT1105_LW": "CT1105-LW",
-    "1105-LW": "CT1105-LW"
+    "1105-LW": "CT1105-LW",
+    "CT1105_BW": "CT1105-BW",
+    "CT1105_BB": "CT1105-BB"
   }
 }

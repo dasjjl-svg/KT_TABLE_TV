@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 
 # Start the current installer by default. Lineage-1/2/3 still pass Live-USB subcommands.
 case "${1-}" in
-  ''|--changes|--verify|selftest) exec ./KT-TableTV.sh "$@" ;;
+  ''|--changes|--verify|--stock|selftest) exec ./KT-TableTV.sh "$@" ;;
 esac
 
 TAG="${CT1105_RELEASE_TAG:-v0.33-liveusb}"

@@ -1,6 +1,6 @@
 # CT1105-SB 1.1.4 W8 LCD · HiPQ · QBS fix7 · C01/C03 VDEC · R7 커널 변경 소스
 
-아래는 v1.1.4의 기반 소스입니다. [v1.1.7](../../../../../../../docs/TV_UPDATE_1.1.7_KO.md)은 W8 LCD·HiPQ·QBS·C01/C03 변경을 이어받은 [CPU26 6분할용 커널](../cpu26/README.md)을 사용합니다. v1.1.4 부팅 이미지를 새 시스템과 섞지 마세요. [영상 시험과 남은 기능](../../../../../../../docs/WORK_IN_PROGRESS_KO.md#영상-코덱과-화면-속-화면)
+아래는 v1.1.4의 기반 소스입니다. [v1.1.8](../../../../../../../docs/TV_UPDATE_1.1.8_KO.md)의 SB·LW·CT1105는 v1.1.6부터 그대로인 [CPU26 6분할용 커널](../cpu26/README.md)을 사용합니다. 이 커널은 W8 LCD·HiPQ·QBS·C01/C03 변경을 이어받았습니다. v1.1.4 부팅 이미지를 새 시스템과 섞지 마세요. [영상 시험과 남은 기능](../../../../../../../docs/WORK_IN_PROGRESS_KO.md#영상-코덱과-화면-속-화면)
 
 Android Common Kernel 6.12.96-4k 기반 CT1105-SB 보드 트리에 적용하는 소스입니다. 설치용 USB에는 복사할 필요가 없습니다. [W6 Android 서비스](../../../host/wifi-w6/README.md)와 함께 사용합니다.
 

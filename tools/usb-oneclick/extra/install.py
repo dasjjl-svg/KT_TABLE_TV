@@ -8,6 +8,9 @@ import sys
 
 BASE = Path(__file__).resolve().parent
 PACKAGE = "com.netflix.mediaclient"
+# The name only keeps other products out. The device name below proves that our system is running.
+MODELS = ("CT1105", "CT1105_SB", "CT1105_LW", "CT1105_BW", "CT1105_BB",
+          "CT1105-SB", "CT1105-LW", "CT1105-BW", "CT1105-BB")
 FILES = {
     "base.apk": "9aa81ec19eecce8a35f776e8a8b006d85d5101186acda1c70e689f6d23edf34f",
     "config.armeabi_v7a.apk": "1217e4ad661fe1e522cfc6eacb01baf9e45e3b590c16e518715328613eaf0579",
@@ -36,7 +39,7 @@ def install(adb):
 
     model = call("shell", "getprop", "ro.product.model")
     device = call("shell", "getprop", "ro.product.device")
-    if model not in ("CT1105", "CT1105_SB", "CT1105_LW", "CT1105-SB", "CT1105-LW") or device != "ct1105_sb_android16":
+    if model not in MODELS or device != "ct1105_sb_android16":
         raise ValueError("이 프로젝트의 Android 16 TV 기기인지 확인하세요.")
     if "package:" + PACKAGE in call("shell", "pm", "list", "packages", "--user", "0", PACKAGE).splitlines():
         print("이미 설치되어 있어 기존 앱과 설정을 유지합니다.")

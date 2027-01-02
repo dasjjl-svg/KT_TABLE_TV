@@ -326,6 +326,14 @@ pub fn list_physical_usb_disks(workspace: &Path) -> Vec<PhysicalUsbDisk> {
     }
 }
 
+/// Folder that the USB installer or its helper saved from a TV. It is the owner's only way back to stock.
+fn owner_backup(volume: &Path) -> Option<PathBuf> {
+    fs::read_dir(volume).ok()?.flatten().map(|e| e.path()).find(|p| {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        name.starts_with("ct1105-stock-") || name.starts_with("ct1105-backup-")
+    })
+}
+
 pub fn flash_image_to_usb_disk(
     image_path: &Path,
     disk: &PhysicalUsbDisk,
@@ -340,6 +348,12 @@ pub fn flash_image_to_usb_disk(
         .any(|p| is_protected_path(p, workspace))
     {
         return Err("시스템 또는 현재 프로그램이 실행 중인 드라이브에는 기록할 수 없습니다.".into());
+    }
+    if let Some(p) = disk.mounted_paths.iter().find_map(|v| owner_backup(v)) {
+        return Err(format!(
+            "이 USB에는 TV에서 저장한 백업 폴더({})가 있어 지울 수 없습니다. 다른 USB 메모리를 사용하세요.",
+            p.display()
+        ));
     }
 
     #[cfg(target_os = "macos")]
@@ -1018,5 +1032,35 @@ mod win32_usb {
         }
         std::thread::sleep(std::time::Duration::from_millis(1800));
         res
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_owner_backup_is_never_erased() {
+        let root = std::env::temp_dir().join(format!("kt-owner-backup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("CT1105_STOCK_INPUTS")).unwrap();
+        assert_eq!(owner_backup(&root), None);
+        // The image does not exist and the device name is invalid: only the guard may answer.
+        let disk = PhysicalUsbDisk {
+            device_id: "no-such-disk".into(),
+            model: String::new(),
+            size_bytes: MIN_USB_BYTES,
+            size_gb: 3.4,
+            mounted_paths: vec![root.clone()],
+        };
+        for name in ["ct1105-stock-0123456789ab", "CT1105-BACKUP-1234abcd", "ct1105-stock-bootargs"] {
+            let dir = root.join(name);
+            fs::create_dir(&dir).unwrap();
+            assert_eq!(owner_backup(&root), Some(dir.clone()));
+            let err = flash_image_to_usb_disk(&root.join("none.img"), &disk, Path::new("/nowhere")).unwrap_err();
+            assert!(err.contains(name), "{err}");
+            fs::remove_dir(&dir).unwrap();
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -167,7 +167,7 @@ public final class AFactoryModeMainActivity extends Activity {
         overlay.addView(content, new ScrollView.LayoutParams(-1, -2));
         TextView title = new TextView(this);
         title.setText(PanelBuildConfig.STANDALONE_EXTRACTOR
-                ? "KT 테이블 TV · USB 설치 도우미 v1.1.7" : "홈 패널");
+                ? "KT 테이블 TV · USB 설치 도우미 v" + UsbInstallerRelease.VERSION : "홈 패널");
         title.setTextColor(Color.WHITE); title.setTextSize(30);
         content.addView(title);
         message = new TextView(this);
@@ -178,10 +178,10 @@ public final class AFactoryModeMainActivity extends Activity {
             retryButton = addButton(content, "① 개발자 옵션 열기 (최초 1회 'USB 디버깅' 켜기)", new Runnable() {
                 public void run() { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS); }
             });
-            addButton(content, "② 순정 부트파일 USB로 추출 시작 (약 1분 소요)", new Runnable() {
+            addButton(content, "② 순정 부트파일 USB로 추출 시작 (몇 분 소요)", new Runnable() {
                 public void run() { startLiveUsbStockExport(); }
             });
-            addButton(content, "③ 이 USB로 LineageOS 설치 준비 (다음 부팅 때 설치 화면)", new Runnable() {
+            addButton(content, "③ 이 USB로 부팅 준비 (설치 · USB 구동 · 순정 백업)", new Runnable() {
                 public void run() { confirmUsbInstallArm(); }
             });
             addButton(content, "종료 (순정 홈 화면으로 나가기)", new Runnable() {
@@ -189,19 +189,21 @@ public final class AFactoryModeMainActivity extends Activity {
             });
             root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
             setContentView(root);
-            showMessage("지원 모델  CT1105-SB · CT1105-LW · CT1105 (구형 KT 소프트웨어)\n"
-                    + "②는 순정 부트파일을 읽어 USB에 저장합니다. ③은 본체의 부팅 설정을 변경합니다.\n\n"
+            showMessage("지원 모델  CT1105-SB · CT1105-LW · CT1105 (구형 KT 소프트웨어) · CT1105-BW (실험)\n"
+                    + "CT1105-BW 지원은 실험 단계이며, 이 프로젝트에서 실제 CT1105-BW로 시험하지 않았습니다. "
+                    + "CT1105-BB는 모델명만 인식합니다. 부트로더가 확인된 것과 다르면 ③번은 아무것도 바꾸지 않고 멈춥니다.\n\n"
                     + "1) 처음이라면 ①번을 눌러 '개발자 옵션'과 'USB 디버깅'을 켜고 뒤로 돌아오세요.\n"
-                    + "2) ②번을 누르면 약 1분 뒤 현재 꽂힌 USB(CT1105_STOCK_INPUTS 폴더)에 자동 저장됩니다.\n"
-                    + "3) USB에 설치 묶음(ct1105.img, ct1105 폴더)이 있으면 ③번으로 설치를 시작할 수 있습니다. "
-                    + "③번은 TV의 부팅 설정을 바꾸며, 그 뒤에는 설치를 끝내야 TV가 켜집니다.");
+                    + "2) ②번은 순정 부트파일을 꽂힌 USB(CT1105_STOCK_INPUTS 폴더)에 저장합니다. CT1105-SB와 다르거나 부팅 설정이 확인된 것과 다른 본체에서는 진단 파일(ct1105-diag- 폴더)을 만듭니다.\n"
+                    + "3) USB에 설치 묶음(ct1105.img, ct1105 폴더)이 있으면 ③번으로 TV가 이 USB에서 켜지게 합니다. 플래시를 두 번 읽어 확인하므로 몇 분 걸립니다. "
+                    + "③번은 TV의 부팅 설정을 바꿉니다. 그 뒤 CT1105-SB·LW·CT1105는 설치를 끝내거나 되돌리기 전에는 이 USB 없이 켜지지 않습니다.\n"
+                    + "4) 준비가 끝나면 전원 어댑터를 뽑았다가 다시 꽂으세요. 설치하려면 설치 프로그램에서 [USB에 백업]으로 순정 백업을 먼저 만드세요.");
             return;
         }
         retryButton = addButton(content, "다시 연결", new Runnable() { public void run() { attempt = 0; connect(); } });
         if (MaintenancePolicy.BOOTSTRAP_PACKAGE.equals(getPackageName())) {
             addButton(content, "원격 업데이트·자동 시작 설정", new Runnable() { public void run() { startMaintenance(); } });
             addButton(content, "Live-USB 순정 부트파일 USB로 추출", new Runnable() { public void run() { startLiveUsbStockExport(); } });
-            addButton(content, "이 USB로 LineageOS 설치 준비", new Runnable() { public void run() { confirmUsbInstallArm(); } });
+            addButton(content, "이 USB로 부팅 준비", new Runnable() { public void run() { confirmUsbInstallArm(); } });
         }
         addButton(content, "관리", new Runnable() { public void run() { showManagement(); } });
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
@@ -689,21 +691,26 @@ public final class AFactoryModeMainActivity extends Activity {
     }
 
     private void confirmUsbInstallArm() {
-        new AlertDialog.Builder(this).setTitle("LineageOS 설치 준비")
-                .setMessage("TV의 부팅 설정을 LineageOS용(USB 먼저)으로 바꿉니다.\n\n"
-                        + "바꾼 뒤에는 지금의 순정 화면으로 켜지지 않습니다. USB를 꽂은 채 전원을 다시 넣어 "
-                        + "설치를 끝내야 하며, 설치 전에는 USB 없이 켜지지 않습니다.\n\n"
-                        + "순정 부트파일을 남겨 두려면 먼저 [순정 부트파일 USB로 추출]을 해 두세요.\n\n"
-                        + "끝났다는 창이 뜰 때까지 전원과 USB를 뽑지 마세요.")
+        new AlertDialog.Builder(this).setTitle("이 USB로 부팅 준비")
+                .setMessage("TV의 부팅 설정을 USB 먼저로 바꿉니다. 시스템과 데이터는 그대로 둡니다.\n\n"
+                        + "바꾼 뒤에는 순정 화면 대신 이 USB로 켜집니다. CT1105-SB·LW·CT1105는 설치를 끝내거나 USB 메뉴의 [순정 복원]으로 "
+                        + "부팅 설정을 되돌리기 전에는 USB 없이 켜지지 않습니다.\n\n"
+                        + "내장 저장소에 설치할 때는 [설치]보다 [USB에 백업]을 먼저 하세요. 백업이 없으면 순정으로 되돌릴 수 없습니다.\n\n"
+                        + "CT1105-BW 지원은 실험 단계이며, 이 프로젝트에서 실제 CT1105-BW로 시험하지 않았습니다.\n\n"
+                        + "플래시를 두 번 읽어 확인하므로 몇 분 걸립니다. 끝났다는 창이 뜰 때까지 전원과 USB를 뽑지 마세요.")
                 .setPositiveButton("바꾸기", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) { startUsbInstallArm(); }
                 }).setNegativeButton("취소", null).show();
     }
 
     private void startUsbInstallArm() {
-        ExportCallback callback = new ExportCallback(this, "LineageOS 설치 준비 결과");
+        ExportCallback callback = new ExportCallback(this, "부팅 준비 결과");
         boolean started = UsbInstallArm.start(getApplicationContext(), callback);
-        Toast.makeText(this, started ? "부팅 설정을 바꾸는 중입니다. 완료 창이 뜰 때까지 전원과 USB를 유지해 주세요."
+        if (started && PanelBuildConfig.STANDALONE_EXTRACTOR) {
+            showMessage("플래시를 두 번 읽어 부트로더와 서명을 확인한 뒤 부팅 설정을 바꾸는 중입니다...\n"
+                    + "몇 분 걸립니다. 완료 안내창이 뜰 때까지 전원이나 USB를 절대 뽑지 마세요!");
+        }
+        Toast.makeText(this, started ? "TV를 확인한 뒤 부팅 설정을 바꿉니다. 몇 분 걸립니다. 완료 창이 뜰 때까지 전원과 USB를 유지해 주세요."
                 : "이미 진행 중입니다. 잠시만 기다려 주세요.", Toast.LENGTH_LONG).show();
     }
 
@@ -712,10 +719,10 @@ public final class AFactoryModeMainActivity extends Activity {
         boolean started = LiveUsbStockExport.start(getApplicationContext(), callback);
         if (started && PanelBuildConfig.STANDALONE_EXTRACTOR) {
             showMessage("순정 부트파일(SPI 4MiB · BL31 · 무선 펌웨어)을 2회 대조하여 USB 메모리에 저장 중입니다...\n"
-                    + "약 1분 정도 소요됩니다. 완료 안내창이 뜰 때까지 전원이나 USB를 절대 뽑지 마세요!");
+                    + "몇 분 걸립니다. 완료 안내창이 뜰 때까지 전원이나 USB를 절대 뽑지 마세요!");
         }
         Toast.makeText(this, started
-                ? "순정 부트파일을 읽어 USB 메모리에 저장합니다(약 1분 소요). 완료 창이 뜰 때까지 전원과 USB를 유지해 주세요."
+                ? "순정 부트파일을 읽어 USB 메모리에 저장합니다(몇 분 소요). 완료 창이 뜰 때까지 전원과 USB를 유지해 주세요."
                 : "이미 추출 작업이 진행 중입니다. 잠시만 기다려 주세요.", Toast.LENGTH_LONG).show();
     }
 
@@ -744,6 +751,8 @@ public final class AFactoryModeMainActivity extends Activity {
         if (collectionDialog != null) collectionDialog.dismiss();
         KtApkExport.Result result = pendingCollectionResult;
         pendingCollectionResult = null;
+        // The text behind the dialog still says that the work is going on and not to pull the plug.
+        if (PanelBuildConfig.STANDALONE_EXTRACTOR) showMessage(result.message);
         ScrollView scroll = new ScrollView(this);
         TextView text = new TextView(this);
         text.setText(result.message + "\n\n" + result.diagnostics);

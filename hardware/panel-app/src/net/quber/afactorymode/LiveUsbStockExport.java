@@ -1,13 +1,15 @@
 package net.quber.afactorymode;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class LiveUsbStockExport {
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
-    private static final long WAKE_BUDGET_MS = 660000L;
 
     private LiveUsbStockExport() {}
 
@@ -34,35 +36,49 @@ final class LiveUsbStockExport {
                     "USB 디버깅이 아직 꺼져 있습니다.\n먼저 ①번 [개발자 옵션 열기] 버튼을 눌러 '개발자 옵션'과 'USB 디버깅'을 모두 켠 뒤 다시 눌러 주세요.",
                     "reason=adb_debugging_disabled");
         }
-        PowerManager.WakeLock awake = null;
-        try {
-            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-            if (pm != null) {
-                awake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "home-panel:liveusb-export");
-                awake.acquire(WAKE_BUDGET_MS);
+        PowerManager.WakeLock awake = stayAwake(context, "home-panel:liveusb-export");
+        try (AdbNetworkSetup.BackupAccess access = AdbNetworkSetup.beginUsbInstaller(context)) {
+            BootMediaClient.Result res = BootMediaClient.exportLiveUsbStockInputs(context, access);
+            if ("ok".equals(res.status) && "stock_inputs_exported_to_usb".equals(res.reason)) {
+                return new KtApkExport.Result(
+                        "추출 완료! USB 메모리의 CT1105_STOCK_INPUTS 폴더에 순정 부트파일(fastboot.bin · bl31.bin · 무선 펌웨어)을 모두 저장하고 SHA-256 읽기로 검증했습니다.\n\n"
+                        + "이 폴더를 PC에도 복사해 두세요. 이 TV의 부트파일이므로 남에게 주지 마세요. 설치하거나 USB로 구동하려면 ③번을 누르세요."
+                        + UsbHelperMessages.afterExport(res.evidence),
+                        res.evidence);
             }
-            try (AdbNetworkSetup.BackupAccess access = AdbNetworkSetup.beginUsbInstaller(context)) {
-                BootMediaClient.Result res = BootMediaClient.exportLiveUsbStockInputs(context, access);
-                if ("ok".equals(res.status)) {
-                    return new KtApkExport.Result(
-                            "추출 완료! USB 메모리의 CT1105_STOCK_INPUTS 폴더에 순정 부트파일(fastboot.bin · bl31.bin · 무선 펌웨어)을 모두 저장하고 SHA-256 읽기로 검증했습니다.\n\n"
-                            + "이제 본체 전원을 끄고 USB 메모리를 뽑아 PC에 꽂은 뒤 [2단계: Live-USB 만들기]를 실행해 주세요!",
-                            res.evidence);
-                }
-                String hint = "usb_vfat_mount_not_found".equals(res.reason)
-                        ? "꽂혀 있는 FAT32 USB 메모리를 찾지 못했습니다. USB가 FAT32로 인식되어 있는지 확인해 주세요."
-                        : "추출이 완료되지 않았습니다 (" + res.reason + "). 전원과 USB 연결을 확인한 뒤 다시 시도해 주세요.";
-                return new KtApkExport.Result(hint, "reason=" + res.reason + "\n" + res.evidence);
+            String detail = "reason=" + res.reason + "\n" + res.evidence;
+            if ("ok".equals(res.status)) {
+                Matcher why = Pattern.compile("(?m)^export_reason=([a-z0-9_]+)$").matcher(res.evidence);
+                return new KtApkExport.Result(UsbHelperMessages.diagnostics(why.find() ? why.group(1) : ""), detail);
             }
-        } catch (Exception error) {
-            String msg = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
             return new KtApkExport.Result(
-                    "순정 부트파일 추출을 시작하지 못했습니다.\n개발자 옵션의 'USB 디버깅'이 켜져 있는지 확인해 주세요.",
-                    "error=" + msg);
+                    UsbHelperMessages.export(res.reason, res.evidence.contains("diagnostics=saved\n")), detail);
+        } catch (Exception error) {
+            return notStarted(error);
         } finally {
-            if (awake != null && awake.isHeld()) {
-                try { awake.release(); } catch (Exception ignored) {}
-            }
+            release(awake);
         }
+    }
+
+    static KtApkExport.Result notStarted(Exception error) {
+        if (error instanceof HiSysManagerBuilds.UnknownBuild) {
+            return new KtApkExport.Result(UsbHelperMessages.unknownService(),
+                    "reason=service_build_unknown\nmodel=" + Build.MODEL + "\n" + ((HiSysManagerBuilds.UnknownBuild) error).measured);
+        }
+        String reason = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+        return new KtApkExport.Result(UsbHelperMessages.notStarted(reason), "reason=" + reason);
+    }
+
+    static PowerManager.WakeLock stayAwake(Context context, String tag) {
+        PowerManager manager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        if (manager == null) return null;
+        PowerManager.WakeLock awake = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag);
+        awake.acquire(AdbNetworkSetup.USB_HELPER_TIMEOUT_MS + 30000L);
+        return awake;
+    }
+
+    static void release(PowerManager.WakeLock awake) {
+        if (awake == null || !awake.isHeld()) return;
+        try { awake.release(); } catch (RuntimeException expired) {}
     }
 }

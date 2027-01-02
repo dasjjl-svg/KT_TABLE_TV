@@ -14,7 +14,8 @@ tools=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
 cc="${tools[0]}/aarch64-linux-android31-clang"
 [[ -x "$cc" ]] || { echo "No AArch64 clang in $ANDROID_NDK_HOME" >&2; exit 1; }
 mkdir -p "$1"
-"${PYTHON:-python3}" "$src/gen_font.py" "$FONT" "$1/font_data.h" "$src/installer.c"
+"${PYTHON:-python3}" "$src/gen_font.py" "$FONT" "$1/font_data.h" "$src/installer.c" "$src/stock.h" \
+  "$src"/run-lineage/*.[ch] "$src"/run-ha/*.[ch]   # their --run-failed messages are shown by the installer
 "${PYTHON:-python3}" "$src/gen_logo.py" "$src/logo.png" "$1/logo_data.h"
 "$cc" -static -Os -s -Wall -Wextra -I"$1" "$src/installer.c" -o "$1/installer"
 ls -l "$1/installer"

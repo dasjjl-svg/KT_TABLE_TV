@@ -12,19 +12,34 @@ HELPER = ROOT / "hardware/panel-app"
 JAVA = HELPER / "src/net/quber/afactorymode"
 INSTALLER = ROOT / "hardware/usb-installer"
 PAYLOAD = json.loads((ROOT / "tools/usb-oneclick/payload.json").read_text(encoding="utf-8"))
+MODELS = json.loads((ROOT / "hardware/lineage-port/targets/android-16-tv/supported-models.json")
+                    .read_text(encoding="utf-8"))
 
 
 class UsbReleaseTests(unittest.TestCase):
+    def test_model_status(self):
+        models = MODELS["models"]
+        self.assertEqual({name: (m["status"], m["board"]) for name, m in models.items()}, {
+            "CT1105-SB": ("supported", "sb"), "CT1105-LW": ("supported", "sb"), "CT1105": ("supported", "sb"),
+            "CT1105-BW": ("experimental", "bw"), "CT1105-BB": ("recognised", None)})
+        self.assertEqual(MODELS["supported_models"],
+                         [name for name, m in models.items() if m["status"] == "supported"])
+        self.assertEqual([name for name, m in models.items() if m["hardware_checked"]], ["CT1105-SB"])
+        self.assertEqual({m["status"] for m in models.values()}, MODELS["statuses"].keys())
+        self.assertLessEqual(set(MODELS["aliases"].values()), models.keys())
+
     def test_desktop_and_tv_agree(self):
-        models = ROOT / "hardware/lineage-port/targets/android-16-tv/supported-models.json"
-        self.assertEqual(PAYLOAD["models"], json.loads(models.read_text())["supported_models"])
-        self.assertEqual(set(PAYLOAD["models"]), {"CT1105", "CT1105-SB", "CT1105-LW"})
+        # A release serves CT1105-BW and CT1105-BB only when it carries both BW images.
+        bw = {"kttvboot.img", "ct1105/boot-bw.img"} & PAYLOAD["files"].keys()
+        self.assertIn(len(bw), (0, 2))
+        self.assertEqual(PAYLOAD["models"], [name for name, model in MODELS["models"].items()
+                                             if bw or model["status"] == "supported"])
         version = PAYLOAD["version"]
         self.assertEqual(PAYLOAD["archive"], f"CT1105-USB-Installer-v{version}.zip")
         layout = json.loads((INSTALLER / "roles/layout.json").read_text())
         self.assertEqual(layout["version"], version)
         files = PAYLOAD["files"]
-        self.assertEqual(len(files), 11)
+        self.assertEqual(len(files), 11 + len(bw))
         for key in ("bytes", "sha256"):
             self.assertEqual(files["ct1105/system.img"][key], layout[key])
             self.assertEqual(layout[key], layout["layout"][key])
@@ -33,11 +48,25 @@ class UsbReleaseTests(unittest.TestCase):
         self.assertIn(f'MANIFEST = "{manifest}"', helper)
         self.assertIn(f'INSTALLER = "{files["ct1105.img"]["sha256"]}"', helper)
         self.assertIn(f'installer.length() != {files["ct1105.img"]["bytes"]}L', helper)
+        if bw:
+            # Here the helper knows the image with the place for BL31 empty, and that is how the archive has it.
+            self.assertIn(f'BW_INSTALLER = "{files["kttvboot.img"]["sha256"]}"', helper)
+            self.assertIn(f'BW_INSTALLER_BYTES = {files["kttvboot.img"]["bytes"]}L', helper)
         installer = (INSTALLER / "installer.c").read_text(encoding="utf-8")
         self.assertIn(f'#define CT1105_MANIFEST_SHA256 "{manifest}"', installer)
         for name in ("KT-TableTV.sh", "KT-TableTV.ps1", "tools/usb-oneclick/changes-ko.txt"):
             with self.subTest(name=name):
                 self.assertIn(f"v{version}", (ROOT / name).read_text(encoding="utf-8"))
+
+    def test_no_placeholder_left(self):
+        # Not the whole folder: a working copy also holds downloads and builds with files of others.
+        pages = [ROOT / "README.md", *(p for p in (ROOT / "docs").rglob("*") if p.is_file() and p.suffix != ".png")]
+        port = "hardware/lineage-port/targets/android-16-tv"
+        for folder in ("tools/usb-oneclick", "hardware/usb-installer", f"{port}/apps", f"{port}/host", f"{port}/kernel"):
+            pages += (ROOT / folder).rglob("README.md")
+        for path in pages:
+            with self.subTest(path=path.relative_to(ROOT)):
+                self.assertFalse(b"@@" in path.read_bytes(), "a placeholder was not filled in")
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
     def test_stock_usb_model_rules(self):

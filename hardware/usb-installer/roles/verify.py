@@ -1,4 +1,4 @@
-"""Verify a 1.1.7 USB system.img offline, without mounting it or opening a device."""
+"""Verify a 1.1.7 or 1.1.8 USB system.img offline, without mounting it or opening a device."""
 import hashlib
 import json
 from pathlib import Path

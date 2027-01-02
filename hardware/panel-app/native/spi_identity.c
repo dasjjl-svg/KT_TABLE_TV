@@ -172,6 +172,23 @@ static int spi_owned(struct spi_run *run) {
     return spi_clock_check(run);
 }
 
+/*
+ * The bootloader's value of the operation register does not come back once this program has read the
+ * flash: the command flags of that read stay (the two sets that spi_transfer() uses).
+ * So any of the three idle values may be what this run has to leave alone.
+ */
+static int spi_idle_value(struct spi_run *run) {
+    static const uint32_t left_by_a_read[] = { 0x84, 0xc4 };
+    uint32_t now;
+    size_t i;
+    int reason;
+
+    if ((reason = spi_clock_check(run)) || (reason = spi_read_register(run, R_OP, &now))) return reason;
+    for (i = 0; i < sizeof(left_by_a_read) / sizeof(left_by_a_read[0]); i++)
+        if (now == left_by_a_read[i]) run->expected[R_OP] = now;
+    return SPI_OK;
+}
+
 static int spi_ownership(struct spi_run *run) {
     int reason = spi_time(run, 0);
     if (reason) return reason;
@@ -306,6 +323,8 @@ static void spi_run_identity(struct spi_io *io, struct spi_result *result) {
     if (reason) goto out;
     reason = spi_ownership(&run);
     if (reason) goto out;
+    reason = spi_idle_value(&run);
+    if (reason) goto out;
     reason = spi_owned(&run);
     if (reason) goto out;
     reason = io->pause(io->context, 100);
@@ -420,7 +439,7 @@ static void spi_run_backup(struct spi_io *io, struct spi_backup_result *result,
     memcpy(run.expected, spi_baseline, sizeof(run.expected));
     reason = io->prepare(io->context, run.deadline);
     if (reason) goto out;
-    if ((reason = spi_ownership(&run)) || (reason = spi_owned(&run))) goto out;
+    if ((reason = spi_ownership(&run)) || (reason = spi_idle_value(&run)) || (reason = spi_owned(&run))) goto out;
     if ((reason = io->pause(io->context, 100))) goto out;
     if ((reason = spi_ownership(&run)) || (reason = spi_owned(&run))) goto out;
 
@@ -532,7 +551,7 @@ static void spi_run_read_probe(struct spi_io *io, struct spi_read_probe_result *
     memcpy(run.expected, spi_baseline, sizeof(run.expected));
     reason = io->prepare(io->context, run.deadline);
     if (reason) goto out;
-    if ((reason = spi_ownership(&run)) || (reason = spi_owned(&run))) goto out;
+    if ((reason = spi_ownership(&run)) || (reason = spi_idle_value(&run)) || (reason = spi_owned(&run))) goto out;
     if ((reason = io->pause(io->context, 100))) goto out;
     if ((reason = spi_ownership(&run)) || (reason = spi_owned(&run))) goto out;
 
@@ -671,6 +690,17 @@ static void spi_format_read_probe(const struct spi_read_probe_result *result, ch
             spi_comparison(result->period_256), spi_comparison(result->period_512), head, mid, tail);
 }
 
+/* The same names as UsbInstallerModels.java; build.py compares the two lists. */
+static int spi_model_known(const char *model) {
+    static const char *const names[] = {
+        "CT1105", "CT1105_SB", "CT1105-SB", "CT1105_LW", "CT1105-LW",
+        "CT1105_BW", "CT1105-BW", "CT1105_BB", "CT1105-BB"
+    };
+    size_t i;
+    for (i = 0; model && i < sizeof(names) / sizeof(names[0]); i++) if (!strcmp(model, names[i])) return 1;
+    return 0;
+}
+
 static volatile int spi_started;
 static int spi_claim_once(void) { return __sync_lock_test_and_set(&spi_started, 1) == 0; }
 
@@ -786,6 +816,11 @@ static int native_property(const char *key, const char *expected) {
     return length > 0 && strcmp(value, expected) == 0;
 }
 
+static int native_model(void) {
+    char value[PROP_VALUE_MAX];
+    return __system_property_get("ro.product.model", value) > 0 && spi_model_known(value);
+}
+
 static int native_prepare(void *opaque, uint64_t deadline) {
     struct spi_native *context = opaque;
     struct stat before, opened, after;
@@ -804,7 +839,7 @@ static int native_prepare(void *opaque, uint64_t deadline) {
                 || uid0 || uid1 || uid2 || uid3) return SPI_ROOT;
     }
     if (found != 1) return SPI_ROOT;
-    if (!native_property("ro.product.model", "CT1105_SB") || !native_property("ro.hardware", "bigfish")
+    if (!native_model() || !native_property("ro.hardware", "bigfish")
             || !native_property("ro.build.version.sdk", "22")
             || !native_property("ro.product.cpu.abi", "armeabi-v7a")) return SPI_PLATFORM;
     reason = native_text(context, "/proc/sys/kernel/osrelease", text, 255);
