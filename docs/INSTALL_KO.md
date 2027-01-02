@@ -4,7 +4,7 @@
 
 | 하고 싶은 일 | 볼 곳 |
 | --- | --- |
-| **Android 16 TV(LineageOS) 설치**, 설치하지 않고 USB로 쓰기 | [macOS 유니버설 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.8/KT-TableTV-OneClick-macOS.zip)을 풀고 `USB 만들기.command`를 엽니다. [USB 설치 매뉴얼](USB_INSTALL_KO.md)이나 [USB로 구동](USB_RUN_KO.md)을 따릅니다. CT1105-SB·LW·CT1105·BW에 같은 도구를 씁니다. |
+| **Android 16 TV(LineageOS) 설치**, 설치하지 않고 USB로 쓰기 | [macOS 유니버설 ZIP](https://github.com/dasjjl-svg/KT_TABLE_TV/releases/download/v1.1.8/KT-TableTV-OneClick-macOS.zip)을 풀고 `USB 만들기.command`를 엽니다. [USB 설치 매뉴얼](USB_INSTALL_KO.md)이나 [USB로 구동](USB_RUN_KO.md)을 따릅니다. CT1105-SB·BW(실험)에 같은 도구를 씁니다. LW와 접미사 없는 CT1105는 [확인 중](USB_INSTALL_KO.md#기종별-차이)이라 아직 설치하지 않습니다. |
 | 이미 LineageOS를 설치한 TV의 홈패널을 내 HA에 연결 | 아래 1·2단계와 `Start.command`로 서버만 준비하고 [HA 안내 8단계](HOME_ASSISTANT_KO.md#8-패널-로그인)로 갑니다. 3·5·6단계는 필요 없습니다. |
 | 순정 Android에 관리형 패널 앱 설치 | 아래 1~7단계를 따릅니다. |
 | LineageOS를 설치한 TV에서 순정으로 돌아와 이 방식을 쓰기 | 설치 전에 만든 [순정 백업으로 복원](STOCK_RESTORE_KO.md)한 다음 아래를 따릅니다. |

@@ -2,7 +2,7 @@
 
 KT 기가지니 CT110X(`HiSilicon Hi3798CV200`, Kaonmedia 제조)의 저장소 배치와 부팅 방식을 정리한 개발용 문서입니다. 설치하거나 순정으로 되돌리려는 분은 [USB 설치 매뉴얼](USB_INSTALL_KO.md)과 [순정 백업과 복원](STOCK_RESTORE_KO.md)을 보세요.
 
-**USB v1.1.8 적용 범위**　[설치 매뉴얼의 기종별 차이](USB_INSTALL_KO.md#기종별-차이)를 따릅니다. CT1105-SB·CT1105-LW·구형 KT의 CT1105를 지원하고 CT1105-BW를 실험적으로 지원합니다. 아래 펌웨어 내부 이름 구분만으로 기판 호환성을 판정하지 않습니다.
+**USB v1.1.8 적용 범위**　[설치 매뉴얼의 기종별 차이](USB_INSTALL_KO.md#기종별-차이)를 따릅니다. CT1105-SB를 지원하고 CT1105-BW를 실험적으로 지원합니다. CT1105-LW와 접미사 없는 CT1105는 확인 중입니다. 아래 펌웨어 내부 이름 구분만으로 기판 호환성을 판정하지 않습니다.
 
 > **아래 표를 보고 파티션을 직접 쓰지 마세요.** 순정과 설치한 뒤의 파티션 번호가 다르고, 순정에서는 쓰는 슬롯에 따라 이름까지 바뀝니다. 같은 번호가 전혀 다른 자리를 가리킬 수 있습니다.
 
@@ -27,14 +27,14 @@ KT 기가지니 CT110X(`HiSilicon Hi3798CV200`, Kaonmedia 제조)의 저장소 �
 | `CT1100` | `G-BOX` | 8 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
 | `CT1101` | `CT1101` | 16 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
 | `CT1102` | `CT1102` | 8 GB | 거치형 HDMI 출력 | `CT1100/1101/1102` 공통 HDMI `baseparam` | 동일 `Hi3798CV200` + `SPI NOR` 부트 체인 |
-| `CT1105` | `CT1105` | 8 GB | 11.6" 내장 패널 테이블TV (비터치) | `CT1105/CT1105_SB` 공통 `logo` (`baseparam` 분리) | v1.1.7부터 구형 KT 소프트웨어의 `CT1105` 표시를 공통 USB에서 허용. v1.1.8에서 2020-09-14 KT 라이브러리를 추가로 인식. 실물 검증 전 |
+| `CT1105` | `CT1105` | 8 GB | 11.6" 내장 패널 테이블TV (비터치) | `CT1105/CT1105_SB` 공통 `logo` (`baseparam` 분리) | v1.1.7부터 구형 KT 소프트웨어의 `CT1105` 표시를 공통 USB에서 허용. v1.1.8에서 2020-09-14 KT 라이브러리를 추가로 인식. **확인 중:** 제보된 한 대의 부트로더가 SB·BW와 달라 ③이 멈춤([이슈 #6](https://github.com/dasjjl-svg/KT_TABLE_TV/issues/6)) |
 | `CT1105_SB` | `CT1105_SB` | 8 GB | 11.6" `1920x1080@60Hz` 내장 패널 (비터치) | `CT1105_SB` 전용 `baseparam` | 개발기 기준 모델. v1.1.8 통합 설치는 미검증 |
-| `CT1105_LW` | `CT1105_LW` | 8 GB | SB와 같은 패널, 외장 색상 차이 | SB와 공통 커널 | v1.1.5부터 공통 USB 지원, LW 실물 미검증 |
+| `CT1105_LW` | `CT1105_LW` | 미확인 | 미확인 | 미확인 | **확인 중.** SB와 외장 색상만 다르다는 이전 설명은 확인한 근거가 없어 지웠습니다 |
 | `CT1105-BW` | 미확인 | 미확인 | 내장 패널, 터치 있음. LCD 드라이버가 SB와 다름 | 미확인 | v1.1.8부터 [별도 부트 이미지](../hardware/lineage-port/targets/android-16-tv/kernel/ct1105-bw/README.md)로 실험 지원. 실물 미검증. [다른 점](#7-ct1105-bw가-다른-점) |
 
 `CT1105-BB`는 모델명만 인식합니다. 기판에 대해 확인한 값이 없어 표에 넣지 않았습니다.
 
-[USB 설치 v1.1.8](TV_UPDATE_1.1.8_KO.md)은 SB·LW·구형 KT의 CT1105에 [공통 제품 빌드](../hardware/lineage-port/targets/android-16-tv/supported-models.json)를 사용합니다. 기종은 모델명이 아니라 TV에서 읽은 **부트로더 해시**로 정합니다.
+[USB 설치 v1.1.8](TV_UPDATE_1.1.8_KO.md)은 SB와, 부트로더가 SB와 같은 LW·CT1105에 [공통 제품 빌드](../hardware/lineage-port/targets/android-16-tv/supported-models.json)를 사용합니다. 기종은 모델명이 아니라 TV에서 읽은 **부트로더 해시**로 정합니다.
 
 ---
 

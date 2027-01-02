@@ -10,7 +10,7 @@
 
 | 목적 | 시작 문서 | 확인할 점 |
 | --- | --- | --- |
-| CT1105-SB·LW·CT1105·BW(실험)에 Android 16 TV 설치 | [USB 매뉴얼](USB_INSTALL_KO.md) · [딸깍툴](../tools/usb-oneclick/README.md) | 순정에서 설치하면 개인 데이터가 지워집니다. ③ 이후 부팅 설정이 바뀝니다. |
+| CT1105-SB·BW(실험)에 Android 16 TV 설치. LW·CT1105는 [확인 중](USB_INSTALL_KO.md#기종별-차이) | [USB 매뉴얼](USB_INSTALL_KO.md) · [딸깍툴](../tools/usb-oneclick/README.md) | 순정에서 설치하면 개인 데이터가 지워집니다. ③ 이후 부팅 설정이 바뀝니다. |
 | 순정 백업, 순정으로 되돌리기 | [순정 백업과 복원](STOCK_RESTORE_KO.md) | 설치하기 전에 만든 그 TV의 백업이 있어야 합니다. |
 | 설치하지 않고 USB로 LineageOS·Home Assistant 쓰기 | [USB로 구동](USB_RUN_KO.md) | 순정 TV는 ③으로 부팅 설정을 한 번 바꿔야 합니다. Home Assistant는 유선 LAN이 필요합니다. |
 | 만들어 둔 USB를 새 버전으로 바꾸기, 다른 USB로 옮기기 | [USB를 다시 만들거나 바꿀 때](USB_INSTALL_KO.md#usb를-다시-만들거나-바꿀-때) | `ct1105-stock-…` 폴더가 있는 USB는 포맷하지 마세요. |

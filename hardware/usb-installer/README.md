@@ -360,6 +360,8 @@ v1.1.8에서 확인한 것은 다음과 같습니다.
 
 **기종 판별.** 순정 도우미는 모델명을 입구에서만 보고, 실제 방식은 SPI에서 읽은 부트로더의 SHA-256으로 정합니다. 루트 명령 번호는 `libhisysmanagerservice.so`의 크기와 해시가 표([HiSysManagerBuilds.java](../panel-app/src/net/quber/afactorymode/HiSysManagerBuilds.java))와 모두 같을 때만 씁니다. 번호가 다르면 다른 명령이 실행되기 때문입니다. SB의 38번은 MAC 주소를 바꾸고, BW에서는 같은 38번이 우리가 쓰는 명령입니다. 표에는 SB, 2020년 9월 14일에 빌드된 구형 CT1105, BW 1.0.2160의 세 가지가 있습니다. 설치 프로그램은 기기 트리, p1의 해시, BL31로 기판을 다시 확인합니다.
 
+CT1105-LW와 접미사 없는 CT1105는 [확인 중](../../docs/USB_INSTALL_KO.md#기종별-차이)입니다. 아래 표의 `SB · LW · CT1105`는 부트로더가 SB와 같을 때의 방식이며, 제보된 CT1105 한 대는 부트로더가 달라 ③이 멈췄습니다([이슈 #6](https://github.com/dasjjl-svg/KT_TABLE_TV/issues/6)).
+
 CT1105-BB는 모델명만 받습니다. 기판 정보가 없으므로 부트로더가 확인된 SB나 BW의 것과 같을 때만 ③이 진행됩니다. 다르면 아무것도 바꾸지 않고 멈춥니다.
 
 | | SB · LW · CT1105 | BW |
